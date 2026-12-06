@@ -224,12 +224,16 @@ cd web && npm install && npm run build   build to web/dist, served by `uv run ge
 npm run dev                              http://127.0.0.1:5173, proxies /api to :8765
 npm run shots                            headless Chrome over every page; fails on console errors,
                                          outbound requests or unexpected API errors
+npm run demo-shots                       README images into docs/screenshots/, from a public GIAB sample only
 npm run chat-e2e                         real browser test of the chat page. Spends money (two
                                          questions + one note, about 0.3 USD); test samples only
 ```
 
 - All data comes from the API at runtime; never put genotypes in `web/` source.
-  `web/screenshots/` holds rendered genotypes: git-ignored, never commit it.
+  `web/screenshots/` holds rendered genotypes: git-ignored, never commit it. The one exception is the README's
+  demo images in `docs/screenshots/`, made by `npm run demo-shots`: a public GIAB sample only (the script refuses
+  any other), no picture that shows WBBC or PharmGKB guideline text (the script checks), and a person looks at
+  every image before it is committed.
 - Chinese labels and the translation of API enums and `screen.py` reason strings live in
   `web/src/lib/labels.ts`. A new tier, status, pattern or reason wording needs an entry there
   (unknown values fall back to the English original).
@@ -299,7 +303,8 @@ function returning bounded JSON. Three ways out use it, so they behave the same:
   streams events to the page. Credentials come from the machine (`ant auth login` profile or
   `ANTHROPIC_API_KEY`), never from the browser or the repository. Default model
   `claude-opus-5-5` (`GENOMEMO_CHAT_MODEL`), effort `medium` (`GENOMEMO_CHAT_EFFORT`; low | medium | high on
-  the page); measured 0.03-0.11 USD a question at medium. Model and effort are fixed when a
+  the page); measured 0.03-0.20 USD a question at medium (the large tool results, ancestry and polygenic
+  scores, are at the upper end). Model and effort are fixed when a
   conversation starts.
   - The history sent to the API is append-only and a conversation keeps its model: thinking
     blocks are valid only while the system prompt, the tools and every earlier message are

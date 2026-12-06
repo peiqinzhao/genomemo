@@ -6,7 +6,9 @@
 ## 绝不提交的东西
 
 - **任何人的基因型。** 代码、测试、文档、提交说明、issue 和截图里都不能有，包括公开样本（HG005 等）的具体基因型。
-  测试只用合成数据（`tests/synthetic_lake.py`）。
+  测试只用合成数据（`tests/synthetic_lake.py`）。唯一的例外是 README 用的演示图（`docs/screenshots/`）：
+  只能用 `cd web && npm run demo-shots` 从公开的 GIAB 测试样本生成，脚本会拒绝其他样本，也会拒绝画面里出现
+  WBBC 或指南原文的图；提交前要逐张看过。
 - **`data/` 目录和 `web/screenshots/` 目录。** 它们已经被忽略；截图里是渲染出来的基因型。
 - **个人信息。** 姓名、邮箱、主目录路径、账户信息。`tests/test_no_personal_info.py` 会扫描所有会被发布的文件。
 - **由 WBBC 数据算出的数字**（各地区的频率、祖源页上的参考标记位置等）。WBBC 没有授予再分发许可，见 `DATA_SOURCES.md`。

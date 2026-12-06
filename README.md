@@ -4,10 +4,24 @@
 还可以让 AI 来查数据、解释结果。
 
 *English: a local, query-first toolkit for exploring your own whole-genome sequencing data. It turns a VCF into a
-Parquet lake queried with DuckDB, runs a clinical screen (ClinVar), pharmacogenomics (PharmCAT), a curated trait
-panel and ancestry, and shows the results in a local web page with a plain-language report. An LLM can query the
+Parquet lake queried with DuckDB, runs a clinical screen (ClinVar), rare-variant leads, pharmacogenomics (PharmCAT),
+a curated trait panel, ancestry and polygenic scores, and shows the results in a local web page with a
+plain-language report. An LLM can query the
 data through a chat page or an MCP server. The interface and the interpretation text are in Chinese; the trait
 panel and the frequency sources are chosen for East Asian, especially Han Chinese, genomes. Not a clinical test.*
+
+![报告首页：用通俗的话说明结果、有多确定](docs/screenshots/report.png)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/traits.png" alt="性状页"><br>性状：每条带证据等级和文献</td>
+<td width="50%"><img src="docs/screenshots/chat.png" alt="提问页"><br>提问：AI 先查本机数据再回答，可以追问</td>
+</tr>
+</table>
+
+![多基因评分：这份基因组在 512 位东亚参考者里的位置](docs/screenshots/prs.png)
+
+*截图里的是公开的测试样本 GIAB HG005（Genome in a Bottle 的汉族男性基准数据），不是任何使用者的基因组。*
 
 ## 先读这一段
 
@@ -122,7 +136,7 @@ export ANTHROPIC_API_KEY=...  # 或者用密钥，设置后重启 genomemo serve
 ```
 
 凭证只留在本机，不进浏览器，也不写进这个项目。默认模型是 Claude Opus 5.5、思考深度「标准」，开始一个对话前可以在页面上改；
-也可以用 `GENOMEMO_CHAT_MODEL`、`GENOMEMO_CHAT_EFFORT` 改默认值。实测一个问题大约 0.03 到 0.11 美元，每条回答下面会显示实际花费。
+也可以用 `GENOMEMO_CHAT_MODEL`、`GENOMEMO_CHAT_EFFORT` 改默认值。实测一个问题大约 0.03 到 0.2 美元（用到祖源、多基因评分这类返回内容多的工具时更贵），每条回答下面会显示实际花费。
 对话保存在 `data/chats/`。
 
 **Claude 桌面版或其他支持 MCP 的应用。** 不需要 API 账户，用的是那个应用自己的额度。

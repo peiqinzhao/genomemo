@@ -10,7 +10,8 @@
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview",
     "shots": "node scripts/screenshots.mjs",
-    "chat-e2e": "node scripts/chat-e2e.mjs"
+    "chat-e2e": "node scripts/chat-e2e.mjs",
+    "demo-shots": "node scripts/demo-shots.mjs"
   },
   "dependencies": {
     "marked": "^18.4.0",
