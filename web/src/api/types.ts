@@ -1,0 +1,825 @@
+// Response shapes of the local API (src/genomemo/api.py).
+// The backend is extended often, so anything not guaranteed is optional and every
+// renderer copes with a field being absent or null.
+
+export interface Sample {
+  id: string;
+  label: string;
+  sex?: string | null;
+  role?: string | null;
+  notes?: string | null;
+  n_calls?: number | null;
+  has_callable?: boolean;
+}
+
+export interface SourceRow {
+  name: string;
+  kind: string | null;
+  version: string | null;
+  url: string | null;
+  ingested_at: string | null;
+  n_rows: number | null;
+}
+
+export interface Meta {
+  samples: Sample[];
+  tables: string[];
+  sources: SourceRow[];
+}
+
+export interface Summary {
+  sample: string;
+  totals: {
+    n_calls: number;
+    n_snv: number;
+    n_ins: number;
+    n_del: number;
+    n_other: number;
+    n_het: number;
+    n_hom: number;
+    n_het_alt: number;
+    n_hemi: number;
+    n_not_pass: number;
+    n_in_callable: number;
+    titv: number | null;
+    het_hom_ratio: number | null;
+  };
+  by_chrom: { chrom: string; n: number; n_het: number; n_hom: number }[];
+  callable_bp: number | null;
+  genome_bp: number;
+  impact: Record<string, number>;
+  findings_by_tier: Record<string, number>;
+}
+
+export type Tier = "act" | "look" | "carrier" | "info" | "review" | "check" | "weak";
+
+export interface Finding {
+  sample?: string;
+  chrom: string;
+  pos: number;
+  ref: string;
+  alt: string;
+  vtype?: string | null;
+  zygosity: string;
+  gt?: string | null;
+  phased?: boolean | null;
+  dp?: number | null;
+  gq?: number | null;
+  vaf?: number | null;
+  filter?: string | null;
+  in_callable?: boolean | null;
+  gene?: string | null;
+  rsid?: string | null;
+  variation_id?: number | null;
+  sig?: string | null;
+  stars?: number | null;
+  clnsig?: string | null;
+  clnsigconf?: string | null;
+  review_status?: string | null;
+  conditions?: string | null;
+  low_penetrance?: boolean | null;
+  impact?: string | null;
+  aa_change?: string | null;
+  dna_change?: string | null;
+  transcript_id?: string | null;
+  in_acmg_sf?: boolean | null;
+  consequence?: string | null;
+  moi?: string | null;
+  moi_source?: string | null;
+  acmg_conditions?: string | null;
+  acmg_rule_met?: boolean | null;
+  af_max?: number | null;
+  af_gnomad?: number | null;
+  af_gnomad_eas?: number | null;
+  af_wbbc?: number | null;
+  common?: boolean | null;
+  trusted_call?: boolean | null;
+  n_plp_in_gene?: number | null;
+  pattern?: string | null;
+  tier: Tier | string;
+  reasons?: string[] | null;
+  [key: string]: unknown;
+}
+
+/** One row of `candidates`: a rare predicted-damaging variant ClinVar does not classify (a lead). */
+export interface Candidate {
+  sample?: string;
+  chrom: string;
+  pos: number;
+  ref: string;
+  alt: string;
+  gene?: string | null;
+  gene_id?: string | null;
+  rsid?: string | null;
+  zygosity: string;
+  gt?: string | null;
+  phased?: boolean | null;
+  dp?: number | null;
+  gq?: number | null;
+  vaf?: number | null;
+  filter?: string | null;
+  in_callable?: boolean | null;
+  kind: "lof" | "missense" | string;
+  consequence?: string | null;
+  consequence_canonical?: string | null;
+  transcript_id?: string | null;
+  on_canonical_transcript?: boolean | null;
+  lof_transcripts?: string[] | null;
+  n_tx_lof?: number | null;
+  n_coding_tx_spanning?: number | null;
+  aa_change?: string | null;
+  exon_rank?: number | null;
+  n_exons?: number | null;
+  nmd_escape?: string | null;
+  protein_pos?: number | null;
+  protein_length?: number | null;
+  am_score?: number | null;
+  am_class?: string | null;
+  af_max?: number | null;
+  af_gnomad?: number | null;
+  af_gnomad_eas?: number | null;
+  an_gnomad_eas?: number | null;
+  af_wbbc?: number | null;
+  nhomalt_gnomad?: number | null;
+  clinvar_sig?: string | null;
+  clinvar_stars?: number | null;
+  clinvar_review_status?: string | null;
+  clinvar_variation_id?: number | null;
+  clinvar_conditions?: string | null;
+  clinvar_clnsigconf?: string | null;
+  moi?: string | null;
+  diseases?: string[] | null;
+  n_diseases?: number | null;
+  in_acmg_sf?: boolean | null;
+  hi_score?: number | null;
+  loeuf?: number | null;
+  pli?: number | null;
+  mis_z?: number | null;
+  n_hits_in_gene?: number | null;
+  phase?: string | null;
+  pattern?: string | null;
+  trusted_call?: boolean | null;
+  tier: string;
+  reasons?: string[] | null;
+  [key: string]: unknown;
+}
+
+export interface GeneSetCoverage {
+  n_genes: number;
+  n_with_cds: number;
+  cds_bp: number;
+  callable_bp: number;
+  callable_pct: number | null;
+  n_genes_under_90pct: number;
+}
+
+export interface CandidatesResponse {
+  rows: Candidate[];
+  available: boolean;
+  run: {
+    version: string | null;
+    ingested_at: string | null;
+    by_tier?: Record<string, number>;
+    excluded?: Record<string, number>;
+    n_alleles_predicted_damaging?: number;
+    n_lof_alleles_any_transcript?: number;
+    n_lof_alleles_canonical?: number;
+    gene_set_coverage?: Record<string, GeneSetCoverage> | null;
+    inputs_present?: Record<string, boolean>;
+    input_versions?: Record<string, string>;
+    rules?: Record<string, number>;
+  } | null;
+}
+
+export interface FindingsResponse {
+  rows: Finding[];
+  available: boolean;
+}
+
+export interface TableResponse<T = Record<string, unknown>> {
+  table: string;
+  columns: string[];
+  total: number;
+  rows: T[];
+}
+
+export interface GeneHit {
+  symbol: string;
+  gene_id: string;
+  biotype: string | null;
+  chrom: string | null;
+  start_pos: number | null;
+  end_pos: number | null;
+  description: string | null;
+}
+
+export interface GeneVariant {
+  chrom: string;
+  pos: number;
+  ref: string;
+  alt: string;
+  vtype?: string | null;
+  zygosity: string;
+  gt?: string | null;
+  dp?: number | null;
+  gq?: number | null;
+  vaf?: number | null;
+  filter?: string | null;
+  in_callable?: boolean | null;
+  consequence?: string | null;
+  impact?: string | null;
+  aa_change?: string | null;
+  dna_change?: string | null;
+  transcript_id?: string | null;
+  rsid?: string | null;
+  clinvar_sig?: string | null;
+  clinvar_stars?: number | null;
+  clinvar_conditions?: string | null;
+  variation_id?: number | null;
+  af_gnomad?: number | null;
+  af_gnomad_eas?: number | null;
+  an_gnomad_eas?: number | null;
+  nhomalt_gnomad?: number | null;
+  af_wbbc?: number | null;
+  [key: string]: unknown;
+}
+
+export interface GeneReport {
+  gene: {
+    gene_id: string;
+    symbol: string;
+    biotype: string | null;
+    chrom: string;
+    start_pos: number;
+    end_pos: number;
+    strand?: string | null;
+    description?: string | null;
+    canonical_transcript?: string | null;
+    has_mane_select?: boolean | null;
+    [key: string]: unknown;
+  };
+  sample: string;
+  has_callable_data: boolean;
+  cds_bp: number | null;
+  plp_known: number | null;
+  cds_callable_pct: number | null;
+  plp_assessable: number | null;
+  n_variants_in_gene: number | null;
+  variants: GeneVariant[];
+  inheritance?: {
+    gene: string;
+    moi_set?: string[] | null;
+    n_diseases?: number | null;
+    in_acmg_sf?: boolean | null;
+    acmg_inheritance?: string[] | null;
+    acmg_rules?: string[] | null;
+    acmg_conditions?: string | null;
+    [key: string]: unknown;
+  } | null;
+  diseases?: { disease: string; classification: string; moi: string | null; submitter: string | null }[];
+}
+
+export interface ClinvarHit {
+  variation_id: number | null;
+  rsid: string | null;
+  gene: string | null;
+  sig: string | null;
+  stars: number | null;
+  clnsig: string | null;
+  clnsigconf: string | null;
+  review_status: string | null;
+  conditions: string | null;
+  consequence: string | null;
+}
+
+export interface CsqHit {
+  gene: string | null;
+  transcript_id: string | null;
+  consequence: string | null;
+  impact: string | null;
+  aa_change: string | null;
+  dna_change: string | null;
+}
+
+export type GenotypeStatus = "hom_ref" | "het" | "hom" | "het_alt" | "hemi" | "other_allele" | "unknown";
+
+export interface SiteGenotype {
+  site_id: string | null;
+  chrom: string;
+  pos: number;
+  ref: string;
+  alt: string;
+  gt: string | null;
+  dosage: number | null;
+  phased: boolean | null;
+  dp: number | null;
+  gq: number | null;
+  vaf: number | null;
+  filter: string | null;
+  overlapping: string | null;
+  in_callable: boolean | null;
+  status: GenotypeStatus | string;
+  genotype: string | null;
+  confident: boolean;
+  notes: string[];
+  clinvar: ClinvarHit[];
+  consequences: CsqHit[];
+  /** false: the allele is carried by no sample, so its consequence was never annotated. */
+  consequences_computed?: boolean;
+  frequency?: Record<string, unknown> | null;
+}
+
+export interface VariantLookup {
+  resolved_via: string;
+  genotypes: SiteGenotype[];
+}
+
+export interface BrowserRow extends GeneVariant {
+  gene?: string | null;
+}
+
+export interface BrowserResponse {
+  total: number;
+  rows: BrowserRow[];
+}
+
+export interface NotebookMeta {
+  slug: string;
+  title?: string;
+  date?: string;
+  question?: string;
+  samples?: string[] | string;
+  genes?: string[] | string;
+  variants?: string[] | string;
+  confidence?: string;
+  sources?: string[] | string;
+  [key: string]: unknown;
+}
+
+export interface NotebookEntry extends NotebookMeta {
+  body: string;
+}
+
+// ---- pharmacogenomics (lake tables pgx_genes / pgx_drugs / pgx_positions)
+
+export interface PgxGene {
+  gene: string;
+  chrom?: string | null;
+  call_source?: string | null;
+  status: string;
+  not_called_reason?: string | null;
+  diplotype?: string | null;
+  diplotypes?: string[] | null;
+  haplotype1?: string | null;
+  haplotype1_function?: string | null;
+  haplotype2?: string | null;
+  haplotype2_function?: string | null;
+  phenotype?: string | null;
+  activity_score?: string | number | null;
+  lookup_diplotype?: string | null;
+  lookup_phenotype?: string | null;
+  lookup_activity_score?: string | number | null;
+  n_positions?: number | null;
+  n_missing?: number | null;
+  missing_positions?: string[] | null;
+  n_ref_callable?: number | null;
+  n_carried?: number | null;
+  n_not_callable?: number | null;
+  undocumented_positions?: string[] | null;
+  undocumented_as_reference?: boolean | null;
+  uncallable_haplotypes?: string[] | null;
+  phased?: boolean | null;
+  effectively_phased?: boolean | null;
+  match_score?: number | null;
+  related_drugs?: string[] | null;
+  messages?: string | null;
+  pharmcat_version?: string | null;
+  definitions_version?: string | null;
+  [key: string]: unknown;
+}
+
+export interface PgxDrug {
+  drug: string;
+  drug_id?: string | null;
+  source?: string | null;
+  source_type?: string | null;
+  guideline_id?: string | null;
+  guideline?: string | null;
+  url?: string | null;
+  matched?: boolean | null;
+  genes?: string[] | null;
+  genotype?: string | null;
+  phenotype?: string | null;
+  activity_score?: string | null;
+  lookup_key?: string | null;
+  population?: string | null;
+  implication?: string | null;
+  recommendation?: string | null;
+  classification?: string | null;
+  dosing_information?: boolean | null;
+  alternate_drug?: boolean | null;
+  other_guidance?: boolean | null;
+  actionable?: boolean | null;
+  notes?: string | null;
+  pharmcat_version?: string | null;
+  [key: string]: unknown;
+}
+
+export interface PgxPosition {
+  gene?: string | null;
+  chrom: string;
+  pos: number;
+  ref?: string | null;
+  alt?: string | null;
+  rsid?: string | null;
+  is_poi?: boolean | null;
+  status: string;
+  input_state?: string | null;
+  callable?: boolean | null;
+  in_pharmcat_input?: boolean | null;
+  pharmcat_input_gt?: string | null;
+  pharmcat_missing?: boolean | null;
+  pharmcat_call?: string | null;
+  undocumented_allele?: boolean | null;
+  defines_alleles?: string[] | null;
+  sample_records?: string | null;
+  genotype_sites?: string | null;
+  pharmcat_warnings?: string | null;
+  [key: string]: unknown;
+}
+
+// ---------------------------------------------------------------- plain-language report (genomemo.report)
+
+export type Confidence = "solid" | "fairly" | "hint" | "unknown";
+
+export interface ReportLink {
+  to: string;
+  label: string;
+}
+
+export interface ReportDrugRow {
+  source: string | null;
+  source_type: string | null;
+  source_label: string;
+  classification: string | null;
+  classification_label: string | null;
+  kind: "change" | "calc" | "fyi";
+  text: string | null;
+  url: string | null;
+  uncalled_genes: string[];
+}
+
+export interface ReportDrug {
+  drug: string;
+  drug_zh: string | null;
+  rows: ReportDrugRow[];
+}
+
+export interface ReportGeneBlock {
+  gene: string;
+  status: string | null;
+  diplotype: string | null;
+  phenotype: string | null;
+  phenotype_short: string;
+  phenotype_text: string;
+  what: string | null;
+  population: string | null;
+  n_positions: number | null;
+  n_missing: number | null;
+  caveats: string[];
+  fyi?: ReportDrug[];
+  link?: ReportLink;
+}
+
+export interface ReportItem {
+  id: string;
+  kind: "finding" | "drug_gene" | "trait" | "uncalled_gene" | "candidate";
+  section?: string;
+  tier?: string;
+  title: string;
+  what?: string | null;
+  sure?: string;
+  confidence: Confidence;
+  todo?: string | null;
+  caveats?: string[];
+  sensitive?: boolean;
+  links?: ReportLink[];
+  facts?: Record<string, unknown>;
+  // drug_gene
+  genes?: ReportGeneBlock[];
+  drugs?: ReportDrug[];
+  fyi?: ReportDrug[];
+  impact?: "high" | "medium";
+  // trait
+  entry_id?: string;
+  category?: string;
+  category_title?: string;
+  result?: string | null;
+  evidence?: string | null;
+  reason?: string;
+  // uncalled_gene
+  gene?: string;
+  drugs_text?: string | null;
+  n_drugs?: number;
+}
+
+export interface ReportPartNotRun {
+  status: "not_run";
+  text: string;
+  command: string;
+}
+
+export interface ReportFindingsPart {
+  status: "ok";
+  items: ReportItem[];
+  scope: string;
+  empty: string;
+}
+
+export interface ReportLowerPart {
+  status: "ok";
+  counts: Record<string, number>;
+  text: string;
+  links: ReportLink[];
+}
+
+export interface ReportDrugsPart {
+  status: "ok";
+  pharmcat_version: string | null;
+  definitions_version: string | null;
+  n_genes: number;
+  intro: string;
+  items: ReportItem[];
+  empty: string;
+  no_change: ReportGeneBlock[];
+  typical: { genes: string[]; incomplete: string[]; text: string };
+  uncalled: ReportItem[];
+}
+
+export interface ReportLeadsPart {
+  status: "ok";
+  items: ReportItem[];
+  counts: Record<string, number>;
+  total: number;
+  rest: string;
+  intro: string;
+  scope: string;
+  empty: string;
+  links: ReportLink[];
+}
+
+export interface ReportTraitsPart {
+  status: "ok";
+  panel_version: string | null;
+  items: ReportItem[];
+  hints: ReportItem[];
+  unreadable: ReportItem[];
+  intro: string;
+}
+
+export interface Report {
+  sample: { id: string; label: string; sex: string | null; role: string | null };
+  notice: string;
+  warning?: string;
+  modules: Record<string, { ran: boolean; n_rows: number; version: string | null }>;
+  coverage: {
+    has_calls: boolean;
+    has_callable: boolean;
+    callable_bp: number | null;
+    genome_bp: number;
+    callable_fraction: number | null;
+    missing_chroms: string[];
+    chroms_with_data: string[];
+  };
+  summary: {
+    counts: Record<Confidence, number>;
+    counts_sensitive: Record<Confidence, number>;
+    group_labels: Record<Confidence, string>;
+    top: string[];
+    top_unknown: string | null;
+    top_empty: string;
+  };
+  health: ReportFindingsPart | ReportPartNotRun;
+  carrier: ReportFindingsPart | ReportPartNotRun;
+  lower: ReportLowerPart | ReportPartNotRun;
+  drugs: ReportDrugsPart | ReportPartNotRun;
+  traits: ReportTraitsPart | ReportPartNotRun;
+  leads?: ReportLeadsPart | ReportPartNotRun;
+  ancestry?: AncestryPlain;
+  prs?: PrsPlain;
+  blind_spots: { kind: "sample" | "method"; title: string; text: string }[];
+  next_steps: { kind: string; text: string }[];
+  sources: { name: string; label: string; version: string | null }[];
+  terms: string[];
+}
+
+export type Glossary = Record<string, { term: string; text: string }>;
+
+// ------------------------------------------------------------------ ancestry (`genomemo ancestry run`)
+
+export interface AncestryLine {
+  id: "continental" | "east_asia" | "han_cline";
+  title: string;
+  text: string;
+  confidence: Confidence;
+}
+
+/** Plain-Chinese reading composed by the backend (report.ancestry_plain); shared with the report page. */
+export interface AncestryPlain {
+  status: "ok" | "not_run" | "unknown";
+  text?: string;
+  command?: string;
+  lines?: AncestryLine[];
+  limits?: string;
+  used?: string;
+  links?: ReportLink[];
+}
+
+export interface AncestrySpread {
+  n: number;
+  p10: number;
+  median: number;
+  p90: number;
+}
+
+export interface AncestryPoint {
+  population: string;
+  pc1: number;
+  pc2: number;
+  cline: number;
+}
+
+export interface AncestryValidation {
+  n_sites?: number | null;
+  n_reference_people?: number | null;
+  cline_reliability?: number | null;
+  cline_vs_pc1_r_han?: number | null;
+  nearest_pop_correct?: Record<string, number> | null;
+  own_continent_share?: Record<string, { n: number; median: number; p05: number; min: number }> | null;
+}
+
+export interface AncestryResponse {
+  sample: string;
+  available: boolean;
+  /** when not available: reference_missing | not_run */
+  reason?: string;
+  status?: "ok" | "too_few_sites" | "no_callable";
+  n_panel?: number;
+  n_assessed?: number;
+  notes?: string[];
+  reference_version?: string | null;
+  computed_at?: string | null;
+  validation?: AncestryValidation;
+  continental?: {
+    shares: Record<string, number>;
+    top_group: string;
+    reference_like_you?: { population: string; median: number; p05: number; p95: number };
+  };
+  east_asia?: { nearest_pop: string; second_pop: string; loglik_per_site: Record<string, number>; pc1: number; pc2: number };
+  han_cline?: {
+    score: number;
+    position: number;
+    zone: string;
+    marks: Record<string, number>;
+    mark_people?: Record<string, number>;
+    between?: [string, string];
+    nearer?: string;
+    at_or_beyond?: string;
+    reference: Record<string, AncestrySpread>;
+  };
+  reference_points?: AncestryPoint[];
+  plain: AncestryPlain;
+}
+
+// ------------------------------------------------------------------ polygenic scores (`genomemo prs run`)
+
+export type PrsStatus = "ok" | "too_few_sites" | "reference_mismatch" | "not_applicable" | "sex_unknown" | "no_callable";
+
+export interface PrsPlainItem {
+  id: string;
+  title: string;
+  pgs_id: string;
+  status: PrsStatus;
+  kind: "disease" | "quantitative";
+  evidence: "strong" | "moderate" | "limited";
+  confidence?: Confidence;
+  text: string;
+  /** the same reading without the effect-size detail, for the report */
+  short?: string;
+  percentile?: number;
+  z?: number;
+  band?: string;
+}
+
+/** Plain-Chinese reading composed by the backend (prs.plain.prs_plain); shared with the report page. */
+export interface PrsPlain {
+  status: "ok" | "not_run" | "unknown";
+  text?: string;
+  command?: string;
+  intro?: string;
+  hint_reason?: string;
+  reference?: string;
+  items?: PrsPlainItem[];
+  skipped?: PrsPlainItem[];
+  used?: string;
+  limits?: string;
+  no_absolute?: string;
+  links?: ReportLink[];
+}
+
+export interface PrsEffect {
+  ppm: string;
+  pss: string;
+  cohorts: string;
+  population: string;
+  population_zh: string;
+  design: string;
+  design_zh: string;
+  n: number;
+  cases: number | null;
+  follow_up?: string;
+  metric: "HR" | "OR" | "R2";
+  estimate: number;
+  ci: [number, number] | null;
+  per_sd: boolean;
+  unit_note: string;
+  covariates: string;
+  discrimination?: { metric: string; value: number; ci: [number, number] | null } | null;
+  independent: boolean;
+}
+
+export interface PrsPopulationCheck {
+  n: number;
+  mean_raw_z: number;
+  mean_adjusted_z: number;
+  sd_adjusted_z: number;
+  mean_loo_percentile_raw?: number;
+  mean_loo_percentile?: number;
+  se_mean?: number;
+}
+
+export interface PrsScore {
+  key: string;
+  pgs_id: string;
+  pgs_name: string;
+  trait_en: string;
+  trait_zh: string;
+  kind: "disease" | "quantitative";
+  sex: "any" | "female" | "male";
+  evidence: "strong" | "moderate" | "limited";
+  status: PrsStatus;
+  notes: string[];
+  coverage: {
+    n_variants: number;
+    n_rows_file: number;
+    n_sites_matched: number;
+    n_sites_assessed: number;
+    weight_share_matched: number;
+    weight_share_assessed: number;
+    r_partial: number | null;
+  };
+  result: { z: number; percentile: number; z_raw: number; percentile_raw: number; pc_r2: number } | null;
+  effect: PrsEffect | null;
+  context: { kind: string; top: number; bottom: number; to_age: number; source: string } | null;
+  publication: { first_author: string; year: number; journal: string; pmid: number; doi: string } | null;
+  development: { method: string; gwas_ancestry: string; training: string } | null;
+  why: string | null;
+  unconfirmed: string[] | null;
+  licence: { terms: string | null; source: string | null; verdict: string | null };
+  citation: string | null;
+  harmonised: string | null;
+  matching: Record<string, { n: number; weight_share: number }> | null;
+  validation: {
+    exact_max_diff_sd: number | null;
+    loo_decile_counts: number[] | null;
+    loo_chi2_9df: number | null;
+    loo_ks_d: number | null;
+    loo_ks_d_95: number | null;
+    by_population: Record<string, PrsPopulationCheck> | null;
+    pop_mean_range_raw: number | null;
+    pop_mean_range_adjusted: number | null;
+    pc_r2_full: number | null;
+  };
+  /** adjusted z of every reference person, in the order of `reference_populations` */
+  ref_z?: number[];
+}
+
+export interface PrsResponse {
+  sample: string;
+  available: boolean;
+  /** when not available: reference_missing | not_run */
+  reason?: string;
+  computed_at?: string | null;
+  reference?: { text: string; n: number | null; by_population: Record<string, number> | null; version: string | null };
+  ancestry?: { status: string | null; share_eas: number | null; threshold: number };
+  min_weight_share?: number;
+  panel_version?: string | null;
+  palindromic_rule?: string | null;
+  limits?: string[];
+  excluded?: { pgs_id: string; reason: string; terms?: string }[];
+  status_counts?: Record<string, number>;
+  scores?: PrsScore[];
+  reference_populations?: string[];
+  population_order?: string[];
+  plain: PrsPlain;
+}

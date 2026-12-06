@@ -1,0 +1,762 @@
+// 祖源: which reference groups a genome resembles (lake table `ancestry`, `genomemo ancestry run <id>`).
+// Three questions with three different certainties. The sentences come from the backend
+// (report.ancestry_plain), so this page and the report say the same thing; this file lays them out
+// and draws the figures. No sentence or figure names a province.
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useApi } from "../api/client";
+import type { AncestryPoint, AncestryResponse } from "../api/types";
+import { Icon } from "../components/Icon";
+import { Marked } from "../components/Term";
+import { Collapsible, ErrorState, Loading, NotGenerated, PageHeader, Section } from "../components/ui";
+import * as fmt from "../lib/format";
+import {
+  ANCESTRY_GROUPS,
+  ANCESTRY_LIMITS,
+  ANCESTRY_POP_ORDER,
+  ANCESTRY_POPS,
+  ANCESTRY_REGION_ORDER,
+  ANCESTRY_REGIONS,
+} from "../lib/labels";
+import { useSample } from "../lib/sample";
+import { ConfidenceChip } from "./Report";
+
+// ---------------------------------------------------------------- small helpers
+
+function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(Math.round(el.getBoundingClientRect().width));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width];
+}
+
+/** A share of a whole as text: tiny shares are not printed as a bare zero. */
+function shareText(v: number, digits = 1): string {
+  if (v <= 0) return "0%";
+  const floor = 10 ** -digits;
+  if (v * 100 < floor) return `< ${floor}%`;
+  return `${(v * 100).toFixed(digits).replace(/\.0+$/, "")}%`;
+}
+
+function popName(code: string): string {
+  return ANCESTRY_POPS[code]?.name ?? code;
+}
+
+/** Deterministic pseudo-random number in [0, 1) from an index: stable jitter and draw order. */
+function hash01(i: number, salt = 0): number {
+  let h = Math.imul(i + 1 + salt * 7919, 2654435761) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822519) >>> 0;
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+function mean(values: number[]): number {
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+}
+
+function extent(values: number[], pad = 0.04): [number, number] {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const span = hi - lo || 1;
+  return [lo - span * pad, hi + span * pad];
+}
+
+/** One reference person's mark: colour and shape together say which group (see ANCESTRY_POPS). */
+function PopMark({ pop, x, y, r = 4 }: { pop: string; x: number; y: number; r?: number }) {
+  const info = ANCESTRY_POPS[pop];
+  const cls = `anc-mark anc-slot-${info?.slot ?? 0}`;
+  if (info?.shape === "triangle") {
+    const h = r * 1.3;
+    return <path className={cls} d={`M${x} ${y - h}L${x + h * 0.95} ${y + h * 0.7}L${x - h * 0.95} ${y + h * 0.7}Z`} />;
+  }
+  return <circle className={cls} cx={x} cy={y} r={r} />;
+}
+
+function PopKey({ pop }: { pop: string }) {
+  return (
+    <svg className="anc-key" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+      <PopMark pop={pop} x={7} y={7} r={4} />
+    </svg>
+  );
+}
+
+function Legend({ sampleId, counts }: { sampleId: string; counts: Record<string, number> }) {
+  return (
+    <div className="legend anc-legend">
+      <span className="legend-item">
+        <svg className="anc-key" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+          <circle className="anc-me" cx="7" cy="7" r="5" />
+        </svg>
+        <strong>{sampleId}</strong>
+        <span className="legend-val">这份基因组</span>
+      </span>
+      {ANCESTRY_POP_ORDER.map((p) => (
+        <span key={p} className="legend-item" title={ANCESTRY_POPS[p].note}>
+          <PopKey pop={p} />
+          <span>{ANCESTRY_POPS[p].name}</span>
+          {counts[p] ? <span className="legend-val">{counts[p]} 人</span> : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+interface Tip {
+  x: number;
+  y: number;
+  body: ReactNode;
+}
+
+function TipBox({ tip, width }: { tip: Tip | null; width: number }) {
+  if (!tip) return null;
+  const left = tip.x > width / 2;
+  return (
+    <div
+      className="anc-tip"
+      role="status"
+      style={left ? { right: Math.max(0, width - tip.x + 12), top: Math.max(0, tip.y - 14) } : { left: tip.x + 12, top: Math.max(0, tip.y - 14) }}
+    >
+      {tip.body}
+    </div>
+  );
+}
+
+function pointer(e: PointerEvent<SVGSVGElement>): [number, number] {
+  const box = e.currentTarget.getBoundingClientRect();
+  return [e.clientX - box.left, e.clientY - box.top];
+}
+
+// ---------------------------------------------------------------- 1. continental shares
+
+function ContinentBars({ a }: { a: AncestryResponse }) {
+  const shares = a.continental!.shares;
+  const rows = Object.keys(ANCESTRY_GROUPS)
+    .map((k) => ({ k, v: shares[k] ?? 0 }))
+    .sort((x, y) => y.v - x.v);
+  return (
+    <figure className="anc-bars" aria-label={`大洲级别占比：${rows.map((r) => `${ANCESTRY_GROUPS[r.k]} ${shareText(r.v)}`).join("，")}`}>
+      <ul>
+        {rows.map((r) => (
+          <li key={r.k} className="anc-bar-row" title={`${ANCESTRY_GROUPS[r.k]}：${shareText(r.v, 2)}`}>
+            <span className="anc-bar-name">{ANCESTRY_GROUPS[r.k]}</span>
+            <span className="anc-bar-track">
+              <span className="anc-bar-fill" style={{ width: `${Math.min(100, r.v * 100)}%` }} />
+            </span>
+            <span className="anc-bar-val">{shareText(r.v)}</span>
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}
+
+// ---------------------------------------------------------------- 2. East Asian reference people
+
+interface Placed {
+  i: number;
+  pop: string;
+  x: number;
+  y: number;
+}
+
+function PcaScatter({ a, sampleId }: { a: AncestryResponse; sampleId: string }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null); // index into placed, -1 = the sample
+  const pts = a.reference_points ?? [];
+  const me = a.east_asia!;
+
+  const geo = useMemo(() => {
+    const of = (pop: string, key: "pc1" | "pc2") => mean(pts.filter((p) => p.population === pop).map((p) => p[key]));
+    // The sign of a principal component is arbitrary: put the northern groups on the right, the Han groups on top.
+    const sx = of("CHB", "pc1") >= of("CDX", "pc1") ? 1 : -1;
+    const sy = of("CHS", "pc2") >= of("JPT", "pc2") ? 1 : -1;
+    const [x0, x1] = extent([...pts.map((p) => sx * p.pc1), sx * me.pc1]);
+    const [y0, y1] = extent([...pts.map((p) => sy * p.pc2), sy * me.pc2], 0.07);
+    return { sx, sy, x0, x1, y0, y1 };
+  }, [pts, me.pc1, me.pc2]);
+
+  const W = Math.max(280, width);
+  const pad = { l: 12, r: 12, t: 26, b: 30 };
+  // Both components are in the same units, so one pixel is the same distance in both directions.
+  let scale = (W - pad.l - pad.r) / (geo.x1 - geo.x0);
+  let plotH = (geo.y1 - geo.y0) * scale;
+  if (plotH > 400) {
+    scale = 400 / (geo.y1 - geo.y0);
+    plotH = 400;
+  }
+  const plotW = (geo.x1 - geo.x0) * scale;
+  const left = pad.l + (W - pad.l - pad.r - plotW) / 2;
+  const H = Math.round(plotH + pad.t + pad.b);
+  const X = (pc1: number) => left + (geo.sx * pc1 - geo.x0) * scale;
+  const Y = (pc2: number) => pad.t + (geo.y1 - geo.sy * pc2) * scale;
+
+  const placed: Placed[] = useMemo(
+    () =>
+      pts
+        .map((p, i) => ({ i, pop: p.population, x: X(p.pc1), y: Y(p.pc2) }))
+        .sort((p, q) => hash01(p.i) - hash01(q.i)), // interleave the groups so that none sits on top of the others
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pts, W, geo],
+  );
+  const mine = { x: X(me.pc1), y: Y(me.pc2) };
+
+  // One name per group, next to the bulk of its cloud (stragglers ignored). Of the four sides, take the
+  // one where the name covers the fewest points and touches no other name.
+  const labelLeft = mine.x > W * 0.72;
+  const labels = useMemo(() => {
+    const out: { pop: string; x: number; y: number; w: number }[] = [];
+    const quantile = (v: number[], q: number) => [...v].sort((p, r) => p - r)[Math.min(v.length - 1, Math.floor(q * v.length))];
+    const meW = sampleId.length * 8.5 + 16;
+    const meBox = { x: mine.x + (labelLeft ? -12 - meW / 2 : 12 + meW / 2), y: mine.y, w: meW };
+    for (const pop of ANCESTRY_POP_ORDER) {
+      const g = placed.filter((p) => p.pop === pop);
+      if (!g.length) continue;
+      const xs = g.map((p) => p.x);
+      const ys = g.map((p) => p.y);
+      const box = { l: quantile(xs, 0.08), r: quantile(xs, 0.92), t: quantile(ys, 0.08), b: quantile(ys, 0.92) };
+      const cx = (box.l + box.r) / 2;
+      const cy = (box.t + box.b) / 2;
+      const w = popName(pop).length * 13 + 20;
+      const candidates = [
+        { x: cx, y: box.t - 12 },
+        { x: cx, y: box.b + 20 },
+        { x: box.r + 12 + w / 2, y: cy + 4 },
+        { x: box.l - 12 - w / 2, y: cy + 4 },
+      ];
+      let best = candidates[0];
+      let bestCost = Infinity;
+      candidates.forEach((c, k) => {
+        const inside = (px: number, py: number) => Math.abs(px - c.x) < w / 2 + 4 && py > c.y - 16 && py < c.y + 6;
+        let cost = k * 0.5 + placed.filter((p) => inside(p.x, p.y)).length;
+        if (c.x - w / 2 < pad.l || c.x + w / 2 > W - pad.r || c.y < 14 || c.y > pad.t + plotH + 2) cost += 1000;
+        if ([...out, meBox].some((o) => Math.abs(o.x - c.x) < (o.w + w) / 2 + 6 && Math.abs(o.y - c.y) < 18)) cost += 1000;
+        if (cost < bestCost) {
+          bestCost = cost;
+          best = c;
+        }
+      });
+      out.push({ pop, x: best.x, y: best.y, w });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placed, W, H]);
+
+  const onMove = (e: PointerEvent<SVGSVGElement>) => {
+    const [px, py] = pointer(e);
+    let best: number | null = null;
+    let bestD = 24 * 24; // the pointer only has to be near a mark, not on it
+    placed.forEach((p, k) => {
+      const d = (p.x - px) ** 2 + (p.y - py) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = k;
+      }
+    });
+    if ((mine.x - px) ** 2 + (mine.y - py) ** 2 <= Math.max(bestD, 14 * 14) && (mine.x - px) ** 2 + (mine.y - py) ** 2 < 24 * 24) best = -1;
+    setHover(best);
+  };
+
+  const hp = hover === null ? null : hover === -1 ? mine : placed[hover];
+  const tip: Tip | null =
+    hp === null
+      ? null
+      : {
+          x: hp.x,
+          y: hp.y,
+          body:
+            hover === -1 ? (
+              <>
+                <strong>{sampleId}</strong> 这份基因组
+              </>
+            ) : (
+              <>
+                <strong>{popName(placed[hover!].pop)}</strong> 的一位参考个体
+              </>
+            ),
+        };
+  return (
+    <div className="anc-plot" ref={ref}>
+      {width ? (
+        <svg
+          width={W}
+          height={H}
+          role="img"
+          aria-label={`东亚参考人群的主成分图：${sampleId} 最接近${popName(me.nearest_pop)}，其次是${popName(me.second_pop)}。数值见下方表格。`}
+          onPointerMove={onMove}
+          onPointerLeave={() => setHover(null)}
+        >
+          <line className="anc-axis" x1={left} x2={left + plotW} y1={pad.t + plotH + 6} y2={pad.t + plotH + 6} />
+          <text className="anc-axis-text" x={left} y={H - 8}>
+            ← 偏南的人群
+          </text>
+          <text className="anc-axis-text" x={left + plotW} y={H - 8} textAnchor="end">
+            偏北的人群 →
+          </text>
+          {placed.map((p) => (
+            <PopMark key={p.i} pop={p.pop} x={p.x} y={p.y} />
+          ))}
+          {labels.map((l) => (
+            <g key={l.pop} transform={`translate(${l.x - l.w / 2}, ${l.y})`}>
+              <PopMark pop={l.pop} x={7} y={-4} />
+              <text className="anc-label" x={17} y={0}>
+                {popName(l.pop)}
+              </text>
+            </g>
+          ))}
+          {hp && hover !== -1 ? <circle className="anc-hover" cx={hp.x} cy={hp.y} r={8} /> : null}
+          <circle className="anc-me" cx={mine.x} cy={mine.y} r={7} />
+          {hover === -1 ? <circle className="anc-hover" cx={mine.x} cy={mine.y} r={11} /> : null}
+          <text className="anc-label anc-label-me" x={mine.x + (labelLeft ? -12 : 12)} y={mine.y + 4} textAnchor={labelLeft ? "end" : "start"}>
+            {sampleId}
+          </text>
+        </svg>
+      ) : null}
+      <TipBox tip={tip} width={W} />
+    </div>
+  );
+}
+
+function NearestTable({ a, sampleId, counts }: { a: AncestryResponse; sampleId: string; counts: Record<string, number> }) {
+  const ll = a.east_asia!.loglik_per_site;
+  const best = Math.max(...Object.values(ll));
+  const ranked = Object.keys(ll).sort((p, q) => ll[q] - ll[p]);
+  const correct = a.validation?.nearest_pop_correct ?? {};
+  return (
+    <div className="table-wrap">
+      <table className="table table-compact">
+        <thead>
+          <tr>
+            <th>与 {sampleId} 的相似度排名</th>
+            <th>参考人群</th>
+            <th>是谁</th>
+            <th className="num">人数</th>
+            <th className="num" title="每个位点平均的对数似然，与排名第一的一组之差。越接近 0 越相似。">
+              与第一名的差距
+            </th>
+            <th className="num" title="把这一组的参考个体当作新样本来判断时，判回本组的比例（留一法）。">
+              方法在这一组上的正确率
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {ranked.map((p, i) => (
+            <tr key={p}>
+              <td>{i + 1}</td>
+              <td>
+                <PopKey pop={p} /> {ANCESTRY_POPS[p]?.full ?? p}
+              </td>
+              <td>{ANCESTRY_POPS[p]?.note ?? ""}（千人基因组计划 {p}）</td>
+              <td className="num">{counts[p] ?? "—"}</td>
+              <td className="num">{i === 0 ? "—" : (ll[p] - best).toFixed(4)}</td>
+              <td className="num">{correct[p] == null ? "—" : shareText(correct[p], 0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 3. Han north-south direction
+
+function ClineStrip({ a, sampleId }: { a: AncestryResponse; sampleId: string }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<{ kind: "ref" | "me" | "mark"; key: number | string } | null>(null);
+  const c = a.han_cline!;
+  const pts = a.reference_points ?? [];
+
+  const W = Math.max(300, width);
+  const gutter = W < 460 ? 66 : 84;
+  const padR = 14;
+  const markTop = 34; // room for one or two lines of mark names
+  const meRow = 30;
+  const rowH = 28;
+  const gap = 12; // between the Han rows and the other groups
+  const rows = ANCESTRY_POP_ORDER.filter((p) => pts.some((q) => q.population === p));
+  const nHan = rows.filter((p) => ANCESTRY_POPS[p]?.han).length;
+  const rowY = (k: number) => markTop + meRow + rowH * k + (k >= nHan ? gap : 0) + rowH / 2;
+  const bottom = markTop + meRow + rowH * rows.length + gap;
+  const H = bottom + 26;
+
+  const [d0, d1] = extent([...pts.map((p) => p.cline), c.score, ...Object.values(c.marks)], 0.03);
+  const X = (v: number) => gutter + ((v - d0) / (d1 - d0)) * (W - gutter - padR);
+
+  const dots = useMemo(
+    () =>
+      pts
+        .map((p: AncestryPoint, i) => {
+          const k = rows.indexOf(p.population);
+          return { i, pop: p.population, x: X(p.cline), y: rowY(k) + (hash01(i, 3) - 0.5) * (rowH - 12) };
+        })
+        .filter((d) => rows.includes(d.pop))
+        .sort((p, q) => hash01(p.i) - hash01(q.i)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pts, W],
+  );
+
+  // Region marks: names side by side; a name that would run into its neighbour moves to a second line.
+  const marks = ANCESTRY_REGION_ORDER.filter((k) => c.marks[k] != null)
+    .map((k) => ({ k, x: X(c.marks[k]) }))
+    .sort((p, q) => p.x - q.x);
+  let prev = -Infinity;
+  let prevUp = false;
+  const markLabels = marks.map((m) => {
+    const up = m.x - prev < 34 && !prevUp;
+    prev = m.x;
+    prevUp = up;
+    return { ...m, y: up ? 12 : 26 };
+  });
+  const meX = X(c.score);
+  const meY = markTop + meRow / 2;
+
+  const onMove = (e: PointerEvent<SVGSVGElement>) => {
+    const [px, py] = pointer(e);
+    if ((meX - px) ** 2 + (meY - py) ** 2 < 16 * 16) return setHover({ kind: "me", key: 0 });
+    let best: number | null = null;
+    let bestD = 20 * 20;
+    dots.forEach((d, k) => {
+      const dist = (d.x - px) ** 2 + (d.y - py) ** 2;
+      if (dist < bestD) {
+        bestD = dist;
+        best = k;
+      }
+    });
+    if (best !== null) return setHover({ kind: "ref", key: best });
+    const near = markLabels.find((m) => Math.abs(m.x - px) < 9);
+    setHover(near ? { kind: "mark", key: near.k } : null);
+  };
+
+  let tip: Tip | null = null;
+  if (hover?.kind === "me") tip = { x: meX, y: meY, body: (<><strong>{sampleId}</strong> 这份基因组</>) }; // prettier-ignore
+  else if (hover?.kind === "ref") {
+    const d = dots[hover.key as number];
+    tip = { x: d.x, y: d.y, body: (<><strong>{popName(d.pop)}</strong> 的一位参考个体</>) }; // prettier-ignore
+  } else if (hover?.kind === "mark") {
+    const m = markLabels.find((x) => x.k === hover.key)!;
+    const n = c.mark_people?.[m.k];
+    tip = {
+      x: m.x,
+      y: 30,
+      body: (
+        <>
+          <strong>{ANCESTRY_REGIONS[m.k].name}</strong> 标记{n ? `：${n} 位汉族人的平均位置` : ""}
+        </>
+      ),
+    };
+  }
+  const hd = hover?.kind === "ref" ? dots[hover.key as number] : null;
+
+  return (
+    <div className="anc-plot" ref={ref}>
+      {width ? (
+        <svg
+          width={W}
+          height={H}
+          role="img"
+          aria-label={`汉族南北方向上的位置：${sampleId} 与四个地区标记和五组参考个体的比较。数值见下方表格。`}
+          onPointerMove={onMove}
+          onPointerLeave={() => setHover(null)}
+        >
+          {rows.map((p, k) => (
+            <text key={p} className="anc-row-label" x={gutter - 10} y={rowY(k) + 4} textAnchor="end">
+              {popName(p)}
+            </text>
+          ))}
+          <text className="anc-row-label anc-row-label-me" x={gutter - 10} y={meY + 4} textAnchor="end">
+            {sampleId}
+          </text>
+          {markLabels.map((m) => (
+            <g key={m.k}>
+              <line className={`anc-markline ${hover?.kind === "mark" && hover.key === m.k ? "is-active" : ""}`} x1={m.x} x2={m.x} y1={m.y + 5} y2={bottom} />
+              <text className="anc-mark-name" x={m.x} y={m.y} textAnchor="middle">
+                {ANCESTRY_REGIONS[m.k].name}
+              </text>
+            </g>
+          ))}
+          <line className="anc-me-line" x1={meX} x2={meX} y1={meY} y2={bottom} />
+          {dots.map((d) => (
+            <PopMark key={d.i} pop={d.pop} x={d.x} y={d.y} r={3.5} />
+          ))}
+          {hd ? <circle className="anc-hover" cx={hd.x} cy={hd.y} r={7.5} /> : null}
+          <circle className="anc-me" cx={meX} cy={meY} r={7} />
+          {hover?.kind === "me" ? <circle className="anc-hover" cx={meX} cy={meY} r={11} /> : null}
+          <line className="anc-axis" x1={gutter} x2={W - padR} y1={bottom} y2={bottom} />
+          <text className="anc-axis-text" x={gutter} y={H - 8}>
+            ← 更偏南
+          </text>
+          <text className="anc-axis-text" x={W - padR} y={H - 8} textAnchor="end">
+            更偏北 →
+          </text>
+        </svg>
+      ) : null}
+      <TipBox tip={tip} width={W} />
+    </div>
+  );
+}
+
+function ClineTables({ a, sampleId }: { a: AncestryResponse; sampleId: string }) {
+  const c = a.han_cline!;
+  const { north, south } = c.marks;
+  // The same ruler as the figure, read as a number: the 南方 mark is 0 and the 北方 mark is 1.
+  const rel = (v: number) => ((v - south) / (north - south)).toFixed(2);
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="table table-compact">
+          <thead>
+            <tr>
+              <th>参考标记</th>
+              <th>包含的省份</th>
+              <th className="num">人数</th>
+              <th className="num" title="南方标记记为 0，北方标记记为 1。">
+                尺上的位置
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {ANCESTRY_REGION_ORDER.filter((k) => c.marks[k] != null).map((k) => (
+              <tr key={k}>
+                <td>{ANCESTRY_REGIONS[k].name}</td>
+                <td>{ANCESTRY_REGIONS[k].provinces}</td>
+                <td className="num">{c.mark_people?.[k] ?? "—"}</td>
+                <td className="num">{rel(c.marks[k])}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Collapsible summary="用数字看这张图" level={4}>
+        <div className="table-wrap">
+          <table className="table table-compact">
+            <thead>
+              <tr>
+                <th>&nbsp;</th>
+                <th className="num">人数</th>
+                <th className="num">偏南的 10%</th>
+                <th className="num">中间值</th>
+                <th className="num">偏北的 10%</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <strong>{sampleId}</strong>（这份基因组）
+                </td>
+                <td className="num">—</td>
+                <td className="num">—</td>
+                <td className="num">
+                  <strong>{rel(c.score)}</strong>
+                </td>
+                <td className="num">—</td>
+              </tr>
+              {ANCESTRY_POP_ORDER.filter((p) => c.reference[p]).map((p) => (
+                <tr key={p}>
+                  <td>
+                    <PopKey pop={p} /> {ANCESTRY_POPS[p].full}
+                  </td>
+                  <td className="num">{c.reference[p].n}</td>
+                  <td className="num">{rel(c.reference[p].p10)}</td>
+                  <td className="num">{rel(c.reference[p].median)}</td>
+                  <td className="num">{rel(c.reference[p].p90)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="r-note">尺上的位置：南方标记记为 0，北方标记记为 1；小于 0 表示比南方标记更偏南。</p>
+      </Collapsible>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- page
+
+function Method({ a }: { a: AncestryResponse }) {
+  const v = a.validation ?? {};
+  const correct = v.nearest_pop_correct ?? {};
+  const eas = v.own_continent_share?.EAS;
+  return (
+    <Collapsible summary="方法、验证和数据来源" level={3}>
+      <ul className="anc-method">
+        <li>
+          <strong>用了哪些位点。</strong>约 {fmt.int(a.n_panel)} 个常染色体上的常见单碱基位点，每 1 万个碱基最多取一个，并避开三个容易干扰结果的区域。挑选位点时不看地区之间的差异，以免结果被挑选本身带偏。
+        </li>
+        <li>
+          <strong>只用基因型确定的位点。</strong>直接检出的变异，或可评估区域内没有记录的位点才参与计算；这个样本是 {fmt.int(a.n_assessed)} 个（{fmt.pct(a.n_assessed ?? 0, a.n_panel ?? 1)}）。其余位点不会被当成“和参考基因组相同”。
+        </li>
+        <li>
+          <strong>大洲占比。</strong>把基因组看成五个参考人群的混合，在各人群频率固定的前提下求最可能的比例。
+          {eas ? `同样的方法用在 ${eas.n} 位东亚参考个体身上，东亚占比的中间值是 ${shareText(eas.median)}，最低 ${shareText(eas.min)}。` : ""}
+        </li>
+        <li>
+          <strong>最接近的东亚参考人群。</strong>按每组的等位基因频率，计算这份基因组出自该组的可能性，取最高的一组。把参考个体逐个拿出来当新样本检验，判回本组的比例是：
+          {ANCESTRY_POP_ORDER.filter((p) => correct[p] != null)
+            .map((p) => `${popName(p)} ${shareText(correct[p], 0)}`)
+            .join("、")}
+          。
+        </li>
+        <li>
+          <strong>南北位置。</strong>方向由 WBBC 北方和南方汉族的频率差定义，四个标记是各地区汉族人群在这条方向上的平均位置。
+          {v.cline_reliability != null ? `把位点随机分成两半分别计算，两次结果的一致性是 ${v.cline_reliability.toFixed(3)}（1 为完全一致）。` : ""}
+          {v.cline_vs_pc1_r_han != null
+            ? `它与另一种独立方法（主成分分析的第一主成分）在汉族参考个体中的相关系数是 ${Math.abs(v.cline_vs_pc1_r_han).toFixed(2)}。`
+            : ""}
+        </li>
+        <li>
+          <strong>数据来源。</strong>千人基因组计划高覆盖度测序数据（Byrska-Bishop 等，Cell 2022）；Westlake BioBank for Chinese（WBBC）的汉族人群频率（Cong 等，Nature Communications 2022）。
+          {a.reference_version ? `参考数据版本：${a.reference_version}。` : ""}
+        </li>
+      </ul>
+    </Collapsible>
+  );
+}
+
+export default function Ancestry() {
+  const { sample } = useSample();
+  const id = sample!.id;
+  const { data, error, loading, reload } = useApi<AncestryResponse>(`/api/samples/${id}/ancestry`);
+  const counts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const p of data?.reference_points ?? []) m[p.population] = (m[p.population] ?? 0) + 1;
+    return m;
+  }, [data]);
+  const plain = data?.plain;
+  const ok = data?.available && data.status === "ok";
+  const eastAsian = ok && data.east_asia && data.han_cline;
+
+  return (
+    <div className="page">
+      <PageHeader title="祖源" lead="这份基因组在遗传上和哪些人群最像。方法是取二十多万个常见位点，和公开数据里来源已知的参考人群逐一比较。">
+        <p className="callout callout-neutral">
+          <Icon name="info" />
+          <span>
+            这里说的是遗传上的相似，不是籍贯、民族或国籍，也与健康无关。结果分三层，把握程度各不相同；最细只能到“偏南还是偏北”，说不出省份。
+          </span>
+        </p>
+      </PageHeader>
+
+      {loading ? <Loading rows={5} /> : null}
+      {error ? <ErrorState error={error} onRetry={reload} /> : null}
+
+      {data && !data.available && data.reason === "reference_missing" ? (
+        <div className="state state-pending">
+          <Icon name="flask" size={22} />
+          <div>
+            <p className="state-title">参考数据还没有建立</p>
+            <p>祖源分析需要先下载并整理一次公开的参考人群数据（约 4 GB，之后所有样本共用）。在那之前这里没有任何结果，这不是“查不出来”。</p>
+            <pre className="cmd">{`uv run genomemo fetch 1000g\nuv run genomemo fetch wbbc\nuv run genomemo ancestry build\nuv run genomemo ancestry run ${id}`}</pre>
+            <button type="button" className="btn btn-small" onClick={reload}>
+              <Icon name="refresh" /> 重新检查
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {data && !data.available && data.reason !== "reference_missing" ? (
+        <NotGenerated what="祖源分析" command={`uv run genomemo ancestry run ${id}`} onRecheck={reload} />
+      ) : null}
+
+      {data?.available && data.status !== "ok" ? (
+        <p className="callout callout-unknown">
+          <Icon name="unknown" />
+          <span>
+            <strong>无法判断。</strong>
+            <Marked text={plain?.text} />
+            {data.n_panel ? `（基因型确定的位点：${fmt.int(data.n_assessed)} / ${fmt.int(data.n_panel)}）` : ""}
+          </span>
+        </p>
+      ) : null}
+
+      {ok && plain?.lines ? (
+        <Section id="anc-summary" title="结论" sub="三句话各有各的把握程度，请分开读。">
+          <div className="r-items">
+            {plain.lines.map((l) => (
+              <article key={l.id} className={`r-item conf-${l.confidence}`}>
+                <header className="r-item-head">
+                  <h3 className="r-item-title">{l.title}</h3>
+                  <ConfidenceChip c={l.confidence} />
+                </header>
+                <p className="r-what">
+                  <Marked text={l.text} />
+                </p>
+              </article>
+            ))}
+          </div>
+          <p className="r-note">
+            {plain.limits} 计算用了 {plain.used} 个位点，其余位点的基因型无法确定，没有参与。
+          </p>
+        </Section>
+      ) : null}
+
+      {ok ? (
+        <Section id="anc-continental" title="大洲级别" sub="把这份基因组看成五个大洲级别参考人群的混合，各占多少。">
+          <ContinentBars a={data} />
+          {data.continental?.reference_like_you ? (
+            <p className="r-note">
+              小于百分之几的占比在方法的误差之内。作为对照：{ANCESTRY_POPS[data.continental.reference_like_you.population]?.full}的参考个体用同样的方法，
+              {ANCESTRY_GROUPS[data.continental.top_group]}占比在 {shareText(data.continental.reference_like_you.p05)} 到{" "}
+              {shareText(data.continental.reference_like_you.p95)} 之间。
+            </p>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {eastAsian ? (
+        <Section
+          id="anc-east-asia"
+          title="东亚内部：最像哪一组参考人群"
+          sub="每个点是一位参考个体，两个点离得越近，遗传上越相似。同一群体的人聚在一起，相邻的群体互相重叠。"
+        >
+          <Legend sampleId={id} counts={counts} />
+          <PcaScatter a={data} sampleId={id} />
+          <p className="r-note">
+            横向是东亚人群之间差别最大的方向，大致对应南北；纵向是第二大的方向。五组参考人群都来自千人基因组计划，“北京汉族”指在北京采样的汉族，并不代表祖籍都在北京。
+          </p>
+          <Collapsible summary="用表格看这张图" level={4}>
+            <NearestTable a={data} sampleId={id} counts={counts} />
+          </Collapsible>
+        </Section>
+      ) : null}
+
+      {eastAsian ? (
+        <Section
+          id="anc-cline"
+          title="汉族内部：南北方向上的位置"
+          sub="汉族内部最主要的遗传差别是一条从北到南的渐变。竖线是四个地区汉族人群的平均位置，每一行的点是一组参考个体。"
+        >
+          <ClineStrip a={data} sampleId={id} />
+          <ClineTables a={data} sampleId={id} />
+          <p className="r-note">
+            四个标记来自 Westlake BioBank for Chinese（WBBC）的汉族人群；“中部”和“岭南”两组人数较少，位置不如另外两组稳。日本人、越南京族和傣族不是汉族，放在这里只作对照：这条方向本身分不出人群。
+          </p>
+        </Section>
+      ) : null}
+
+      {ok && !eastAsian ? (
+        <p className="callout callout-neutral">
+          <Icon name="info" />
+          <span>东亚内部的比较和汉族南北位置，只对以东亚血统为主的基因组有意义，这里没有计算。</span>
+        </p>
+      ) : null}
+
+      {ok ? (
+        <Section id="anc-limits" title="这个结果不能说明什么">
+          <ul className="anc-limits">
+            {ANCESTRY_LIMITS.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {ok ? <Method a={data} /> : null}
+    </div>
+  );
+}

@@ -1,0 +1,1594 @@
+"""Tools over the lake, defined once for any model front end.
+
+Each tool has a name, a description written for a language model (when to use it, what it
+returns, what it must not be used to conclude), a JSON Schema for its input and a Python
+function returning a JSON-able dict of bounded size.
+
+  anthropic_tools()            the definitions in the shape the Anthropic Messages API takes
+  call_tool(name, arguments)   validate the input and run one tool; raises ToolError
+  run_tool(name, arguments)    the same, never raises: (payload, is_error)
+  instructions()               the rules any client's model must follow (MCP server instructions,
+                               or the system prompt of a chat page)
+
+`mcp_server.py` exposes the same registry over MCP.
+
+What the layer guarantees
+  * Genotypes come only from `genotype.genotype_sites`. Its `status` is passed through as is,
+    with `known_by` saying how it is known: direct_call | callable_reference | unknown.
+  * Results are bounded: row caps, long text cut with a marker, a cap on the size of the whole
+    result. A result that was cut says so (`truncated`) and how to get the rest (`notes`).
+  * Read-only. Tools read the lake and the notebook. Writes: DuckDB spill files under
+    data/tmp, and the rsID cache under data/cache (public data only).
+  * The only outbound request is the rsID lookup in `rsid.resolve`, which sends the rsID alone
+    to Ensembl. `offline=true` on the call or GENOMEMO_OFFLINE=1 in the environment turns it off.
+  * `run_sql` runs on its own DuckDB connection locked to the lake directory (see
+    `sql_connection`): exactly one SELECT, no files outside data/lake, no extensions, settings
+    locked, a row cap and a time limit.
+
+Environment
+  GENOMEMO_DEFAULT_SAMPLE   sample used when a tool call names none
+  GENOMEMO_OFFLINE=1        never call Ensembl; rsIDs resolve through the local ClinVar table only
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import importlib
+import inspect
+import json
+import logging
+import math
+import os
+import re
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+import duckdb
+import yaml
+
+from . import config, db, queries
+from . import rsid as rsid_mod
+from .genotype import Site, genotype_sites
+
+log = logging.getLogger(__name__)
+
+MAX_RESULT_CHARS = 30_000  # whole result as JSON; Claude Code warns past ~10k tokens, files past 50k chars
+MAX_TEXT = 1_000  # any single string, unless a tool cuts it shorter
+SQL_DEFAULT_ROWS = 100
+SQL_MAX_ROWS = 1_000
+SQL_TIMEOUT_S = 30.0
+SQL_CELL_CHARS = 500
+SQL_MAX_TEMP = "8GiB"  # spill-to-disk cap for one run_sql query
+MIN_AN_EAS = 2000  # East Asian allele number below which af_eas is noise (same as screen.py)
+
+TIERS = ["act", "look", "carrier", "info", "review", "check", "weak"]
+TIER_MEANING = {
+    "act": "worth taking to a clinician: ACMG rule met, dominant-gene P/LP with >= 2 stars, or a "
+           "biallelic genotype in a recessive gene (trusted call, not common)",
+    "look": "plausible but weaker: single-submitter dominant, low penetrance, two hets with unknown "
+            "phase, gene without curated inheritance",
+    "carrier": "one P/LP copy in a recessive gene: carrier status, relevant for family planning",
+    "info": "risk-factor, protective or drug-response entry with at least one star",
+    "review": "conflicting classifications, 0-star P/LP, or a 'pathogenic' allele that is common",
+    "check": "the call itself is low quality; confirm before reading anything into it",
+    "weak": "risk/protective/drug-response entry with 0 stars (old single-study association)",
+}  # fmt: skip
+
+# Genes a short-read VCF cannot assess well (pseudogenes, copy number). CLAUDE.md lists the rest.
+BLIND_SPOT_GENES = {
+    "GBA1": "close pseudogene (GBAP1)", "GBA": "close pseudogene (GBAP1)",
+    "PMS2": "close pseudogene (PMS2CL)", "CYP21A2": "close pseudogene (CYP21A1P)",
+    "CYP2D6": "pseudogenes and copy-number changes (deletions, duplications, hybrids)",
+    "SMN1": "copy number (SMN1/SMN2 are near-identical)", "SMN2": "copy number (SMN1/SMN2)",
+    "HBA1": "copy number (alpha-thalassaemia deletions)", "HBA2": "copy number (alpha-thalassaemia deletions)",
+}  # fmt: skip
+
+TABLE_NOTES = {
+    "calls": "Per sample, only the alleles the sample carries (a VCF lists differences from the "
+             "reference). No row does NOT mean reference: use genotype_rsid / genotype_site. "
+             "zygosity het|hom|het_alt|hemi; het_alt = this ALT plus a different ALT. in_callable: "
+             "inside the sample's callable regions.",
+    "callable": "Per sample, closed intervals [start_pos, end_pos] where the genotype can be trusted. "
+                "Macro is_callable(sample, chrom, pos) (NULL = sample has no callable data).",
+    "clinvar": "ClinVar, GRCh38 normalised alleles. sig P|LP|P/LP|VUS|LB|B|B/LB|conflicting|"
+               "drug_response|risk|protective|other|none; stars 0-4 (>= 2 without conflict = strong).",
+    "genes": "Ensembl 116 genes, one canonical transcript each (MANE Select where it exists).",
+    "transcripts": "Ensembl 116 canonical transcripts.",
+    "cds": "Coding exons of the canonical transcripts, [start_pos, end_pos].",
+    "csq": "bcftools csq consequence of every allele some sample carries, canonical transcripts only. "
+           "An allele nobody carries has no row: never annotated, not 'outside every gene'.",
+    "csq_all": "Like csq but on every Ensembl 116 transcript, coding/splice rows only (MODIFIER dropped). "
+               "is_canonical, is_mane_select, is_basic, tsl, exon_rank/n_exons, nmd_escape, protein_pos/"
+               "protein_length per row. Several rows per allele and gene.",
+    "gene_dosage": "ClinGen dosage sensitivity per gene. hi_score 3 sufficient, 2 some, 1 little, 0 none, "
+                   "30 recessive (one copy not enough), 40 unlikely; NULL = not curated.",
+    "gene_constraint": "gnomAD v4.1 constraint per Ensembl gene (MANE transcript): loeuf (< 0.45 constrained), "
+                       "pli, mis_z. Selection evidence, not proof of a disease mechanism.",
+    "candidates": "Per sample, rare predicted-damaging variants in disease genes that ClinVar does not list "
+                  "as P/LP: leads, not diagnoses. tier lead|look|carrier|check|weak; pattern, reasons[] say why.",
+    "ancestry": "Per sample, `genomemo ancestry run`: share_* of five continental groups, nearest_pop among five East "
+                "Asian reference populations, cline_score / cline_zone on the Han north-south direction. Use the "
+                "ancestry tool to read it with its limits.",
+    "ancestry_sites": "The ancestry panel: common autosomal SNVs with reference-group frequencies (1000 Genomes, "
+                      "WBBC). Sample-independent.",
+    "ancestry_ref": "1000 Genomes East Asian reference people used by the ancestry module: population, "
+                    "leave-one-out principal components and cline score. No genotypes.",
+    "ancestry_model": "Constants of the ancestry model (regional marks, PCA eigenvalues).",
+    "prs": "Per sample, `genomemo prs run`: one row per polygenic score; status ok|too_few_sites|reference_mismatch|"
+           "not_applicable|sex_unknown|no_callable, percentile and z among the reference people. Use the "
+           "polygenic_scores tool to read it with the effect sizes and limits.",
+    "prs_scores": "The polygenic-score panel as built: PGS id, trait, licence, matching and calibration (JSON).",
+    "prs_sites": "Sites of the polygenic scores matched to 1000 Genomes (GRCh38, plus strand). Sample-independent.",
+    "prs_weights": "Per score and site: w_alt (weight per ALT copy), const, the published effect allele and weight.",
+    "freq":"gnomAD v4.1 af/an/nhomalt, East Asian af_eas/an_eas, WBBC Han af_wbbc (+ north/central/"
+            "south/lingnan). Only alleles in calls or clinvar. NULL = not observed in that source; "
+            "an_eas < 2000 is noisy.",
+    "alphamissense": "AlphaMissense score/class of carried or ClinVar missense SNVs. Supporting evidence only.",
+    "acmg_sf": "ACMG secondary-findings genes v3.3 with the reporting rule.",
+    "gene_disease": "GenCC gene-disease assertions.",
+    "gene_moi": "Inheritance modes per gene from Definitive/Strong/Moderate GenCC assertions.",
+    "findings": "Per sample, output of the ClinVar screen. tier act|look|carrier|info|review|check|"
+                "weak; pattern, moi, reasons[] say why.",
+    "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called.",
+    "pgx_drugs": "Per sample, one row per drug x source (CPIC/DPWG/FDA). matched=false rows say why "
+                 "there is no recommendation.",
+    "pgx_positions": "Per sample, every PGx position traced back to genotypes.",
+    "traits": "Per sample, trait panel readings. status read|phase_assumed|ambiguous|other_haplotype|"
+              "unknown|other_allele|low_confidence; the last four carry no reading. sensitive rows "
+              "(APOE, RNF213) are not shown unprompted.",
+    "sources": "Provenance of every dataset and per-sample run: cite versions from here.",
+}  # fmt: skip
+
+# How each genotype_sites status is known, and what it may be used to say.
+KNOWN_BY = {"het": "direct_call", "hom": "direct_call", "hemi": "direct_call", "het_alt": "direct_call",
+            "other_allele": "direct_call", "hom_ref": "callable_reference", "unknown": "unknown"}  # fmt: skip
+STATUS_MEANING = {
+    "het": "one copy of this ALT allele, read from a VCF record",
+    "hom": "two copies of this ALT allele, read from a VCF record",
+    "hemi": "one (haploid) copy of this ALT allele, read from a VCF record",
+    "het_alt": "one copy of this ALT; the other allele is a different ALT, not the reference",
+    "hom_ref": "no VCF record and the site is callable: reference allele on both copies",
+    "other_allele": "a different variant is recorded at this site; this ALT is not in the call (see notes)",
+    "unknown": "no record and the site is not known to be callable: the genotype cannot be read. "
+               "Never report this as absent, reference or normal",
+}  # fmt: skip
+
+
+class ToolError(Exception):
+    """A failure the model can read and act on: bad input, unknown sample, blocked query."""
+
+    def __init__(self, message: str, **details: Any) -> None:
+        super().__init__(message)
+        self.details = details
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    func: Callable[..., dict[str, Any]]
+    open_world: bool = False  # may make an outbound request (rsID lookup)
+
+
+TOOLS: dict[str, ToolSpec] = {}
+
+
+def _tool(name: str, description: str, properties: dict[str, Any] | None = None,
+          required: tuple[str, ...] = (), *, open_world: bool = False) -> Callable:  # fmt: skip
+    schema = {"type": "object", "properties": properties or {}, "required": list(required),
+              "additionalProperties": False}  # fmt: skip
+
+    def register(func: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+        TOOLS[name] = ToolSpec(name, inspect.cleandoc(description), schema, func, open_world)
+        return func
+
+    return register
+
+
+def default_sample() -> str | None:
+    return os.environ.get("GENOMEMO_DEFAULT_SAMPLE") or None
+
+
+def offline_forced() -> bool:
+    return os.environ.get("GENOMEMO_OFFLINE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+# ---------------------------------------------------------------------------------------------
+# Input validation (the subset of JSON Schema the tools use)
+
+_TYPES: dict[str, Callable[[Any], bool]] = {
+    "string": lambda v: isinstance(v, str),
+    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "boolean": lambda v: isinstance(v, bool),
+    "array": lambda v: isinstance(v, list),
+    "object": lambda v: isinstance(v, dict),
+}
+
+
+def _check(where: str, value: Any, schema: Mapping[str, Any]) -> Any:
+    kind = schema.get("type")
+    if kind == "integer" and isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if kind and not _TYPES[kind](value):
+        raise ToolError(f"{where}: expected {kind}, got {type(value).__name__} {value!r:.60}")
+    if "enum" in schema and value not in schema["enum"]:
+        raise ToolError(f"{where}: {value!r:.60} is not one of {schema['enum']}")
+    if "minimum" in schema and value < schema["minimum"]:
+        raise ToolError(f"{where}: must be >= {schema['minimum']}")
+    if "maximum" in schema and value > schema["maximum"]:
+        raise ToolError(f"{where}: must be <= {schema['maximum']}")
+    if isinstance(value, str):
+        if len(value) < schema.get("minLength", 0):
+            raise ToolError(f"{where}: must not be empty")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            raise ToolError(f"{where}: longer than {schema['maxLength']} characters")
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            raise ToolError(f"{where}: {value!r:.60} does not match {schema['pattern']}")
+    if isinstance(value, list):
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            raise ToolError(f"{where}: at most {schema['maxItems']} items")
+        if "items" in schema:
+            value = [_check(f"{where}[{i}]", v, schema["items"]) for i, v in enumerate(value)]
+    return value
+
+
+def validate(schema: Mapping[str, Any], arguments: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Check `arguments` against a tool's input schema; returns the cleaned arguments.
+
+    A null value for an optional argument counts as leaving it out (models send those).
+    """
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, Mapping):
+        raise ToolError("Tool input must be a JSON object.")
+    props = schema["properties"]
+    unknown = sorted(set(arguments) - set(props))
+    if unknown:
+        raise ToolError(f"Unknown argument(s): {', '.join(unknown)}. Allowed: {', '.join(props) or '(none)'}.")
+    required = schema.get("required", [])
+    args = {k: v for k, v in arguments.items() if not (v is None and k not in required)}
+    missing = [k for k in required if k not in args]
+    if missing:
+        raise ToolError(f"Missing required argument(s): {', '.join(missing)}.")
+    return {k: _check(k, v, props[k]) for k, v in args.items()}
+
+
+# ---------------------------------------------------------------------------------------------
+# Result shaping: JSON-able values, cut text, a hard cap on size
+
+
+def jsonable(value: Any) -> Any:
+    """Plain JSON types. NaN/inf -> null. Floats below 1e5 keep 7 significant digits (FLOAT columns
+    such as vaf carry float32 noise: 0.4500000178813934); larger ones (sums, positions) stay exact."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        return value if abs(value) >= 1e5 else float(f"{value:.7g}")
+    if isinstance(value, Decimal):
+        return jsonable(float(value))
+    if isinstance(value, (dt.date, dt.datetime, dt.time)):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return f"<{len(bytes(value))} bytes>"
+    if isinstance(value, Mapping):
+        return {str(k): jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [jsonable(v) for v in value]
+    return str(value)
+
+
+def to_json(payload: Any) -> str:
+    return json.dumps(jsonable(payload), ensure_ascii=False, separators=(",", ":"))
+
+
+def clip(text: Any, limit: int = MAX_TEXT) -> Any:
+    if isinstance(text, str) and len(text) > limit:
+        return text[:limit] + f" …[cut: {len(text)} chars in full]"
+    return text
+
+
+def _clip_list(values: Any, limit: int) -> Any:
+    if isinstance(values, list) and len(values) > limit:
+        return values[:limit] + [f"…[{len(values) - limit} more]"]
+    return values
+
+
+def _clip_all(value: Any, limit: int) -> Any:
+    if isinstance(value, str):
+        return clip(value, limit)
+    if isinstance(value, dict):
+        return {k: _clip_all(v, limit) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clip_all(v, limit) for v in value]
+    return value
+
+
+def _longest_list(value: Any, depth: int = 0) -> list | None:
+    """The list with the longest serialisation that can still be shortened (more than one item).
+
+    A list contains its items, so the first shortenable list on a path always beats the lists
+    nested inside it; only lists of a single item are looked into.
+    """
+    if isinstance(value, list) and len(value) > 1:
+        return value
+    if depth >= 4 or not isinstance(value, (dict, list)):
+        return None
+    best, best_size = None, -1
+    for child in value.values() if isinstance(value, dict) else value:
+        cand = _longest_list(child, depth + 1)
+        if cand is not None and (size := len(to_json(cand))) > best_size:
+            best, best_size = cand, size
+    return best
+
+
+def fit(payload: dict[str, Any], limit: int = MAX_RESULT_CHARS) -> dict[str, Any]:
+    """Last line of defence: make the serialised result at most `limit` characters."""
+    payload = jsonable(payload)
+    if len(to_json(payload)) <= limit:
+        return payload
+    payload = _clip_all(payload, 300)
+    while len(to_json(payload)) > limit:
+        lst = _longest_list(payload)
+        if lst is None:
+            break
+        del lst[max(1, len(lst) // 2):]
+    note = ("Result cut to fit the size limit: long text shortened and the longest lists halved. "
+            "Narrow the request (filters, a smaller limit) to see everything.")  # fmt: skip
+    payload["truncated"] = True
+    payload.setdefault("notes", []).append(note)
+    if len(to_json(payload)) > limit:
+        return {"truncated": True, "notes": [note], "preview": to_json(payload)[: limit - 500]}
+    return payload
+
+
+# ---------------------------------------------------------------------------------------------
+# Running tools
+
+
+def _local_paths() -> list[tuple[str, str]]:
+    """Absolute paths of this machine that can surface in a result, with what to show instead."""
+    shown: dict[str, str] = {}
+    home = os.path.expanduser("~")
+    for path, name in ((config.LAKE, "<lake>"), (config.DATA, "<data>"), (config.ROOT, "<project>"), (home, "~")):
+        for form in (str(path), os.path.realpath(path)):
+            shown.setdefault(form, name)
+    return sorted(shown.items(), key=lambda kv: -len(kv[0]))  # the most specific prefix first
+
+
+def redact(value: Any, paths: list[tuple[str, str]] | None = None) -> Any:
+    """Replace local absolute paths in every string of a result.
+
+    A tool result goes to a model provider. DuckDB can print where the data lives (settings, view
+    definitions, error messages), and a home-directory path carries the account name, so it is
+    replaced whatever function produced it.
+    """
+    paths = _local_paths() if paths is None else paths
+    if isinstance(value, str):
+        for prefix, name in paths:
+            if prefix in value:
+                value = value.replace(prefix, name)
+        return value
+    if isinstance(value, dict):
+        return {redact(k, paths) if isinstance(k, str) else k: redact(v, paths) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact(v, paths) for v in value]
+    return value
+
+
+def call_tool(name: str, arguments: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Validate `arguments` and run the tool. Raises ToolError for anything the model can fix."""
+    spec = TOOLS.get(name)
+    if spec is None:
+        raise ToolError(f"Unknown tool {name!r}.", tools=list(TOOLS))
+    try:
+        return redact(fit(spec.func(**validate(spec.input_schema, arguments))))
+    except ToolError as e:
+        raise ToolError(redact(str(e)), **redact(e.details)) from None
+
+
+def run_tool(name: str, arguments: Mapping[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
+    """Like call_tool, but never raises: returns (payload, is_error)."""
+    try:
+        return call_tool(name, arguments), False
+    except ToolError as e:
+        return fit({"error": str(e), **e.details}), True
+    except Exception as e:  # an environment problem or a bug: report it without a traceback
+        log.exception("tool %s failed", name)
+        return redact({"error": f"{type(e).__name__}: {clip(str(e), 500)}", "tool": name}), True
+
+
+def anthropic_tools() -> list[dict[str, Any]]:
+    """Definitions for the Anthropic Messages API `tools` parameter."""
+    return [{"name": s.name, "description": s.description, "input_schema": json.loads(json.dumps(s.input_schema))}
+            for s in TOOLS.values()]  # fmt: skip
+
+
+# ---------------------------------------------------------------------------------------------
+# Shared helpers
+
+
+@contextmanager
+def _lake() -> Iterator[duckdb.DuckDBPyConnection]:
+    con = db.connect()
+    try:
+        yield con
+    finally:
+        con.close()
+
+
+def _sample(sample: str | None) -> str:
+    samples = list(config.load_samples())
+    if not sample:
+        sample = default_sample()
+        if not sample:
+            raise ToolError("No sample given and no default sample is configured (GENOMEMO_DEFAULT_SAMPLE). "
+                            "Pass `sample`; registered ids are listed.", samples=samples)  # fmt: skip
+        if sample not in samples:
+            raise ToolError(f"GENOMEMO_DEFAULT_SAMPLE={sample!r} is not a registered sample.", samples=samples)
+    if sample not in samples:
+        raise ToolError(f"Unknown sample {sample!r}.", samples=samples)
+    return sample
+
+
+_rows = queries._rows  # (con, sql, params) -> list of row dicts
+
+
+def _pick(row: Mapping[str, Any], keys: list[str], cut: Mapping[str, int] | None = None) -> dict[str, Any]:
+    """The listed keys that exist in `row`, text cut to `cut[key]` characters (or MAX_TEXT)."""
+    cut = cut or {}
+    out = {}
+    for k in keys:
+        if k in row:
+            v = row[k]
+            out[k] = _clip_list(v, 20) if isinstance(v, list) else clip(v, cut.get(k, MAX_TEXT))
+    return out
+
+
+def _run_record(con: duckdb.DuckDBPyConnection, name: str) -> dict[str, Any] | None:
+    if not queries.has_table(con, "sources"):
+        return None
+    rows = _rows(con, "SELECT version, ingested_at, n_rows FROM sources WHERE name = ?", [name])
+    return rows[0] if rows else None
+
+
+def _sql_quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _chrom(chrom: str) -> str:
+    c = chrom.strip().upper().removeprefix("CHR")
+    name = "chrM" if c in ("M", "MT") else f"chr{c}"
+    if name not in config.CHROMS:
+        raise ToolError(f"Unknown chromosome {chrom!r}; use chr1..chr22, chrX, chrY, chrM.")
+    return name
+
+
+SAMPLE_PROP = {"type": "string", "minLength": 1, "maxLength": 64,
+               "description": "Sample id from list_samples. May be left out when a default sample is "
+                              "configured (GENOMEMO_DEFAULT_SAMPLE); otherwise required."}  # fmt: skip
+
+
+def _limit_prop(default: int, maximum: int) -> dict[str, Any]:
+    return {"type": "integer", "minimum": 1, "maximum": maximum, "default": default,
+            "description": f"Maximum rows to return (default {default}, at most {maximum})."}  # fmt: skip
+
+
+OFFSET_PROP = {"type": "integer", "minimum": 0, "maximum": 100_000, "default": 0,
+               "description": "Rows to skip, for paging through a truncated result."}  # fmt: skip
+
+
+def _page_note(total: int, offset: int, shown: int, how: str) -> str | None:
+    if offset + shown < total:
+        return f"Showing rows {offset + 1}-{offset + shown} of {total}. {how}"
+    return None
+
+
+# ---------------------------------------------------------------------------------------------
+# Samples and tables
+
+
+@_tool(
+    "list_samples",
+    """
+    List the registered samples (genomes) and what has been computed for each. Call this first:
+    it gives the sample ids other tools take, the default sample (if configured), which
+    chromosomes each sample has callable data for (a chromosome without callable data cannot be
+    assessed at all; e.g. test samples cover chr1-22 only), and whether the clinical screen,
+    pharmacogenomics and trait panel have been run for the sample.
+    """,
+)
+def list_samples() -> dict[str, Any]:
+    samples = config.load_samples()
+    out: list[dict[str, Any]] = []
+    with _lake() as con:
+        n_calls: dict[str, int] = {}
+        if queries.has_table(con, "calls"):
+            n_calls = dict(con.execute("SELECT sample, count(*) FROM calls GROUP BY 1").fetchall())
+        chroms: dict[str, list[str]] = {}
+        if queries.has_table(con, "callable"):
+            order = {c: i for i, c in enumerate(config.CHROMS)}
+            for s, cs in con.execute("SELECT sample, list(DISTINCT chrom) FROM callable GROUP BY 1").fetchall():
+                chroms[s] = sorted(cs, key=lambda c: order.get(c, 99))
+        for s in samples.values():
+            runs = {}
+            for kind, record in (("clinical_screen", f"findings_{s.id}"), ("pharmacogenomics", f"pgx_{s.id}"),
+                                 ("traits", f"traits_{s.id}")):  # fmt: skip
+                r = _run_record(con, record)
+                runs[kind] = {"run": r is not None, **({"version": r["version"], "at": r["ingested_at"]} if r else {})}
+            out.append({"id": s.id, "label": s.label, "sex": s.sex, "role": s.role, "notes": clip(s.notes, 300),
+                        "n_calls": n_calls.get(s.id), "callable_chromosomes": chroms.get(s.id, []),
+                        "analyses": runs})  # fmt: skip
+    notes = []
+    if not samples:
+        notes.append(f"No samples registered in {config.SAMPLES_TOML}.")
+    if not default_sample():
+        notes.append("No default sample configured: pass `sample` to every per-sample tool.")
+    return {"default_sample": default_sample(), "rsid_lookup_offline": offline_forced(), "samples": out,
+            "notes": notes}  # fmt: skip
+
+
+@_tool(
+    "list_tables",
+    """
+    List the tables (DuckDB views over the Parquet lake) with row counts, column names and what
+    each holds, plus the provenance (name, version, date) of every ingested dataset, which is what
+    answers should cite. Use before writing run_sql. describe_table gives column types.
+    """,
+)
+def list_tables() -> dict[str, Any]:
+    with _lake() as con:
+        names = [r[0] for r in con.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main' ORDER BY 1").fetchall()]
+        tables = []
+        for name in names:
+            cols = [r[0] for r in con.execute(f"DESCRIBE {_ident(name)}").fetchall()]
+            n = con.execute(f"SELECT count(*) FROM {_ident(name)}").fetchone()[0]
+            tables.append({"table": name, "rows": n, "columns": cols, **({"note": TABLE_NOTES[name]}
+                                                                          if name in TABLE_NOTES else {})})
+        sources = (_rows(con, "SELECT name, kind, version, ingested_at FROM sources ORDER BY kind, name")
+                   if "sources" in names else [])  # fmt: skip
+    return {"tables": tables, "sources": sources,
+            "conventions": "GRCh38; chrom 'chr1'..'chr22','chrX','chrY','chrM'; 1-based positions; closed "
+                           "intervals [start_pos, end_pos]; variants join on (chrom, pos, ref, alt); per-sample "
+                           "tables have a `sample` column. Macros: is_callable(sample, chrom, pos), chrom_rank(chrom)."}  # fmt: skip
+
+
+@_tool(
+    "describe_table",
+    """
+    Columns and types of one lake table, its row count (per sample for per-sample tables) and a
+    note on what it holds and how to read it. Use before writing run_sql against an unfamiliar table.
+    """,
+    {"table": {"type": "string", "pattern": r"^[A-Za-z_][A-Za-z0-9_]*$", "maxLength": 64,
+               "description": "Table name from list_tables, e.g. calls, clinvar, findings."}},
+    ("table",),
+)
+def describe_table(table: str) -> dict[str, Any]:
+    with _lake() as con:
+        names = [r[0] for r in con.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'").fetchall()]
+        if table not in names:
+            raise ToolError(f"No table {table!r}.", tables=sorted(names))
+        cols = [{"column": r[0], "type": r[1]} for r in con.execute(f"DESCRIBE {_ident(table)}").fetchall()]
+        out: dict[str, Any] = {"table": table, "columns": cols,
+                               "rows": con.execute(f"SELECT count(*) FROM {_ident(table)}").fetchone()[0]}  # fmt: skip
+        if any(c["column"] == "sample" for c in cols):
+            out["rows_by_sample"] = dict(con.execute(
+                f"SELECT sample, count(*) FROM {_ident(table)} GROUP BY 1 ORDER BY 1").fetchall())
+        if table in TABLE_NOTES:
+            out["note"] = TABLE_NOTES[table]
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Genotypes
+
+
+def _variant_context(con: duckdb.DuckDBPyConnection, g: dict[str, Any]) -> dict[str, Any]:
+    """ClinVar, consequence, frequency and AlphaMissense for one allele (as the API's variant endpoint)."""
+    key = [g["chrom"], g["pos"], g["ref"], g["alt"]]
+    where = "chrom = ? AND pos = ? AND ref = ? AND alt = ?"
+    out: dict[str, Any] = {}
+    out["clinvar"] = [_pick(r, list(r), {"conditions": 400, "clnsigconf": 300}) for r in _rows(con, f"""
+        SELECT variation_id, rsid, gene, sig, stars, clnsig, clnsigconf, review_status, conditions, consequence
+        FROM clinvar WHERE {where}""", key)] if queries.has_table(con, "clinvar") else []  # fmt: skip
+    has_csq = queries.has_table(con, "csq")
+    out["consequences"] = _rows(con, f"""
+        SELECT gene, transcript_id, consequence, impact, aa_change, dna_change FROM csq WHERE {where}""",
+        key) if has_csq else []  # fmt: skip
+    # csq covers only alleles some sample carries: no rows otherwise means "never annotated".
+    out["consequences_computed"] = has_csq and con.execute(
+        f"SELECT 1 FROM calls WHERE {where} LIMIT 1", key).fetchone() is not None
+    freq = _rows(con, f"SELECT * EXCLUDE (chrom, pos, ref, alt) FROM freq WHERE {where}",
+                 key) if queries.has_table(con, "freq") else []  # fmt: skip
+    out["frequency"] = freq[0] if freq else None
+    if queries.has_table(con, "alphamissense"):
+        out["alphamissense"] = _rows(con, f"""
+            SELECT transcript_id, protein_variant, am_pathogenicity, am_class FROM alphamissense WHERE {where}""", key)
+    return out
+
+
+def _genotypes(con: duckdb.DuckDBPyConnection, sample: str, sites: list[Site]) -> list[dict[str, Any]]:
+    out = []
+    for g in genotype_sites(con, sample, sites):
+        g = {"known_by": KNOWN_BY[g["status"]], **g, "meaning": STATUS_MEANING[g["status"]]}
+        out.append({**g, **_variant_context(con, g)})
+    return out
+
+
+GENOTYPE_NOTES = [
+    ("known_by: direct_call = read from a VCF record; callable_reference = no record at a callable site; "
+    "unknown = cannot be read. Only direct_call / callable_reference with confident=true can be stated as fact."),
+    "ref/alt are GRCh38 plus strand; papers and SNPedia often quote the minus strand.",
+    ("frequency: gnomAD v4.1 (af, af_eas with an_eas) and WBBC Han (af_wbbc); null = not observed in that "
+    f"source or not in the table; af_eas from an_eas < {MIN_AN_EAS} is noisy."),
+    "consequences_computed=false: no sample carries this allele, so its consequence was never annotated.",
+]
+
+
+def _normalise(site: Site) -> Site:
+    try:
+        return rsid_mod.normalise([site])[0]
+    except FileNotFoundError as e:
+        raise ToolError("bcftools was not found on PATH, so the alleles cannot be normalised. Add its "
+                        "directory to PATH in the server's environment.") from e  # fmt: skip
+    except ValueError as e:
+        raise ToolError(f"{e}. Check chrom/pos/ref against GRCh38; ref must be the reference base(s).") from e
+
+
+@_tool(
+    "genotype_rsid",
+    """
+    Genotype of one sample at every GRCh38 ALT allele of a dbSNP rsID. Use for any question about
+    a named variant (rs671, rs1801133, ...). Alleles come from the local ClinVar table and, unless
+    offline, from the public Ensembl REST API (only the rsID is sent). Returns one entry per ALT
+    allele with: status (het | hom | hemi | het_alt | hom_ref | other_allele | unknown), known_by
+    (direct_call | callable_reference | unknown), genotype, confident, notes, GQ/DP/VAF/FILTER, the
+    ClinVar records, the consequence on the canonical transcript, population frequencies (gnomAD
+    v4.1 incl. East Asian, WBBC Han) and AlphaMissense where present.
+    Do not conclude: 'not carried' or 'normal' from status unknown (the site is not callable); a
+    fact from confident=false (low GQ/DP, FILTER, outside callable regions: report as low
+    confidence). ref/alt are plus strand: match papers through the rsID, never by letters.
+    """,
+    {"rsid": {"type": "string", "pattern": r"^[rR][sS][0-9]{1,12}$", "description": "dbSNP rsID, e.g. rs671."},
+     "sample": SAMPLE_PROP,
+     "offline": {"type": "boolean", "default": False,
+                 "description": "Use only the local ClinVar table (no Ensembl request). ClinVar knows only "
+                                "submitted alleles, so offline can miss alleles or the whole rsID."}},
+    ("rsid",),
+    open_world=True,
+)
+def genotype_rsid(rsid: str, sample: str | None = None, offline: bool = False) -> dict[str, Any]:
+    s = _sample(sample)
+    offline = offline or offline_forced()
+    with _lake() as con:
+        try:
+            sites, source = rsid_mod.resolve(con, rsid, offline=offline)
+        except FileNotFoundError as e:
+            raise ToolError("bcftools was not found on PATH (needed to normalise Ensembl alleles). Fix PATH "
+                            "in the server's environment, or call again with offline=true.") from e  # fmt: skip
+        except ValueError as e:
+            raise ToolError(str(e)) from e
+        if not sites:
+            hint = " Try offline=false: ClinVar lists only submitted alleles." if offline else ""
+            raise ToolError(f"{rsid}: no GRCh38 mapping found (looked in: {source}).{hint}")
+        alleles = _genotypes(con, s, sites)
+    notes = list(GENOTYPE_NOTES)
+    if "failed" in source:
+        notes.insert(0, "The Ensembl lookup failed, so only ClinVar's alleles are listed; others may exist.")
+    elif source == "clinvar":
+        notes.insert(0, "Alleles from the local ClinVar table only; dbSNP may know more ALT alleles.")
+    return {"sample": s, "rsid": rsid.lower(), "resolved_via": source, "alleles": alleles, "notes": notes}
+
+
+@_tool(
+    "genotype_site",
+    """
+    Genotype of one sample at one variant given as chrom/pos/ref/alt on GRCh38 (plus strand). The
+    alleles are normalised (left-aligned, trimmed) against the reference first, so ref must match
+    GRCh38. Use when there is no rsID or the question names coordinates or an HGVS-derived allele.
+    Returns the same fields as genotype_rsid: status, known_by, genotype, confident, notes,
+    quality fields, ClinVar, consequence, frequencies.
+    Do not conclude 'not carried' or 'normal' from status unknown; confident=false is low confidence.
+    """,
+    {"chrom": {"type": "string", "pattern": r"^(chr)?([0-9]{1,2}|X|Y|M|MT)$", "description": "e.g. chr12 or 12."},
+     "pos": {"type": "integer", "minimum": 1, "maximum": 250_000_000, "description": "1-based position."},
+     "ref": {"type": "string", "pattern": r"^[ACGTNacgtn]+$", "maxLength": 1000, "description": "Reference allele."},
+     "alt": {"type": "string", "pattern": r"^[ACGTNacgtn]+$", "maxLength": 1000, "description": "Alternate allele."},
+     "sample": SAMPLE_PROP},
+    ("chrom", "pos", "ref", "alt"),
+)
+def genotype_site(chrom: str, pos: int, ref: str, alt: str, sample: str | None = None) -> dict[str, Any]:
+    s = _sample(sample)
+    site = _normalise(Site(_chrom(chrom), pos, ref.upper(), alt.upper()))
+    with _lake() as con:
+        alleles = _genotypes(con, s, [site])
+    return {"sample": s, "query": {"chrom": chrom, "pos": pos, "ref": ref, "alt": alt},
+            "normalised": {"chrom": site.chrom, "pos": site.pos, "ref": site.ref, "alt": site.alt},
+            "alleles": alleles, "notes": list(GENOTYPE_NOTES)}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------------------------
+# Genes and variants
+
+GENE_VARIANT_KEYS = ["chrom", "pos", "ref", "alt", "vtype", "zygosity", "gt", "dp", "gq", "vaf", "filter",
+                     "in_callable", "consequence", "impact", "aa_change", "dna_change", "rsid", "clinvar_sig",
+                     "clinvar_stars", "clinvar_conditions", "variation_id", "af_gnomad", "af_gnomad_eas",
+                     "an_gnomad_eas", "af_wbbc"]  # fmt: skip
+
+
+@_tool(
+    "gene_report",
+    """
+    What one sample's data says about a gene: the gene model (Ensembl 116 canonical transcript),
+    how much of its coding sequence is callable (cds_callable_pct), how many ClinVar P/LP alleles
+    are known in it and how many sit at callable positions (plp_known / plp_assessable), the
+    variants the sample carries that change the protein or splicing or that ClinVar notes, the
+    inheritance modes (GenCC) and the curated diseases.
+    The variant list holds only carried alleles. A known P/LP allele that is not listed is
+    reference only where the site is callable; check a specific allele with genotype_site or
+    genotype_rsid. Low coverage, copy number and pseudogene genes cannot be called negative.
+    """,
+    {"gene": {"type": "string", "minLength": 1, "maxLength": 40, "description": "HGNC symbol (e.g. BRCA2) or Ensembl gene id."},
+     "sample": SAMPLE_PROP,
+     "limit": _limit_prop(100, 300)},
+    ("gene",),
+)
+def gene_report(gene: str, sample: str | None = None, limit: int = 100) -> dict[str, Any]:
+    s = _sample(sample)
+    with _lake() as con:
+        report = queries.gene_report(con, gene.strip(), [s])
+        if report is None:
+            similar = [r[0] for r in con.execute(
+                "SELECT symbol FROM genes WHERE upper(symbol) LIKE upper(?) || '%' ORDER BY length(symbol), symbol LIMIT 10",
+                [gene.strip()[:3]]).fetchall()] if queries.has_table(con, "genes") else []  # fmt: skip
+            raise ToolError(f"Gene {gene!r} not found in the Ensembl gene models.", similar_symbols=similar)
+        g = report["gene"]
+        cov = report["samples"][0]
+        variants = cov.pop("variants")
+        out: dict[str, Any] = {"sample": s, "gene": _pick(g, list(g), {"description": 300}), **cov}
+        out["variants"] = [_pick(v, GENE_VARIANT_KEYS, {"clinvar_conditions": 300}) for v in variants[:limit]]
+        if queries.has_table(con, "gene_moi"):
+            moi = _rows(con, "SELECT * EXCLUDE (gene) FROM gene_moi WHERE gene = ?", [g["symbol"]])
+            out["inheritance"] = moi[0] if moi else None
+        if queries.has_table(con, "gene_disease"):
+            out["diseases"] = _rows(con, """
+                SELECT DISTINCT disease, classification, moi, submitter FROM gene_disease
+                WHERE gene = ? AND classification IN ('Definitive', 'Strong', 'Moderate')
+                ORDER BY disease LIMIT 40""", [g["symbol"]])  # fmt: skip
+    notes = [("variants: only alleles the sample carries that are HIGH/MODERATE/LOW impact or ClinVar-noted; "
+             "n_variants_in_gene counts every carried allele in the gene span (intronic included).")]
+    if len(variants) > limit:
+        out["truncated"] = True
+        notes.append(f"Showing {limit} of {len(variants)} variants; raise limit (max 300) or use run_sql.")
+    if cov.get("cds_callable_pct") is None:
+        notes.append("This sample has no callable-region data: no absence in this gene can be read.")
+    elif cov["cds_callable_pct"] < 95:
+        notes.append(f"Only {cov['cds_callable_pct']}% of the coding sequence is callable: the rest cannot be assessed.")
+    symbol = g["symbol"]
+    if symbol in BLIND_SPOT_GENES or symbol.startswith("HLA-") or g["chrom"] == "chrM":
+        why = BLIND_SPOT_GENES.get(symbol, "HLA typing" if symbol.startswith("HLA-") else "mitochondrial heteroplasmy")
+        notes.append(f"{symbol} is a blind spot of short-read VCFs ({why}): a clean result here is not a negative.")
+    out["notes"] = notes
+    return out
+
+
+@_tool(
+    "find_variants",
+    """
+    List variants one sample carries that change a protein or splicing (canonical transcripts),
+    filtered by impact, gene, ClinVar significance, zygosity and maximum population frequency.
+    Use for 'rare loss-of-function variants', 'my HIGH-impact variants', 'variants ClinVar calls
+    pathogenic' (clinical_findings gives the screened interpretation of those).
+    Only carried alleles appear: an empty result means nothing carried matched in the annotated
+    data, not that a gene or region is free of variants (check coverage with gene_report).
+    max_af keeps alleles whose highest frequency (gnomAD all, gnomAD East Asian with enough
+    alleles, WBBC Han) is at or below it; never observed counts as 0.
+    """,
+    {"sample": SAMPLE_PROP,
+     "impact": {"type": "array", "items": {"type": "string", "enum": ["HIGH", "MODERATE", "LOW"]}, "maxItems": 3,
+                "description": "Impacts to keep (default all three; MODIFIER is never listed)."},
+     "gene": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Only this gene symbol."},
+     "clinvar_sig": {"type": "array", "maxItems": 13,
+                     "items": {"type": "string", "enum": ["P", "LP", "P/LP", "VUS", "LB", "B", "B/LB", "conflicting",
+                                                          "drug_response", "risk", "protective", "other", "none"]},
+                     "description": "Keep only alleles with these ClinVar significance values."},
+     "zygosity": {"type": "string", "enum": ["het", "hom", "het_alt", "hemi"]},
+     "max_af": {"type": "number", "minimum": 0, "maximum": 1, "description": "e.g. 0.01 for rare."},
+     "limit": _limit_prop(50, 200),
+     "offset": OFFSET_PROP},
+)
+def find_variants(sample: str | None = None, impact: list[str] | None = None, gene: str | None = None,
+                  clinvar_sig: list[str] | None = None, zygosity: str | None = None, max_af: float | None = None,
+                  limit: int = 50, offset: int = 0) -> dict[str, Any]:  # fmt: skip
+    s = _sample(sample)
+    with _lake() as con:
+        if not queries.has_table(con, "csq"):
+            return {"available": False, "reason": "No consequence table yet: run `genomemo ingest csq`."}
+        cond, params = ["c.sample = $sample"], {"sample": s}
+        cond.append("list_contains($impact, q.impact)")
+        params["impact"] = impact or ["HIGH", "MODERATE", "LOW"]
+        if gene:
+            cond.append("upper(q.gene) = upper($gene)")
+            params["gene"] = gene
+        if clinvar_sig:
+            cond.append("list_contains($sig, v.sig)")
+            params["sig"] = clinvar_sig
+        if zygosity:
+            cond.append("c.zygosity = $zyg")
+            params["zyg"] = zygosity
+        has_freq = queries.has_table(con, "freq")
+        freq_cols, freq_join = queries.FREQ_NULL_COLS, ""
+        if has_freq:
+            freq_cols, freq_join = queries.FREQ_COLS, "LEFT JOIN freq f USING (chrom, pos, ref, alt)"
+        if max_af is not None and has_freq:
+            cond.append(f"""greatest(coalesce(f.af, 0), coalesce(CASE WHEN f.an_eas >= {MIN_AN_EAS} THEN f.af_eas END, 0),
+                                     coalesce(f.af_wbbc, 0)) <= $max_af""")
+            params["max_af"] = max_af
+        base = f"""FROM calls c JOIN csq q USING (chrom, pos, ref, alt)
+                   LEFT JOIN clinvar v USING (chrom, pos, ref, alt) {freq_join}
+                   WHERE {' AND '.join(cond)}"""
+        total = con.execute(f"SELECT count(*) {base}", params).fetchone()[0]
+        rows = _rows(con, f"""
+            SELECT c.chrom, c.pos, c.ref, c.alt, c.vtype, c.zygosity, c.gt, c.dp, c.gq, c.vaf, c.filter, c.in_callable,
+                   q.gene, q.consequence, q.impact, q.aa_change, q.transcript_id,
+                   v.variation_id, v.rsid, v.sig AS clinvar_sig, v.stars AS clinvar_stars, v.conditions AS clinvar_conditions,
+                   {freq_cols}
+            {base}
+            ORDER BY list_position(['HIGH','MODERATE','LOW'], q.impact), chrom_rank(c.chrom), c.pos
+            LIMIT {int(limit)} OFFSET {int(offset)}""", params)  # fmt: skip
+    rows = [_pick(r, list(r), {"clinvar_conditions": 300}) for r in rows]
+    notes = ["Only carried alleles on canonical transcripts; variants that matter only in another transcript are missed."]
+    if max_af is not None and not has_freq:
+        notes.append("No frequency table in the lake: max_af was not applied.")
+    page = _page_note(total, offset, len(rows), "Use offset to page, or narrow the filters.")
+    out = {"sample": s, "total": total, "rows": rows, "notes": notes}
+    if page:
+        out["truncated"] = True
+        notes.append(page)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Analyses: clinical screen, pharmacogenomics, traits, report
+
+FINDING_KEYS = ["tier", "pattern", "gene", "chrom", "pos", "ref", "alt", "rsid", "variation_id", "zygosity", "gt",
+                "dp", "gq", "filter", "in_callable", "trusted_call", "sig", "stars", "review_status", "conditions",
+                "consequence", "impact", "aa_change", "moi", "moi_source", "reasons", "af_max", "af_gnomad",
+                "af_gnomad_eas", "af_wbbc", "common", "low_penetrance", "in_acmg_sf", "acmg_rule_met",
+                "n_plp_in_gene"]  # fmt: skip
+
+
+@_tool(
+    "clinical_findings",
+    """
+    Results of the ClinVar clinical screen for one sample: every ClinVar-noted variant the sample
+    carries, sorted into tiers with the reasons. Tiers: act (worth taking to a clinician), look
+    (plausible, weaker), carrier (one P/LP copy in a recessive gene), info (risk/protective/drug
+    response, >= 1 star), review (conflicting, 0-star P/LP, common 'pathogenic'), check (call is
+    low quality), weak (0-star associations; left out unless tier='weak' is asked for).
+    Returns counts per tier, the meaning of each tier, and the rows (quality, ClinVar stars and
+    conditions, inheritance, frequencies, reasons[]).
+    This screens only ClinVar-noted small variants at callable positions. An empty tier is not a
+    clean bill of health: copy number, structural variants, repeats, uncallable regions and
+    unreported variants are not covered. Not a clinical test: anything actionable needs
+    confirmation in a clinical lab.
+    """,
+    {"sample": SAMPLE_PROP,
+     "tier": {"type": "string", "enum": TIERS, "description": "Only this tier (default: every tier except weak)."},
+     "gene": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Only this gene symbol."},
+     "limit": _limit_prop(50, 200),
+     "offset": OFFSET_PROP},
+)
+def clinical_findings(sample: str | None = None, tier: str | None = None, gene: str | None = None,
+                      limit: int = 50, offset: int = 0) -> dict[str, Any]:  # fmt: skip
+    s = _sample(sample)
+    with _lake() as con:
+        run = _run_record(con, f"findings_{s}")
+        if not queries.has_table(con, "findings"):
+            return {"sample": s, "available": False, "reason": f"The screen has not been run: `genomemo screen -s {s}`."}
+        counts = dict(con.execute("SELECT tier, count(*) FROM findings WHERE sample = ? GROUP BY 1", [s]).fetchall())
+        cond, params = ["sample = $sample"], {"sample": s}
+        if tier:
+            cond.append("tier = $tier")
+            params["tier"] = tier
+        else:
+            cond.append("tier <> 'weak'")
+        if gene:
+            cond.append("upper(gene) = upper($gene)")
+            params["gene"] = gene
+        where = " AND ".join(cond)
+        total = con.execute(f"SELECT count(*) FROM findings WHERE {where}", params).fetchone()[0]
+        rows = _rows(con, f"""
+            SELECT * FROM findings WHERE {where}
+            ORDER BY list_position({TIERS}, tier), stars DESC NULLS LAST, gene, pos
+            LIMIT {int(limit)} OFFSET {int(offset)}""", params)  # fmt: skip
+    out: dict[str, Any] = {
+        "sample": s, "screen_run": run, "counts_by_tier": {t: counts.get(t, 0) for t in TIERS},
+        "tier_meaning": TIER_MEANING, "total": total,
+        "rows": [_pick(r, FINDING_KEYS, {"conditions": 300}) for r in rows],
+        "notes": ["Not a clinical test: confirm anything actionable in a clinical lab before acting.",
+                  ("A heterozygous P/LP in a recessive gene is carrier status, not a diagnosis; two hets in one "
+                  "gene are compound heterozygous only if shown to be in trans.")],
+    }  # fmt: skip
+    if run is None and not counts:
+        out["notes"].insert(0, f"No screen results for {s}: run `genomemo screen -s {s}`.")
+    page = _page_note(total, offset, len(rows), "Use offset to page, or filter by tier or gene.")
+    if page:
+        out["truncated"] = True
+        out["notes"].append(page)
+    return out
+
+
+CANDIDATE_TIERS = ["lead", "look", "carrier", "check", "weak"]  # = candidates.TIER_ORDER
+CANDIDATE_KEYS = ["chrom", "pos", "ref", "alt", "rsid", "gene", "tier", "pattern", "kind", "consequence",
+                  "aa_change", "transcript_id", "on_canonical_transcript", "exon_rank", "n_exons", "nmd_escape",
+                  "am_score", "zygosity", "gt", "phase", "n_hits_in_gene", "trusted_call", "gq", "dp", "vaf",
+                  "filter", "af_max", "af_gnomad", "af_gnomad_eas", "af_wbbc", "nhomalt_gnomad", "moi",
+                  "diseases", "hi_score", "loeuf", "clinvar_sig", "clinvar_stars", "clinvar_variation_id",
+                  "reasons"]  # fmt: skip
+
+
+@_tool(
+    "rare_candidates",
+    """
+    Leads beyond ClinVar for one sample: rare variants predicted to damage a protein (stop-gain,
+    frameshift, canonical splice site, start loss on any coding transcript, or a missense that
+    AlphaMissense calls likely pathogenic) in genes with an established disease (GenCC), that the
+    ClinVar screen does not already list as pathogenic. These are predictions, not ACMG
+    classifications: even tier lead is a lead to bring to a clinical geneticist, never a diagnosis;
+    word all of them as possibilities. Tiers: lead, look, carrier (one copy in a recessive gene),
+    check (low-quality call), weak (left out unless tier='weak' is asked for). Each row has the
+    genotype quality, frequencies, inheritance, ClinVar status if any (VUS, conflicting) and
+    reasons[] (caveats such as nmd_escape, lof_non_canonical_only, start_lost; mechanism evidence
+    such as lof_mechanism_established from ClinGen dosage or lof_constrained_gene from gnomAD).
+    An empty list is not a clean result: only small variants at callable positions are seen, and
+    inframe, deep intronic, regulatory, copy-number and repeat variants are not assessed.
+    `run.gene_set_coverage` gives the callable share of the disease genes. Not a clinical test.
+    """,
+    {"sample": SAMPLE_PROP,
+     "tier": {"type": "string", "enum": CANDIDATE_TIERS,
+              "description": "Only this tier (default: every tier except weak)."},
+     "gene": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Only this gene symbol."},
+     "limit": _limit_prop(30, 100),
+     "offset": OFFSET_PROP},
+)
+def rare_candidates(sample: str | None = None, tier: str | None = None, gene: str | None = None,
+                    limit: int = 30, offset: int = 0) -> dict[str, Any]:  # fmt: skip
+    from .candidates import TIER_MEANING as CANDIDATE_TIER_MEANING
+
+    s = _sample(sample)
+    with _lake() as con:
+        meta = (_rows(con, "SELECT version, ingested_at, details FROM sources WHERE name = ?", [f"candidates_{s}"])
+                if queries.has_table(con, "sources") else [])  # fmt: skip
+        if not queries.has_table(con, "candidates") or not meta:
+            return {"sample": s, "available": False,
+                    "reason": f"Not run for {s}: `genomemo ingest csq-all`, then `genomemo candidates run {s}`."}  # fmt: skip
+        counts = dict(con.execute("SELECT tier, count(*) FROM candidates WHERE sample = ? GROUP BY 1", [s]).fetchall())
+        cond, params = ["sample = $sample"], {"sample": s}
+        if tier:
+            cond.append("tier = $tier")
+            params["tier"] = tier
+        else:
+            cond.append("tier <> 'weak'")
+        if gene:
+            cond.append("upper(gene) = upper($gene)")
+            params["gene"] = gene
+        where = " AND ".join(cond)
+        total = con.execute(f"SELECT count(*) FROM candidates WHERE {where}", params).fetchone()[0]
+        rows = _rows(con, f"""
+            SELECT * FROM candidates WHERE {where}
+            ORDER BY list_position({CANDIDATE_TIERS}, tier), kind <> 'lof', af_max, gene, pos
+            LIMIT {int(limit)} OFFSET {int(offset)}""", params)  # fmt: skip
+    details = meta[0]["details"]
+    details = json.loads(details) if isinstance(details, str) else (details or {})
+    out: dict[str, Any] = {
+        "sample": s,
+        "run": {"version": meta[0]["version"], "ingested_at": meta[0]["ingested_at"],
+                **{k: details.get(k) for k in ("excluded", "n_alleles_predicted_damaging",
+                                               "n_lof_alleles_canonical", "gene_set_coverage", "rules")}},
+        "counts_by_tier": {t: counts.get(t, 0) for t in CANDIDATE_TIERS},
+        "tier_meaning": CANDIDATE_TIER_MEANING, "total": total,
+        "rows": [_pick(r, CANDIDATE_KEYS, {"diseases": 200}) for r in rows],
+        "notes": [
+            ("Leads, not diagnoses: predicted effect only, no ACMG classification. Not a clinical test; anything "
+             "that could change care needs a clinical geneticist and confirmation in a clinical lab."),
+            ("Two hits in one recessive gene are compound heterozygous only if shown in trans (pattern "
+             "two_hits_phase_unknown means phase is not known). One copy in a recessive gene is carrier status."),
+            ("af_max is the highest of gnomAD, gnomAD East Asian and WBBC; never observed counts as 0, which is "
+             "weak evidence on its own."),
+        ],
+    }  # fmt: skip
+    page = _page_note(total, offset, len(rows), "Use offset to page, or filter by tier or gene.")
+    if page:
+        out["truncated"] = True
+        out["notes"].append(page)
+    return out
+
+
+ANCESTRY_NOTES = [
+    ("Three separate answers with different certainty: (1) continental group, solid when the top share is above "
+     "0.9; (2) nearest of five East Asian reference groups, fairly solid, but Han in Beijing and Southern Han "
+     "overlap (see validation.nearest_pop_correct); (3) position on the Han north-south direction, measured "
+     "reliably but only a tendency as a statement about family origin."),
+    ("Never name a province or city: the data cannot support it. Say 'closest to the reference group X' or "
+     "'towards the southern end', not 'you are from X'."),
+    ("Only sites whose genotype is known were used (n_assessed of n_panel). status too_few_sites or no_callable "
+     "means no estimate was made: report it as cannot tell, not as a result."),
+    "Y-chromosome and mitochondrial haplogroups are not part of this analysis.",
+]
+
+
+@_tool(
+    "ancestry",
+    """
+    Genetic ancestry of one sample from about 260,000 common autosomal sites (`genomemo ancestry run`):
+    shares of five continental groups (1000 Genomes), the nearest of five East Asian reference
+    populations (CHB, CHS, CDX, JPT, KHV), and the position on the north-south direction along
+    which Han Chinese differ, with marks for four regional Han groups (WBBC: north, central, south,
+    lingnan). `populations`, `regions` and `limits` say who the reference groups are and what the
+    result cannot show; `validation` gives how often the method is right on reference people. Use
+    for questions such as "where in China are my ancestors from". Returns available=false when the
+    reference has not been built or the sample not run. It cannot name a province, and it does not
+    cover paternal / maternal haplogroups.
+    """,
+    {"sample": SAMPLE_PROP},
+)
+def ancestry(sample: str | None = None) -> dict[str, Any]:
+    from .ancestry.run import summarise
+
+    s = _sample(sample)
+    with _lake() as con:
+        out = summarise(con, s)
+    if not out["available"]:
+        why = {"reference_missing": "The ancestry reference has not been built: `genomemo fetch 1000g`, `genomemo fetch wbbc`, "
+                                    "`genomemo ancestry build`.",
+               "not_run": f"Not run for {s}: `genomemo ancestry run {s}`."}  # fmt: skip
+        return {"sample": s, "available": False, "reason": why.get(out.get("reason"), out.get("reason"))}
+    out["notes"] = [*out.get("notes", []), *ANCESTRY_NOTES]
+    return out
+
+
+PRS_NOTES = [
+    ("A polygenic score here is a percentile among the reference people (see reference), adjusted for position on "
+     "two principal components. It is a population tendency, not a prediction for one person: never say 'you will "
+     "get X' or 'high risk' without the effect size and the population it was measured in."),
+    ("Word every placed score as a hint. Quote result.percentile, then effect (HR or OR per standard deviation in "
+     "the named cohort, with its PPM id). Absolute risk only from `context` (lifetime risk by score fifth in the "
+     "validation study); without it, say that no absolute risk is given."),
+    ("status too_few_sites, reference_mismatch, sex_unknown or no_callable = cannot tell: never 'average' or "
+     "'normal'. not_applicable = a score for the other sex."),
+    ("Common variants only: rare high-impact variants (BRCA1/2, LDLR, Lynch genes) are in clinical_findings, and a "
+     "low score does not rule them out. Height is a pipeline check, not a health item. Not a clinical test."),
+]
+
+
+@_tool(
+    "polygenic_scores",
+    """
+    Published polygenic scores (PGS Catalog, `genomemo prs run`) for one sample: coronary artery disease,
+    type 2 diabetes, stroke, atrial fibrillation, colorectal cancer, breast cancer (women), prostate
+    cancer (men), and height as a plausibility check. Per score: status, the percentile and adjusted
+    z among the reference people (1000 Genomes East Asian founders, adjusted for two principal
+    components), coverage (share of the score's weight assessed), the published effect per standard
+    deviation in the closest evaluated population with its PGS Catalog metric id, evidence grade,
+    and validation of the method on the reference people. Use for "what is my genetic risk of
+    diabetes / heart disease" style questions. Returns available=false when the reference has not
+    been built or the sample not run. Scores are tendencies in a population, not predictions.
+    """,
+    {"sample": SAMPLE_PROP},
+)
+def polygenic_scores(sample: str | None = None) -> dict[str, Any]:
+    from .prs.run import summarise
+
+    s = _sample(sample)
+    with _lake() as con:
+        out = summarise(con, s)
+    if not out["available"]:
+        why = {"reference_missing": "The polygenic-score reference has not been built: `genomemo prs fetch`, `genomemo prs build`.",
+               "not_run": f"Not run for {s}: `genomemo prs run {s}`."}  # fmt: skip
+        return {"sample": s, "available": False, "reason": why.get(out.get("reason"), out.get("reason"))}
+    for item in out["scores"]:
+        item["licence"] = item["licence"]["verdict"]
+        item["matching"] = {k: v for k, v in (item.get("matching") or {}).items() if v.get("n")}
+        v = item.get("validation") or {}
+        item["validation"] = {k: v.get(k) for k in ("exact_max_diff_sd", "loo_chi2_9df", "pop_mean_range_raw",
+                                                    "pop_mean_range_adjusted", "pc_r2_full")}  # fmt: skip
+        for k in ("development", "why", "citation", "harmonised"):
+            item.pop(k, None)
+    out["notes"] = PRS_NOTES
+    return out
+
+
+PGX_GENE_KEYS = ["gene", "status", "not_called_reason", "diplotype", "diplotypes", "phenotype", "activity_score",
+                 "haplotype1", "haplotype1_function", "haplotype2", "haplotype2_function", "n_positions",
+                 "n_missing", "missing_positions", "n_ref_callable", "n_carried", "n_not_callable",
+                 "uncallable_haplotypes", "undocumented_positions", "phased", "effectively_phased",
+                 "call_source", "messages"]  # fmt: skip
+PGX_NOTES = [
+    ("status: called | incomplete (some defining positions missing; the call could change) | ambiguous | "
+    "not_called. CYP2D6, HLA-A/B and MT-RNR1 cannot be called from a small-variant VCF: they need the reads."),
+    "Positions missing from the VCF are never assumed reference; reference is filled in only at callable sites.",
+    ("PharmCAT default phenotypes printed when no variant is seen (CFTR 'ivacaftor non-responsive', RYR1/CACNA1S "
+    "'Uncertain Susceptibility') are not findings. Star-allele names follow current PharmVar definitions."),
+]
+
+
+def _pgx_unavailable(con: duckdb.DuckDBPyConnection, table: str, s: str) -> dict[str, Any] | None:
+    if not queries.has_table(con, table) or not con.execute(
+            f"SELECT count(*) FROM {table} WHERE sample = ?", [s]).fetchone()[0]:
+        return {"sample": s, "available": False, "reason": f"Pharmacogenomics not run for {s}: `genomemo pgx run {s}`."}
+    return None
+
+
+@_tool(
+    "pharmacogenomics_genes",
+    """
+    PharmCAT 3.4.0 gene calls for one sample: per pharmacogene the call status, diplotype,
+    haplotype functions, phenotype (e.g. CYP2C19 Intermediate Metabolizer), activity score, and
+    which defining positions were missing or not callable. Use for 'what is my CYP2C19 status'.
+    status incomplete/ambiguous/not_called must be reported as such; not_called genes (CYP2D6,
+    HLA-A/B, MT-RNR1 always) say nothing about the person. Default phenotypes printed when no
+    variant is seen (CFTR, RYR1, CACNA1S) are not findings. For drug advice use
+    pharmacogenomics_drugs.
+    """,
+    {"sample": SAMPLE_PROP,
+     "gene": {"type": "string", "minLength": 1, "maxLength": 20, "description": "Only this gene, e.g. CYP2C19."}},
+)
+def pharmacogenomics_genes(sample: str | None = None, gene: str | None = None) -> dict[str, Any]:
+    s = _sample(sample)
+    with _lake() as con:
+        if (na := _pgx_unavailable(con, "pgx_genes", s)) is not None:
+            return na
+        cond, params = "sample = ?", [s]
+        if gene:
+            cond, params = cond + " AND upper(gene) = upper(?)", [s, gene]
+        rows = _rows(con, f"SELECT * FROM pgx_genes WHERE {cond} ORDER BY gene", params)
+    versions = {k: rows[0].get(k) for k in ("pharmcat_version", "definitions_version")} if rows else {}
+    out = {"sample": s, **versions, "genes": [_pick(r, PGX_GENE_KEYS, {"messages": 400}) for r in rows],
+           "notes": list(PGX_NOTES)}  # fmt: skip
+    if gene and not rows:
+        out["notes"].insert(0, f"{gene} is not among the genes PharmCAT reports.")
+    return out
+
+
+PGX_DRUG_COMPACT = ["drug", "source", "matched", "actionable", "genes", "uncalled_genes", "phenotype",
+                    "classification", "notes"]  # fmt: skip
+PGX_DRUG_FULL = PGX_DRUG_COMPACT + ["genotype", "activity_score", "population", "implication", "recommendation",
+                                    "dosing_information", "alternate_drug", "other_guidance", "guideline", "url"]  # fmt: skip
+
+
+@_tool(
+    "pharmacogenomics_drugs",
+    """
+    Drug guidance from PharmCAT for one sample: one row per drug x source (CPIC, DPWG, FDA). Rows
+    with matched=false are kept: they say why there is no recommendation (e.g. 'CYP2D6 not
+    called'), which must not be read as 'no interaction'. With a drug or gene filter the rows
+    carry the implication and recommendation text; without one they are compact (use a filter or
+    actionable_only to read the advice). actionable is a reading aid (non-default phenotype plus a
+    recommendation), not a clinical judgement. Prescribing decisions belong to a clinician, with
+    the result confirmed by a clinical test.
+    """,
+    {"sample": SAMPLE_PROP,
+     "drug": {"type": "string", "minLength": 2, "maxLength": 60, "description": "Drug name or part of it, e.g. clopidogrel."},
+     "gene": {"type": "string", "minLength": 1, "maxLength": 20, "description": "Only drugs whose guidance involves this gene."},
+     "source": {"type": "string", "enum": ["CPIC", "DPWG", "FDA"]},
+     "actionable_only": {"type": "boolean", "default": False, "description": "Only rows flagged actionable."},
+     "limit": _limit_prop(50, 200),
+     "offset": OFFSET_PROP},
+)
+def pharmacogenomics_drugs(sample: str | None = None, drug: str | None = None, gene: str | None = None,
+                           source: str | None = None, actionable_only: bool = False, limit: int = 50,
+                           offset: int = 0) -> dict[str, Any]:  # fmt: skip
+    s = _sample(sample)
+    with _lake() as con:
+        if (na := _pgx_unavailable(con, "pgx_drugs", s)) is not None:
+            return na
+        cond, params = ["sample = $sample"], {"sample": s}
+        if drug:
+            cond.append("contains(lower(drug), lower($drug))")
+            params["drug"] = drug
+        if gene:
+            cond.append("list_contains(genes, $gene)")  # PharmCAT writes gene symbols in upper case
+            params["gene"] = gene.upper()
+        if source:
+            cond.append("upper(source) = $source")
+            params["source"] = source
+        if actionable_only:
+            cond.append("actionable")
+        where = " AND ".join(cond)
+        total = con.execute(f"SELECT count(*) FROM pgx_drugs WHERE {where}", params).fetchone()[0]
+        rows = _rows(con, f"""SELECT * FROM pgx_drugs WHERE {where}
+                              ORDER BY actionable DESC NULLS LAST, matched DESC NULLS LAST, drug, source
+                              LIMIT {int(limit)} OFFSET {int(offset)}""", params)  # fmt: skip
+    full = bool(drug or gene or actionable_only)
+    keys = PGX_DRUG_FULL if full else PGX_DRUG_COMPACT
+    out = {"sample": s, "detail": "full" if full else "compact", "total": total,
+           "rows": [_pick(r, keys, {"implication": 600, "recommendation": 800, "notes": 300}) for r in rows],
+           "notes": [("matched=false: no recommendation could be matched; `notes` / uncalled_genes say why. This is "
+                     "not evidence of 'no interaction'."), "Not a clinical test: prescribing decisions need a clinician."]}  # fmt: skip
+    page = _page_note(total, offset, len(rows), "Use offset to page, or filter by drug, gene or source.")
+    if page:
+        out["truncated"] = True
+        out["notes"].append(page)
+    return out
+
+
+TRAIT_COMPACT = ["entry_id", "category", "title", "gene", "status", "result_label", "evidence", "confident", "sensitive"]
+TRAIT_FULL = TRAIT_COMPACT + ["rsids", "genotype", "diplotype", "explanation", "effect_note", "population_note",
+                              "caveat", "notes", "pmids", "sites"]  # fmt: skip
+
+
+@_tool(
+    "traits",
+    """
+    Readings of the curated trait panel (single sites and haplotype rules such as APOE, ALDH2,
+    TAS2R38) for one sample. Without category or entry_id: a compact list of every entry and the
+    categories. With either: full rows (genotype, explanation, effect size, population, caveat,
+    evidence grade strong|moderate|limited, PMIDs).
+    status read | phase_assumed (one diplotype fits; assumption in notes) | ambiguous |
+    other_haplotype | unknown | other_allele | low_confidence; the last four carry no reading and
+    must not be worded as a result. Rows with sensitive=true (e.g. APOE, RNF213) are included but
+    flagged: do not bring them up unless the user asks about that topic. Behaviour and personality
+    traits predict very little for one person.
+    """,
+    {"sample": SAMPLE_PROP,
+     "category": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Category id, e.g. alcohol_diet."},
+     "entry_id": {"type": "string", "minLength": 1, "maxLength": 80, "description": "One panel entry id."}},
+)
+def traits(sample: str | None = None, category: str | None = None, entry_id: str | None = None) -> dict[str, Any]:
+    s = _sample(sample)
+    with _lake() as con:
+        if not queries.has_table(con, "traits") or not con.execute(
+                "SELECT count(*) FROM traits WHERE sample = ?", [s]).fetchone()[0]:
+            return {"sample": s, "available": False, "reason": f"Trait panel not run for {s}: `genomemo traits run {s}`."}
+        categories = _rows(con, """SELECT category, any_value(category_title) AS title, count(*) AS entries,
+                                          count(*) FILTER (WHERE sensitive) AS sensitive_entries
+                                   FROM traits WHERE sample = ? GROUP BY 1 ORDER BY 1""", [s])  # fmt: skip
+        cond, params = ["sample = $sample"], {"sample": s}
+        if category:
+            cond.append("category = $category")
+            params["category"] = category
+        if entry_id:
+            cond.append("entry_id = $entry")
+            params["entry"] = entry_id
+        rows = _rows(con, f"SELECT * FROM traits WHERE {' AND '.join(cond)} ORDER BY category, entry_id", params)
+    full = bool(category or entry_id)
+    out: dict[str, Any] = {
+        "sample": s, "detail": "full" if full else "compact",
+        "panel_version": rows[0].get("panel_version") if rows else None,
+        "categories": categories,
+        "rows": [_pick(r, TRAIT_FULL if full else TRAIT_COMPACT, {"sites": 1500}) for r in rows],
+        "notes": ["sensitive=true rows are flagged: mention them only if the user asks about that topic.",
+                  "Only status read / phase_assumed carry a reading; phase_assumed must be worded as an inference."],
+    }  # fmt: skip
+    if full and not rows:
+        out["notes"].insert(0, "No entry matches; see `categories` for valid category ids.")
+    return out
+
+
+@_tool(
+    "plain_language_report",
+    """
+    The project's plain-language summary report for one sample, built from the lake (an overview
+    of findings, pharmacogenomics and traits written for a non-specialist). Use when the user asks
+    for an overall summary. Returns available=false when the report module is not installed. Keep
+    its wording rules when quoting it: unknown is never a negative, and nothing in it is a
+    clinical test.
+    """,
+    {"sample": SAMPLE_PROP},
+)
+def plain_language_report(sample: str | None = None) -> dict[str, Any]:
+    s = _sample(sample)
+    module_name = f"{__package__}.report"
+    try:
+        module = importlib.import_module(module_name)
+    except ModuleNotFoundError as e:
+        if e.name != module_name:
+            raise
+        return {"sample": s, "available": False, "reason": "The report module (genomemo.report) is not available."}
+    build = getattr(module, "build_report", None)
+    if build is None:
+        return {"sample": s, "available": False, "reason": "genomemo.report has no build_report()."}
+    with _lake() as con:
+        report = build(con, s)
+    return {"sample": s, "available": True, "report": report}
+
+
+# ---------------------------------------------------------------------------------------------
+# Notebook (read-only)
+
+SLUG = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$"
+
+
+def _notebook_entry(path: Any) -> dict[str, Any]:
+    text = path.read_text(encoding="utf-8")
+    front: dict[str, Any] = {}
+    body = text
+    if text.startswith("---"):
+        parts = text.split("---", 2)
+        if len(parts) == 3:
+            try:
+                loaded = yaml.safe_load(parts[1])
+            except yaml.YAMLError:
+                loaded = None
+            front = loaded if isinstance(loaded, dict) else {}
+            body = parts[2].lstrip("\n")
+    return {"slug": path.stem, **jsonable(front), "body": body}
+
+
+@_tool(
+    "notebook_list",
+    """
+    List the saved notebook entries: questions already answered for this genome, newest first,
+    with their front matter (title, date, question, samples, genes, variants, confidence). Check
+    here before answering a question that may already have been worked through; read one with
+    notebook_read.
+    """,
+)
+def notebook_list() -> dict[str, Any]:
+    nb = config.NOTEBOOK
+    paths = sorted(nb.glob("*.md"), reverse=True) if nb.exists() else []
+    entries = []
+    for p in paths[:200]:
+        e = _notebook_entry(p)
+        e.pop("body")
+        entries.append(_clip_all(e, 300))
+    out = {"entries": entries, "total": len(paths)}
+    if len(paths) > 200:
+        out.update(truncated=True, notes=[f"Showing the newest 200 of {len(paths)} entries."])
+    return out
+
+
+@_tool(
+    "notebook_read",
+    """
+    Read one notebook entry (Markdown with front matter) by slug from notebook_list. Long entries
+    come in pages: pass the returned next_offset as offset to continue. Read-only.
+    """,
+    {"slug": {"type": "string", "pattern": SLUG, "description": "Entry slug (file name without .md)."},
+     "offset": {"type": "integer", "minimum": 0, "maximum": 10_000_000, "default": 0,
+                "description": "Character offset into the body."},
+     "max_chars": {"type": "integer", "minimum": 500, "maximum": 20_000, "default": 12_000,
+                   "description": "Characters of body to return."}},
+    ("slug",),
+)
+def notebook_read(slug: str, offset: int = 0, max_chars: int = 12_000) -> dict[str, Any]:
+    nb = config.NOTEBOOK.resolve()
+    path = (nb / f"{slug}.md").resolve()
+    if path.parent != nb or not path.is_file():
+        known = sorted(p.stem for p in nb.glob("*.md"))[-50:] if nb.exists() else []
+        raise ToolError(f"No notebook entry {slug!r}.", recent_slugs=known)
+    entry = _notebook_entry(path)
+    body = entry.pop("body")
+    part = body[offset: offset + max_chars]
+    out = {**_clip_all(entry, 500), "body": part, "offset": offset, "body_chars": len(body)}
+    if offset + max_chars < len(body):
+        out.update(truncated=True, next_offset=offset + max_chars,
+                   notes=[f"Body continues: call again with offset={offset + max_chars}."])
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Read-only SQL
+
+
+def sql_connection() -> duckdb.DuckDBPyConnection:
+    """A DuckDB connection for model-written SELECTs, confined to the lake.
+
+    Lake views and macros are registered as usual. Then, on DuckDB's own settings:
+    external access is switched off except for the lake directory (DuckDB checks every file,
+    glob and URL against `allowed_directories`, after resolving symlinks and '..'), extensions
+    can be neither installed nor (auto)loaded, Python replacement scans are off, and the
+    configuration is locked so a query cannot undo any of it. Spilling to data/tmp still works.
+
+    DuckDB would still allow COPY TO / EXPORT into the lake directory itself: the one-SELECT
+    rule in `run_sql` is what keeps the lake read-only.
+    """
+    con = duckdb.connect(config={
+        "autoload_known_extensions": False,
+        "autoinstall_known_extensions": False,
+        "allow_community_extensions": False,
+        "allow_unsigned_extensions": False,
+        "python_enable_replacements": False,
+    })  # fmt: skip
+    try:
+        db._configure(con)  # memory limit, threads, spill directory, no progress bar on stdout
+        con.execute(f"SET max_temp_directory_size = {_sql_quote(SQL_MAX_TEMP)}")
+        db.register(con)
+        # allowed_directories must be set before external access is turned off.
+        con.execute(f"SET allowed_directories = [{_sql_quote(str(db.LAKE))}]")
+        con.execute("SET enable_external_access = false")
+        con.execute("SET lock_configuration = true")
+    except Exception:
+        con.close()
+        raise
+    return con
+
+
+def _first_line(e: Exception) -> str:
+    return clip(str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__, 400)
+
+
+def _cell(value: Any) -> tuple[Any, bool]:
+    v = jsonable(value)
+    if isinstance(v, str) and len(v) > SQL_CELL_CHARS:
+        return clip(v, SQL_CELL_CHARS), True
+    if isinstance(v, (list, dict)):
+        text = to_json(v)
+        if len(text) > SQL_CELL_CHARS:
+            return clip(text, SQL_CELL_CHARS), True
+    return v, False
+
+
+ABSENCE_NOTE = ("Zero rows from a query on `calls` is NOT evidence that the sample lacks a variant: `calls` "
+                "holds only alleles the sample carries, and a site may be uncallable. Use genotype_rsid or "
+                "genotype_site, which tell hom_ref (callable) from unknown. A zero-row join can also mean an "
+                "allele normalisation or naming mismatch.")  # fmt: skip
+CALLS_NOTE = ("`calls` lists only carried alleles: counts and missing rows say nothing about uncallable sites. "
+              "For the genotype at a specific variant use genotype_rsid / genotype_site.")  # fmt: skip
+
+
+@_tool(
+    "run_sql",
+    """
+    Run one read-only DuckDB SELECT over the lake views (see list_tables, describe_table). Use it
+    for what the other tools do not cover: counts, joins, custom filters, provenance (`sources`).
+    Rules: exactly one SELECT statement (WITH, FROM-first, DESCRIBE, SUMMARIZE are fine; PIVOT,
+    SET, PRAGMA, COPY, ATTACH, INSTALL/LOAD, CREATE and every write are rejected); only files under
+    the lake directory can be read; at most max_rows rows (default 100, max 1000) and about 30k
+    characters come back; 30 s time limit.
+    Absence is not a result: `calls` holds only alleles a sample carries. An empty result (or a
+    zero count) from `calls` NEVER means 'not carried' or 'reference': the site may be uncallable.
+    For the genotype at a specific variant use genotype_rsid or genotype_site.
+    Conventions: GRCh38; chrom 'chr1'..'chr22','chrX','chrY','chrM'; 1-based positions; closed
+    intervals [start_pos, end_pos]; join variants on (chrom, pos, ref, alt); per-sample tables have
+    a `sample` column. Macros: is_callable(sample, chrom, pos), chrom_rank(chrom). DuckDB 2
+    lambdas are written `lambda x: upper(x)` (the `x -> ...` form is rejected).
+    """,
+    {"query": {"type": "string", "minLength": 1, "maxLength": 20_000, "description": "One DuckDB SELECT statement."},
+     "max_rows": _limit_prop(SQL_DEFAULT_ROWS, SQL_MAX_ROWS)},
+    ("query",),
+)
+def run_sql(query: str, max_rows: int = SQL_DEFAULT_ROWS) -> dict[str, Any]:
+    con = sql_connection()
+    try:
+        try:
+            statements = con.extract_statements(query)
+        except duckdb.Error as e:
+            raise ToolError(f"The query does not parse: {_first_line(e)}") from e
+        if len(statements) != 1:
+            raise ToolError(f"Send exactly one statement per call (found {len(statements)}).")
+        statement = statements[0]
+        if statement.type != duckdb.StatementType.SELECT:
+            kind = statement.type.name
+            hint = " PIVOT expands to several statements: write it with conditional aggregation." if kind == "MULTI" else ""
+            raise ToolError(f"Only SELECT queries are allowed; this is {kind}.{hint}")
+        budget = MAX_RESULT_CHARS - 4_000
+        timer = threading.Timer(SQL_TIMEOUT_S, con.interrupt)
+        timer.daemon = True
+        started = time.monotonic()
+        timer.start()
+        try:
+            cur = con.execute(statement)  # the parsed statement itself: what was checked is what runs
+            columns = [d[0] for d in cur.description]
+            types = [str(d[1]) for d in cur.description]
+            rows: list[list[Any]] = []
+            size, cells_cut, cut_reason = 0, False, None
+            while cut_reason is None:
+                chunk = cur.fetchmany(min(256, max_rows + 1 - len(rows)))
+                if not chunk:
+                    break
+                for raw in chunk:
+                    if len(rows) == max_rows:
+                        cut_reason = "rows"
+                        break
+                    row = []
+                    for v in raw:
+                        cell, was_cut = _cell(v)
+                        cells_cut |= was_cut
+                        row.append(cell)
+                    size += len(to_json(row))
+                    if size > budget:
+                        cut_reason = "size"
+                        break
+                    rows.append(row)
+        except duckdb.InterruptException as e:
+            raise ToolError(f"Query stopped at the {SQL_TIMEOUT_S:.0f} s time limit. Filter by sample, chrom "
+                            "and position, aggregate, or add LIMIT.") from e  # fmt: skip
+        except duckdb.PermissionException as e:
+            raise ToolError(f"Blocked: run_sql may read only the lake (views, or files under data/lake). "
+                            f"{_first_line(e)}") from e  # fmt: skip
+        except duckdb.Error as e:
+            raise ToolError(f"{type(e).__name__}: {_first_line(e)}") from e
+        finally:
+            timer.cancel()
+        elapsed = time.monotonic() - started
+    finally:
+        con.close()
+    out: dict[str, Any] = {"columns": columns, "types": types, "rows": rows, "row_count": len(rows),
+                           "elapsed_s": round(elapsed, 3)}  # fmt: skip
+    notes: list[str] = []
+    if cut_reason:
+        out["truncated"] = True
+        notes.append(f"Only the first {len(rows)} rows are shown "
+                     + ("(max_rows reached). " if cut_reason == "rows" else "(size limit reached). ")
+                     + f"Aggregate, select fewer columns, page with LIMIT/OFFSET, or raise max_rows (at most {SQL_MAX_ROWS}).")
+    if cells_cut:
+        notes.append(f"Long cell values were cut to {SQL_CELL_CHARS} characters; select substr(...) to read more.")
+    if re.search(r"\bcalls\b", query, re.IGNORECASE):
+        notes.append(ABSENCE_NOTE if not rows else CALLS_NOTE)
+        if not rows:
+            out["absence_warning"] = True
+    if notes:
+        out["notes"] = notes
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Instructions for any client's model
+
+INSTRUCTIONS = """\
+genomemo: read-only access to one person's whole-genome data (GRCh38 small variants from a VCF, \
+plus annotations), stored and queried on this computer.
+
+Privacy. The tools read only the local lake (data/lake) and notebook (data/notebook). The one \
+outbound request is the rsID lookup in genotype_rsid, which sends the rsID alone to the public \
+Ensembl REST API (offline=true or GENOMEMO_OFFLINE=1 turns it off). Everything a tool returns, genotypes \
+included, goes to this chat application and its model provider. Fetch what the question needs, not \
+whole tables.
+
+This is not a clinical test. Anything that could change medical care: give the evidence level and \
+advise confirmation in a clinical lab before acting.
+
+Absence is not a result. A VCF lists only differences from the reference. Read a genotype only with \
+genotype_rsid or genotype_site. status het/hom/hemi/het_alt = direct call; hom_ref = no record at a \
+callable site (reference on both copies); other_allele = a different variant at the site; unknown = \
+cannot tell. Never word unknown as "not carried", "normal" or "negative", and never conclude "not \
+carried" from an empty run_sql result on `calls`. confident=false (FILTER not PASS, GQ < 20, DP < 10, \
+outside callable regions) means low confidence: say so.
+
+Writing the answer:
+- Meaning first, in one or two plain sentences, then how sure. Numbers, methods, caveats after.
+- State as plain fact ("you carry ...", "you do not carry ...") only a direct-call or \
+callable-reference genotype with strong evidence (ClinVar >= 2 stars without conflict, or panel \
+grade strong). Word everything else as a tendency or a possibility.
+- Several findings: group them as solid, fairly solid, hints only.
+- Risk is about populations: give the effect size, the population it was measured in and the \
+baseline ("about 1 in N"), not "high risk". Prefer East Asian frequencies (gnomAD af_eas with \
+an_eas >= 2000, WBBC af_wbbc) when present.
+- A negative covers only what was checked: say what was checked and what could not be.
+- Behaviour, cognition, personality: genotypes predict very little for one person; give what the \
+evidence supports, not a personal prediction.
+- A heterozygous P/LP variant in a recessive gene is carrier status. Two hets in one gene are \
+compound heterozygous only if shown to be in trans.
+
+Blind spots of a short-read VCF: copy number and structural variants (CYP2D6, SMN1), HLA types, \
+repeat expansions, mitochondrial heteroplasmy, genes with close pseudogenes (GBA1, PMS2, CYP21A2, \
+CYP2D6). Say they cannot be assessed from this data; never report a negative.
+
+Strand: ref/alt are GRCh38 plus strand; papers and SNPedia often quote the minus strand. Match \
+through the rsID, never by letters.
+
+Results are capped; a result marked truncated says in its notes how to get the rest. Start with \
+list_samples."""
+
+
+def instructions() -> str:
+    text = INSTRUCTIONS
+    if default_sample():
+        text += f"\n\nDefault sample: {default_sample()} (used when a tool call names none)."
+    return text

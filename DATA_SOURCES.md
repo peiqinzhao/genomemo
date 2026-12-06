@@ -1,0 +1,109 @@
+# 数据来源与使用条款
+
+这个仓库**不包含也不分发任何数据**：没有基因组，没有知识库，也没有由它们算出来的表。
+每个使用者在自己的电脑上用 `uv run genomemo setup`（或逐个 `uv run genomemo fetch <name>`）从原始发布方下载，文件留在 `data/` 目录里（不进 git）。
+所以下面各数据源的条款，约束的是你自己的下载和使用。
+
+条款摘录于 2026-12-05，引号里是发布方的原文。条款会变，以各自的页面为准；这份文件不是法律意见。
+实际用到的版本记录在数据湖的 `sources` 表里（`uv run genomemo sql "SELECT name, version, url FROM sources"`）。
+
+## 一眼看完
+
+| 数据源 | 用来做什么 | 条款要点 | 获取方式 |
+|---|---|---|---|
+| ClinVar (NCBI) | 变异的临床意义 | NCBI 不限制使用和再分发；请求注明 NLM | `genomemo fetch clinvar`（`--update` 取新一期） |
+| gnomAD v4.1 (Broad) | 人群频率、基因约束指标 | CC0；请求署名；不得尝试重新识别参与者；工具名里不能带 "gnomAD" | `genomemo fetch gnomad`、`gnomad_constraint` |
+| TogoVar | 上面 gnomAD 频率的精简文件 | 第三方数据按原提供方条款；发表研究时请引用 TogoVar 论文 | 同上 |
+| **WBBC**（Westlake BioBank for Chinese） | 汉族人群频率、祖源中的南北位置 | **没有授予再分发许可**；发表时请引用三篇论文 | `genomemo fetch wbbc` |
+| 1000 Genomes 30x (IGSR / NYGC) | 祖源和多基因评分的参考人群 | 无 embargo；要求致谢和引用 | `genomemo fetch 1000g` |
+| AlphaMissense (Google DeepMind) | 错义变异的致病性预测 | CC BY 4.0（见下面的说明） | `genomemo fetch alphamissense` |
+| Ensembl 116、MANE | 基因和转录本模型 | 不限制使用；EMBL-EBI 期望署名 | `genomemo fetch ensembl`、`genelists` |
+| GenCC、ClinGen | 基因与疾病的关系、遗传方式、剂量敏感性 | CC0；请求署名并注明访问日期 | `genomemo fetch genelists`、`clingen_dosage` |
+| ACMG SF v3.3 | 次要发现基因清单 | 表格未标明许可；引用 ACMG 政策声明 | `genomemo fetch genelists` |
+| PharmCAT 3.4.0 | 用药基因分型和指南匹配 | 软件 MPL-2.0；内含 CPIC（CC0）和 PharmGKB/ClinPGx（CC BY-SA 4.0）内容 | `genomemo fetch pharmcat`（从 GitHub 发布页下载，核对 SHA-256） |
+| PGS Catalog | 多基因评分的权重文件 | **每个评分各有许可**，写在文件头的 `#license=` 或元数据里；没有单独声明的按目录的默认条款（引用原论文，遵守 EBI 使用条款） | `genomemo prs fetch`（只发送公开的 PGS 编号） |
+| GRCh38 参考序列 (NCBI) | 标准化、校验 | NCBI 不限制；请求注明 NLM | `genomemo fetch reference` |
+| GIAB v4.2.1 (HG005/6/7) | 仅用于测试 | "There are no restrictions on the use of this data." | `genomemo fetch giab_hg005`（另两个样本手动下载） |
+| Ensembl REST | rsID → 坐标（只发送 rsID） | 每 IP 每小时 55,000 次请求 | 在线查询，结果缓存在本机 |
+
+## 需要特别注意的三项
+
+### WBBC：不要再分发
+
+WBBC 的网站上没有使用条款、许可或再分发条款，每页页脚是 "© 2020 Westlake University. All Rights Reserved"。
+频率文件公开下载，不用登录；下载页写着：
+
+> "Please cite these papers when using WBBC “Sites and allele Frequencies” data for your publications."
+
+没有许可就等于没有再分发的权利。另外，中国的人类遗传资源管理规定是否适用于汇总后的等位基因频率，这里无法判断。
+所以这个项目的做法是：
+
+- 每个使用者自己从 wbbc.westlake.edu.cn 下载；
+- 由 WBBC 算出来的任何数字（各地区频率、南北位置的参考标记等）只存在使用者自己的 `data/` 里，
+  **不出现在代码、测试、文档和公开的截图里**。给这个项目提交代码或截图时请遵守这一条；
+- 如果要公开任何由 WBBC 数据得出的数字，请先写信征得 WBBC 的同意（联系方式在它的网站上）。
+
+要求引用的三篇论文：Cong et al., Nat Commun 2022;13:2939（PMID 35618720）；Cong et al., Clin Transl Med 2022;12:e866
+（PMID 35538921）；Zhu et al., BMJ Open 2021;11:e045564（PMID 34183340）。
+
+### PharmGKB / ClinPGx：署名 + 相同方式共享
+
+PharmCAT 里的 CPIC 指南内容是 CC0。DPWG 指南和 FDA 说明书的注释来自 PharmGKB/ClinPGx，许可是 CC BY-SA 4.0：
+
+> "ClinPGx/PharmGKB grants use of its data and contents under the Creative Commons Attribution-ShareAlike 4.0 International License."
+
+在你自己的电脑上显示这些文字属于你自己的使用。但只要**公开**含有这些文字的东西（截图、示例报告、翻译），
+就要署名 PharmGKB、附许可链接、说明做了哪些改动，并且同样以 CC BY-SA 4.0 发布。
+它的条款还写明数据用于研究目的，不得作为商品出售。
+
+`panels/plain_language.yaml` 里对各用药基因表型的中文说明（`pgx_genes` 一节）是这个项目根据指南内容自己写的概括，不是译文，
+PharmGKB 也没有为它背书；页面上的指南建议正文显示的是英文原文。这些概括引用了 DPWG 和 FDA 注释里的事实和数字，
+它们是否算 PharmGKB 内容的「改编」并不确定。为了稳妥，这一节按 CC BY-SA 4.0 提供并注明了来源，和仓库其余部分的许可分开。
+
+CPIC 的要求：注明来源是 CPIC®，说明指南会更新、以 ClinPGx 上的当前版本为准；不得使用 CPIC 的徽标。
+指南的定位是 "intended only to assist clinicians in decision making"：怎么用药由医生决定。
+
+### AlphaMissense：文件头和当前许可不一致
+
+发布方现在的声明（GitHub README、Zenodo 记录 10813168）是：
+
+> "AlphaMissense predictions are licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)"
+
+但实际下载到的 `AlphaMissense_hg38.tsv.gz`（2023 年的文件）开头仍写着 "Licensed under CC BY-NC-SA 4.0 license"。
+这个项目只在本机使用这些分数，不再分发。如果你要公开由它得出的数值，请以发布方当前的声明为依据并署名。
+发布方同时声明："AlphaMisense has not been validated for, and is not approved for, any clinical use."
+
+## 各数据源要求的署名和引用
+
+- **gnomAD**：This tool includes data from the gnomAD v4.1 release. 引用 Chen et al., Nature 2024
+  （doi:10.1038/s41586-023-06045-0）。gnomAD™ 是 The Broad Institute, Inc. 的商标。
+- **TogoVar**：Mitsuhashi et al., Hum Genome Var 2022;9:44（doi:10.1038/s41439-022-00222-9）。
+- **1000 Genomes 高覆盖度数据**：Byrska-Bishop et al., Cell 2022。数据说明要求的致谢：样本来自 Coriell Institute for
+  Medical Research 的 NIGMS Human Genetic Cell Repository；数据由 New York Genome Center 生成，
+  经费来自 NHGRI Grants 3UM1HG008901-03S1 和 3UM1HG008901-04S2。PLINK 2 格式的文件来自 cog-genomics.org。
+- **AlphaMissense**：Cheng et al., Science 2023（doi:10.1126/science.adg7492）。这个项目只保留样本携带的和 ClinVar 收录的错义变异。
+- **ClinVar、dbSNP、GRCh38、MANE**：数据来自美国国家医学图书馆（NLM）的 NCBI。
+- **Ensembl**：数据来自 EMBL-EBI 的 Ensembl（release 116）。
+- **ClinGen、GenCC**：CC0，访问日期见 `sources` 表。GenCC 的下载不含 OMIM 数据。两者都声明内容
+  "not intended for direct diagnostic use or medical decision-making without review by a genetics professional"。
+- **ACMG SF v3.3**：Genet Med 2025;27(8):101454（doi:10.1016/j.gim.2025.101454，PMID 40568962）。
+  清单由 ACMG 决定，从 ClinGen 的 Secondary Findings 页面链接的表格读取。它是给**临床实验室**报告次要发现用的清单，
+  这个项目借用它不代表 ACMG 认可用它做自我筛查。
+- **PharmCAT**：软件为 MPL-2.0，引用它 README 里列出的论文。PharmCAT 自己的声明：
+  "PharmCAT is a research tool and that they are using PharmCAT at their own risk."
+- **PGS Catalog**：Lambert et al., Nat Genet 2021;53:420 和 2024（doi:10.1038/s41588-024-01937-x），以及每个评分自己的论文。
+  每个评分的许可读自权重文件头或元数据并存入数据湖；只限研究或学术用途的评分不收录（看自己的基因组不算研究）。
+  面板 `panels/prs.yaml` 里的 8 个评分各自的论文（PMID）也写在面板里。
+- **GIAB**：Zook et al. 以及所用的 release（v4.2.1）。
+
+## 这个项目调用但不附带的软件
+
+bcftools、samtools、htslib（MIT/Expat）；DuckDB（MIT）；PLINK 2（GPLv3）；PharmCAT（MPL-2.0）；
+OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需要你自己安装。
+
+## 没有核实的部分
+
+- ClinVar 自己的使用说明页当时打不开（验证码），上面依据的是 NCBI 的总政策。
+- ACMG SF v3.3 论文正文的版权声明没有读到（出版方页面拒绝访问）。
+- DPWG（荷兰 KNMP）原始指南和 FDA 表格、说明书文字各自的条款没有单独查。
+- OMIM 的条款没有查。这个项目只把 MIM 编号当标识符用，不使用 OMIM 的文字。

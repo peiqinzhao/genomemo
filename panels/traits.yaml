@@ -1,0 +1,1450 @@
+# panels/traits.yaml: traits and well-known variants, curated for a Han Chinese adult.
+#
+# Read by genomemo.traits (loader: src/genomemo/traits/panel.py, which enforces the
+# schema below). This file is sample-independent: it lists variants and what each genotype
+# means, never anyone's genotype.
+#
+# Conventions
+#   * GRCh38, contigs chr1..chr22/chrX/chrM, 1-based positions.
+#   * ref/alt are plus-strand and normalised exactly like the lake (bcftools norm -f <ref>):
+#     indels left-aligned and trimmed. Papers often quote the coding strand; the site `name`
+#     gives the familiar HGVS / legacy name, the alleles themselves are always plus-strand.
+#     `genomemo traits validate` checks every REF against the FASTA and every allele against the
+#     rsID's dbSNP record (via Ensembl).
+#   * Single-site entries: readings keyed hom_ref (ref/ref), het (ref/alt), hom_alt (alt/alt),
+#     plus hemi_alt for chrX outside the pseudo-autosomal regions (a male with the ALT).
+#   * Haplotype rules: `haplotypes` gives one allele per site (in site order) for each named
+#     haplotype; readings are keyed by diplotype for every pair of named haplotypes.
+#     A key "A/B|C/D" is the text for an unphased result that fits both pairs.
+#     When phase is unknown the evaluator lists every pair consistent with the genotypes.
+#   * eas_af: ALT allele frequency in East Asians, gnomAD genomes (EAS) as served by the
+#     Ensembl REST API (retrieved 2026-12-05). Population notes also quote 1000 Genomes
+#     CHB (Han Chinese in Beijing) and CHS (Southern Han Chinese).
+#   * sensitive: true marks results a person may not want to see unprompted.
+#
+# Evidence grades (also under `evidence_grades` below)
+#   strong    mechanism established or the association replicated in several large studies,
+#             consistent across populations; the size of the effect is known.
+#   moderate  replicated, but the effect is small, comes mainly from one population, or its
+#             link to everyday experience is weaker than its link to a lab measurement.
+#   limited   few or small studies with partly inconsistent results; for interest only.
+#
+# Sources. Every reading, effect note and population note was written for this panel from
+# the papers in `pmids` (checked on PubMed) and allele frequencies from gnomAD/1000 Genomes.
+# Some factual columns (rsID, GRCh38 position, alleles, PMIDs, which sites form a haplotype)
+# overlap with OwnGenome's assets/traits.tsv and assets/genotype_rules.tsv
+# (GPL-3.0-or-later); they were re-verified against dbSNP (Ensembl REST), the GRCh38 FASTA
+# and PubMed. No interpretation text was taken from that repository or from SNPedia.
+#
+# This is not a clinical test. Results that could change medical care say so and recommend
+# confirmation in a clinical laboratory and a discussion with a doctor.
+
+panel:
+  id: traits
+  version: "2026.12.05"
+  title: 性状与常见知名变异
+
+evidence_grades:
+  strong: >-
+    机制明确，或在多项大型研究、多个人群中反复证实，效应大小清楚。
+  moderate: >-
+    有重复验证，但效应较小、主要来自单一人群，或与日常表现的联系弱于与化验指标的联系。
+  limited: >-
+    证据来自少数或小型研究，结果不完全一致，仅供参考。
+
+categories:
+  alcohol_diet: 酒精与饮食代谢
+  taste_smell: 味觉与嗅觉
+  appearance: 外貌与身体特征
+  caffeine_sleep: 咖啡因与睡眠
+  exercise_weight: 运动与体重
+  nutrition: 营养与维生素
+  health: 与健康相关的常见变异
+  hereditary: 遗传病相关变异与携带者状态
+
+entries:
+
+  # ------------------------------------------------------------------ alcohol and diet
+  - id: aldh2_rs671
+    category: alcohol_diet
+    title: 饮酒脸红与乙醛代谢
+    gene: ALDH2
+    sites:
+      - {rsid: rs671, chrom: chr12, pos: 111803962, ref: G, alt: A, name: "c.1510G>A p.Glu504Lys (ALDH2*2)"}
+    readings:
+      hom_ref:
+        label: "乙醛代谢正常（ALDH2*1/*1）"
+        text: >-
+          两份 ALDH2 都是活性型，饮酒产生的乙醛能被正常清除，一般不会因为这个基因而明显脸红。
+          这不代表酒量大或喝酒安全：酒精本身对肝脏、血压和癌症风险的影响与这个基因型无关。
+      het:
+        label: "乙醛代谢明显减弱（ALDH2*1/*2，饮酒易脸红）"
+        text: >-
+          携带一份失活型 ALDH2*2，由于这种酶由四个亚基组成，一份失活就会让整体活性大幅下降，饮酒后乙醛积聚，常见脸红、心跳加快和头痛。
+          乙醛是致癌物，经常饮酒的携带者患食管癌的风险比不携带者高得多，“练出酒量”并不能消除这种风险。
+          最安全的选择是少喝或不喝。
+      hom_alt:
+        label: "几乎不能代谢乙醛（ALDH2*2/*2）"
+        text: >-
+          两份都是失活型，ALDH2 活性几乎为零，少量饮酒就会出现强烈的脸红、心悸和恶心，多数人因此基本不喝酒。
+          如果饮酒，乙醛暴露会非常高，应避免饮酒。
+    evidence: strong
+    effect: >-
+      ALDH2*2 对酶活性的抑制是显性的（Crabb 1989）：杂合子活性大幅下降，纯合子几乎无活性。
+      经常饮酒的携带者食管鳞癌风险显著升高，各研究估计从数倍到更高不等（Brooks 2009 综述）。
+      中国嘉道理生物库约 16 万人的孟德尔随机化研究（Millwood 2019）利用 rs671 和 rs1229984 发现，
+      饮酒量越大血压和卒中风险越高，没有“适量饮酒保护心脑血管”的证据。
+    population: >-
+      失活等位基因 A 几乎只见于东亚人群：gnomAD 东亚约 22%，1000 Genomes 北方汉族（CHB）约 16%、
+      南方汉族（CHS）约 27%，欧洲和非洲人群基本没有。按频率估算约四成东亚人至少携带一份。
+    eas_af: {rs671: 0.22}
+    pmids: [2562960, 19320537, 30955975]
+    sensitive: false
+
+  - id: adh1b_rs1229984
+    category: alcohol_diet
+    title: 乙醇转化速度
+    gene: ADH1B
+    sites:
+      - {rsid: rs1229984, chrom: chr4, pos: 99318162, ref: T, alt: C, name: "c.143G>A p.Arg48His; GRCh38 REF T = His48 (ADH1B*2), ALT C = Arg48 (ADH1B*1)"}
+    readings:
+      hom_ref:
+        label: "乙醇转化快（ADH1B*2/*2）"
+        text: >-
+          两份都是快速型 ADH1B*2（His48），乙醇转化为乙醛较快，这是东亚人中最常见的类型。
+          它与较低的酒精依赖风险相关，部分原因是饮酒后乙醛短时间升高带来不适；若同时携带 ALDH2*2，不适会更明显。
+      het:
+        label: "乙醇转化较快（ADH1B*1/*2）"
+        text: >-
+          一份快速型、一份慢速型（Arg48），总体仍有较快的乙醇转化能力。
+          酒精依赖和饮酒相关癌症的风险介于两种纯合型之间。
+      hom_alt:
+        label: "乙醇转化慢（ADH1B*1/*1）"
+        text: >-
+          两份都是慢速型 ADH1B*1（Arg48），饮酒后不适感较轻，更容易多喝。
+          研究中这一型在东亚人群中酒精依赖风险明显更高，饮酒者的口腔、咽喉和食管癌风险也更高，因此更值得控制饮酒量。
+    evidence: strong
+    effect: >-
+      Li 2011 荟萃分析（约 9,600 例）：慢速型 Arg48 与酒精依赖的关联每份 OR 约 2.1；在亚洲人群中
+      Arg/Arg 相对其他基因型 OR 约 4.1。Guo 2012 荟萃分析（约 2.4 万人）：与 His/His 相比，His/Arg 和
+      Arg/Arg 的上呼吸消化道癌 OR 分别约 1.7 和 3.5，饮酒的 Arg/Arg 者风险最高。效应主要通过饮酒行为实现，
+      不是对个人的确定预测。
+    population: >-
+      东亚人群以快速型 T（His48）为主：gnomAD 东亚慢速型 C 约 30%（CHB 29%，CHS 24%），按频率估算约一成东亚人
+      为慢速型纯合；欧洲人群则以慢速型为主（C 约 97%）。
+    eas_af: {rs1229984: 0.30}
+    pmids: [2014795, 21497796, 21895720]
+    sensitive: false
+
+  - id: lct_rs4988235
+    category: alcohol_diet
+    title: 成年后乳糖耐受（乳糖酶持续）
+    gene: MCM6 / LCT
+    sites:
+      - {rsid: rs4988235, chrom: chr2, pos: 135851076, ref: G, alt: A, name: "LCT -13910C>T (coding-strand name); ALT A = -13910T persistence allele"}
+    readings:
+      hom_ref:
+        label: "成年后乳糖酶活性下降（东亚最常见）"
+        text: >-
+          没有欧洲常见的乳糖酶持续等位基因，绝大多数东亚成年人都是这一型：断奶后乳糖酶活性自然下降，一次喝较多牛奶可能腹胀或腹泻。
+          症状轻重因人而异，少量多次、选择酸奶或低乳糖奶通常可以耐受。
+      het:
+        label: "很可能保持乳糖酶活性（一份持续等位基因）"
+        text: >-
+          携带一份 -13910T 持续等位基因，它的作用是显性的，一份通常就能让成年后仍保持乳糖酶活性。
+          这一等位基因在东亚人中非常少见。
+      hom_alt:
+        label: "很可能保持乳糖酶活性（两份持续等位基因）"
+        text: >-
+          两份 -13910T 持续等位基因，成年后通常仍能较好地消化牛奶中的乳糖。
+    evidence: strong
+    effect: >-
+      Enattah 2002 在芬兰家系和多个人群中发现 -13910T 与成人乳糖酶持续几乎完全对应。它是欧洲人群的主要持续
+      等位基因；非洲和中东人群还有其他持续等位基因，本条目没有读取。
+    population: >-
+      持续等位基因 A 在东亚人群中几乎不存在（gnomAD 东亚约 0.2%，CHB/CHS 为 0），所以 G/G 是汉族人的常态，
+      不是异常；欧洲人群中约一半等位基因为 A。
+    caveat: >-
+      G/G 只说明没有 -13910T，不能排除其他少见的持续等位基因；是否不耐受以实际症状为准。
+    eas_af: {rs4988235: 0.002}
+    pmids: [11788828]
+    sensitive: false
+
+  # ------------------------------------------------------------------ taste and smell
+  - id: tas2r38
+    category: taste_smell
+    title: 苦味敏感度（PTC/PROP）
+    gene: TAS2R38
+    sites:
+      - {rsid: rs713598, chrom: chr7, pos: 141973545, ref: C, alt: G, name: "c.145G>C p.Ala49Pro"}
+      - {rsid: rs1726866, chrom: chr7, pos: 141972905, ref: G, alt: A, name: "c.785T>C p.Ala262Val (ALT A = Val262)"}
+      - {rsid: rs10246939, chrom: chr7, pos: 141972804, ref: T, alt: C, name: "c.886G>A p.Ile296Val (ALT C = Val296)"}
+    haplotypes:
+      PAV: [G, G, C]
+      AVI: [C, A, T]
+    readings:
+      PAV/PAV:
+        label: "对 PTC/PROP 苦味很敏感"
+        text: >-
+          两份“尝味型”PAV，对 PTC、PROP 这类含硫脲结构的苦味物质通常尝得很明显。
+          十字花科蔬菜（如西兰花、芥蓝、芥菜）中也有类似成分，可能觉得更苦，但对饮食偏好的影响因人而异。
+      PAV/AVI:
+        label: "对 PTC/PROP 苦味中等敏感"
+        text: >-
+          一份敏感型 PAV、一份不敏感型 AVI，多数人能尝出 PTC/PROP 的苦味，但通常不如 PAV 纯合者强烈。
+          个体差异较大。
+      AVI/AVI:
+        label: "对 PTC/PROP 苦味不敏感"
+        text: >-
+          两份“非尝味型”AVI，这个受体对 PTC/PROP 几乎没有反应，很多人尝不出或只觉得轻微发苦。
+          这只涉及这一类苦味物质，不代表对所有苦味都迟钝。
+    evidence: strong
+    effect: >-
+      Kim 2003 发现 TAS2R38 三个错义位点组成的单倍型可解释 PTC 尝味能力 55–85% 的差异；Bufe 2005 用细胞
+      实验证实 PAV 受体对 PTC/PROP 反应强、AVI 几乎无反应。对日常饮食选择的影响较弱且不一致。
+    population: >-
+      三个位点几乎完全连锁。gnomAD 东亚人群中 PAV 约 67%、AVI 约 33%，按频率估算东亚人中 PAV/PAV 约 45%、
+      PAV/AVI 约 44%、AVI/AVI 约 11%；欧洲人群 AVI 更常见（略超过一半）。
+    caveat: >-
+      按 GRCh38 参考序列读，这三个位点编码的是丙氨酸、丙氨酸、异亮氨酸（写作 AAI），这个组合在人群中很少见，
+      所以“与参考相同”不等于常见型，本条目按单倍型判读。三个位点都杂合时默认是 PAV/AVI；
+      PAV 和 AVI 以外的组合不给判读，显示为“不符合已知单倍型组合”。
+    eas_af: {rs713598: 0.67, rs1726866: 0.33, rs10246939: 0.67}
+    pmids: [12595690, 15723792]
+    sensitive: false
+
+  - id: or7d4
+    category: taste_smell
+    title: 对雄烯酮（猪肉膻味、汗味成分）的嗅觉
+    gene: OR7D4
+    sites:
+      - {rsid: rs61729907, chrom: chr19, pos: 9214576, ref: G, alt: A, name: "p.Arg88Trp (R88W)"}
+      - {rsid: rs5020278, chrom: chr19, pos: 9214440, ref: G, alt: A, name: "p.Thr133Met (T133M)"}
+    haplotypes:
+      RT: [G, G]
+      WM: [A, A]
+    readings:
+      RT/RT:
+        label: "对雄烯酮较敏感"
+        text: >-
+          两份功能型 RT 受体，雄烯酮（androstenone，公猪肉“膻味”和汗味中的成分）在这一型的人闻来通常较强，常被形容为汗味或尿味。
+      RT/WM:
+        label: "对雄烯酮的敏感度偏低"
+        text: >-
+          携带一份功能明显受损的 WM 型受体，研究中这一组整体上觉得雄烯酮气味较弱、没那么难闻。
+          个体差异很大。
+      WM/WM:
+        label: "对雄烯酮的敏感度较低"
+        text: >-
+          两份 WM 型受体，研究中这一组对雄烯酮最不敏感，有人几乎闻不到，或觉得气味偏中性。
+    evidence: moderate
+    effect: >-
+      Keller 2007 发现 OR7D4 的 R88W/T133M 两个氨基酸改变严重削弱受体对雄烯酮的反应，RT/WM 和 WM/WM 组平均
+      敏感度更低、觉得气味不那么难闻；Li 2022 在 1,000 名汉族人中重复了这一关联。基因型只解释部分差异。
+    population: >-
+      两个位点几乎完全连锁。WM 在 gnomAD 东亚人群中约 23%（CHB 18%，CHS 21%），与欧洲人群（约 20%）接近。
+    caveat: >-
+      两个位点都杂合时默认是 RT/WM（另一种排列需要罕见单倍型）。
+    eas_af: {rs61729907: 0.23, rs5020278: 0.23}
+    pmids: [17873857, 35113854]
+    sensitive: false
+
+  - id: or5a1_rs6591536
+    category: taste_smell
+    title: 对 β-紫罗兰酮（花香）的嗅觉
+    gene: OR5A1
+    sites:
+      - {rsid: rs6591536, chrom: chr11, pos: 59443715, ref: G, alt: A, name: "p.Asp183Asn (published as N183D); REF G = Asp183"}
+    readings:
+      hom_ref:
+        label: "对 β-紫罗兰酮很敏感"
+        text: >-
+          两份 Asp183 型 OR5A1 受体。β-紫罗兰酮（β-ionone）是紫罗兰、桂花、覆盆子和绿茶等香气中的成分，这一型的人通常在很低浓度下就能闻到，多形容为“花香”。
+      het:
+        label: "对 β-紫罗兰酮较敏感"
+        text: >-
+          一份敏感型 Asp183、一份不敏感型 Asn183，通常能闻到 β-紫罗兰酮，敏感度可能介于两种纯合型之间。
+      hom_alt:
+        label: "对 β-紫罗兰酮不敏感"
+        text: >-
+          两份 Asn183 型受体，对 β-紫罗兰酮的嗅觉阈值高得多，低浓度时往往闻不到，对含这种香气的食物的描述也与敏感者不同。
+          这只影响这一种气味分子，在东亚人中很常见。
+    evidence: moderate
+    effect: >-
+      Jaeger 2013 通过全基因组关联和体外实验确定 rs6591536 是 β-紫罗兰酮嗅觉敏感度的因果位点，可解释超过 96%
+      的差异，接近单基因性状；Li 2022 在汉族人群中重复验证。原文摘要没有写明哪个碱基对应敏感型，本面板据
+      Razafindrazaka 2021（非洲祖源携带更多功能型、东亚祖源更多特异性嗅觉缺失）和 Li 2022（衍生等位基因多与
+      气味强度降低相关）推断祖先型 G（Asp183）为敏感型，属于推断。
+    population: >-
+      不敏感型 A 在东亚人群中占多数：gnomAD 东亚约 74%（CHB 73%，CHS 76%），按频率估算一半以上东亚人为 A/A；
+      非洲人群 A 约 45%。
+    eas_af: {rs6591536: 0.74}
+    pmids: [23910657, 35113854, 34827404]
+    sensitive: false
+
+  # ------------------------------------------------------------------ appearance
+  - id: abcc11_rs17822931
+    category: appearance
+    title: 耳垢类型与腋下气味
+    gene: ABCC11
+    sites:
+      - {rsid: rs17822931, chrom: chr16, pos: 48224287, ref: C, alt: T, name: "c.538G>A p.Gly180Arg; ALT T = 538A"}
+    readings:
+      hom_ref:
+        label: "湿耳垢型，腋下气味通常较明显"
+        text: >-
+          两份功能型 ABCC11（538G），耳垢通常为湿、黏的类型，顶泌汗腺分泌的气味前体正常，腋下气味通常较明显。
+          这在欧洲和非洲人群中最常见，在汉族人中较少见。
+      het:
+        label: "湿耳垢型（功能型为显性）"
+        text: >-
+          一份功能型、一份失活型，只要有一份功能型，耳垢通常就是湿型，腋下气味也通常存在。
+      hom_alt:
+        label: "干耳垢型，腋下气味很淡"
+        text: >-
+          两份失活型 ABCC11（538A），耳垢干燥、呈片状，顶泌汗腺几乎不分泌形成典型腋下气味的前体物质，所以腋下气味通常很淡。
+          这是东亚人中最常见的类型。
+    evidence: strong
+    effect: >-
+      Yoshiura 2006 证明 538G>A 决定耳垢类型：AA 为干型，GA/GG 为湿型。Martin 2010 发现 AA 纯合者腋汗中典型
+      气味成分几乎完全缺失。耳垢类型基本由这一个位点决定。
+    population: >-
+      干型等位基因 T 在东亚人群中占多数：gnomAD 东亚约 84%，北方汉族（CHB）约 97%，南方汉族（CHS）约 84%；
+      欧洲人群约 14%。
+    caveat: >-
+      少数东亚人携带 ABCC11 的另一种失活突变（27-bp 缺失），本条目没有读取。
+    eas_af: {rs17822931: 0.84}
+    pmids: [16444273, 19710689]
+    sensitive: false
+
+  - id: edar_rs3827760
+    category: appearance
+    title: 头发粗细、铲形门齿与汗腺（EDAR 370A）
+    gene: EDAR
+    sites:
+      - {rsid: rs3827760, chrom: chr2, pos: 108897145, ref: A, alt: G, name: "c.1109T>C p.Val370Ala (EDAR 370A); ALT G = 370A"}
+    readings:
+      hom_ref:
+        label: "EDAR 祖先型（370V/V）"
+        text: >-
+          两份祖先型 370V，这是欧洲和非洲人群中的常见型，在汉族人中较少见。
+          与 370A 携带者相比，头发平均略细，门齿“铲形”程度较轻。
+      het:
+        label: "携带一份 EDAR 370A"
+        text: >-
+          一份东亚常见的 370A，研究中它的效应大致按拷贝数累加：头发平均更粗，上门齿更可能呈“铲形”，活跃汗腺略多。
+          具体到个人，差异可能并不明显。
+      hom_alt:
+        label: "两份 EDAR 370A（东亚最常见）"
+        text: >-
+          两份 370A，这是汉族人中最常见的类型，与东亚人常见的粗直头发和铲形门齿相关。
+          这是正常的人群差异，没有健康上的意义。
+    evidence: strong
+    effect: >-
+      Fujimoto 2008 发现 370A 与东亚人头发直径增加相关；Kimura 2009 发现每多一份 370A 铲形门齿程度增加，可解释
+      约 19% 的差异；Kamberov 2013 在小鼠模型中证实其使毛发变粗，并在汉族人中观察到活跃汗腺数量增多。
+    population: >-
+      370A（G）在 gnomAD 东亚人群中约 89%（CHB 94%，CHS 90%），欧洲人群约 1%。据估计它约 3 万年前起源于中国
+      中部，随后在东亚人群中迅速扩散。
+    eas_af: {rs3827760: 0.89}
+    pmids: [18065779, 19804850, 23415220]
+    sensitive: false
+
+  - id: oca2_rs1800414
+    category: appearance
+    title: 肤色深浅（东亚特有的 OCA2 变异）
+    gene: OCA2
+    sites:
+      - {rsid: rs1800414, chrom: chr15, pos: 27951891, ref: T, alt: C, name: "c.1844A>G p.His615Arg; ALT C = Arg615"}
+    readings:
+      hom_ref:
+        label: "OCA2 615His 祖先型"
+        text: >-
+          两份祖先型 615His，研究中这一型的东亚人平均皮肤黑色素含量略高于 615Arg 携带者。
+          肤色受很多基因和日晒共同影响，单个位点作用有限。
+      het:
+        label: "携带一份 615Arg（与较浅肤色相关）"
+        text: >-
+          一份东亚特有的 615Arg，研究中每多一份，皮肤黑色素含量平均略低，但作用较小。
+      hom_alt:
+        label: "两份 615Arg（与较浅肤色相关）"
+        text: >-
+          两份 615Arg，东亚人群研究中这一型平均皮肤黑色素含量最低。
+          这是平均意义上的小幅差异，实际肤色主要取决于日晒和其他众多基因。
+    evidence: moderate
+    effect: >-
+      Edwards 2010 在加拿大东亚裔样本中发现 615Arg 与较低的皮肤黑色素含量相关，并在汉族样本中重复；结果支持
+      东亚和欧洲人群的浅肤色是各自独立演化的。单个位点只解释很小一部分肤色差异。
+    population: >-
+      615Arg（C）只见于东亚：gnomAD 东亚约 58%（CHB 59%，CHS 60%），欧洲和非洲人群基本为 0。
+    eas_af: {rs1800414: 0.58}
+    pmids: [20221248]
+    sensitive: false
+
+  # ------------------------------------------------------------------ caffeine and sleep
+  - id: cyp1a2_rs762551
+    category: caffeine_sleep
+    title: 咖啡因代谢（CYP1A2）
+    gene: CYP1A2
+    sites:
+      - {rsid: rs762551, chrom: chr15, pos: 74749576, ref: C, alt: A, name: "CYP1A2 -163C>A (*1F)"}
+    readings:
+      hom_ref:
+        label: "可能偏慢（-163C/C）"
+        text: >-
+          两份 -163C，在吸烟者中这一型的 CYP1A2 较难被诱导，咖啡因清除相对较慢；在不吸烟的人中三种基因型差别不明显。
+          一项病例对照研究提示 C 携带者每天喝 4 杯以上咖啡时心肌梗死风险升高，但尚未被广泛重复。
+      het:
+        label: "中间型（-163C/A）"
+        text: >-
+          一份 -163C、一份 -163A，在不吸烟的人中与 A/A 区别不大，部分研究把 C 携带者归为“慢代谢型”。
+      hom_alt:
+        label: "可能较快，尤其是吸烟者（-163A/A）"
+        text: >-
+          两份 -163A，在吸烟者中 CYP1A2 活性更容易被诱导，咖啡因清除较快；在不吸烟的人中差别不明显。
+    evidence: limited
+    effect: >-
+      Sachse 1999：185 名不吸烟者中三种基因型的咖啡因代谢指标无显著差异，只在 51 名吸烟者中 A/A 明显更高。
+      Cornelis 2006（哥斯达黎加 2,014 对病例对照）：C 携带者每天喝 4 杯以上咖啡时非致死性心梗 OR 约 1.6，
+      A/A 者未见升高。大型全基因组研究中，对咖啡因代谢和饮用量作用更明确的是 CYP1A1–CYP1A2 之间的
+      rs2472297（东亚人几乎不携带）和 AHR 附近的位点（见下一条）。
+    population: >-
+      -163A 在 gnomAD 东亚人群中约 65%（CHB 64%，CHS 64%），与欧洲人群相近。
+    caveat: >-
+      命名容易混淆：药物基因组数据库把 -163A 称为 *1F，而部分研究（如 Cornelis 2006）把 A/A 称为“快型”、
+      把 C 携带者称为“慢型”。本条目只按碱基解读。
+    eas_af: {rs762551: 0.65}
+    pmids: [10233211, 16522833]
+    sensitive: false
+
+  - id: ahr_rs4410790
+    category: caffeine_sleep
+    title: 习惯性咖啡摄入量（AHR）
+    gene: AHR
+    sites:
+      - {rsid: rs4410790, chrom: chr7, pos: 17244953, ref: T, alt: C, name: "intergenic, near AHR"}
+    readings:
+      hom_ref:
+        label: "习惯性咖啡摄入偏少的基因型"
+        text: >-
+          两份 T，大型研究中 T 与略低的习惯性咖啡和茶摄入相关，可能与咖啡因代谢酶的调控有关。
+          效应很小，个人的饮用习惯主要由环境和喜好决定。
+      het:
+        label: "中间型"
+        text: >-
+          一份 T、一份 C，平均效应介于两种纯合型之间，效应很小。
+      hom_alt:
+        label: "习惯性咖啡摄入略多的基因型"
+        text: >-
+          两份 C，研究中每多一份 C 平均每天多喝约 0.1 杯咖啡，咖啡因代谢略快。
+          效应很小。
+    evidence: moderate
+    effect: >-
+      Cornelis 2011 和咖啡与咖啡因遗传学联盟 2015 的全基因组荟萃分析发现 AHR 附近的 rs4410790 与习惯性咖啡因
+      摄入相关，每份 C 约多 0.1 杯/天；日本生物库约 16.5 万人的研究（Matoba 2020）在东亚人群中也发现 AGR3–AHR
+      区域与咖啡饮用相关。AHR 调控 CYP1A2 等代谢酶的表达。
+    population: >-
+      C 在 gnomAD 东亚人群中约 42%（CHB 41%，CHS 44%），欧洲人群约 62%。
+    eas_af: {rs4410790: 0.42}
+    pmids: [21490707, 25288136, 31959922]
+    sensitive: false
+
+  - id: adora2a_rs5751876
+    category: caffeine_sleep
+    title: 咖啡因引起的焦虑与睡眠敏感度
+    gene: ADORA2A
+    sites:
+      - {rsid: rs5751876, chrom: chr22, pos: 24441333, ref: T, alt: C, name: "c.1083T>C (legacy 1976T>C), synonymous"}
+    readings:
+      hom_ref:
+        label: "可能对咖啡因引起的焦虑更敏感"
+        text: >-
+          两份 T，小规模双盲实验中 T/T 的人服用中等剂量咖啡因后自述焦虑增加更多。
+          如果喝咖啡后心慌或睡不好，减少下午和晚上的摄入比看基因型更可靠。
+      het:
+        label: "对咖啡因的敏感度中等"
+        text: >-
+          一份 T、一份 C，现有研究中这一组通常介于两种纯合型之间。
+      hom_alt:
+        label: "对咖啡因引起的焦虑可能较不敏感"
+        text: >-
+          两份 C，小规模研究中这一型服用咖啡因后焦虑增加较少。
+          咖啡因仍然会影响睡眠，个人感受比基因型更可靠。
+    evidence: limited
+    effect: >-
+      Alsene 2003（94 人）和 Childs 2008（102 人）的双盲实验发现 1976T/T 者在 150 mg 咖啡因后焦虑评分升高更多；
+      Rétey 2007 发现该位点与自评咖啡因敏感性及咖啡因对睡眠脑电的影响相关。样本都较小、以欧洲人为主，效应
+      大小不确定。
+    population: >-
+      T 在 gnomAD 东亚人群中约 51%（CHB 48%，CHS 53%），欧洲人群约 39%。
+    eas_af: {rs5751876: 0.49}
+    pmids: [12825092, 18305461, 17329997]
+    sensitive: false
+
+  # ------------------------------------------------------------------ exercise and weight
+  - id: actn3_rs1815739
+    category: exercise_weight
+    title: 快肌纤维蛋白 α-actinin-3（ACTN3 R577X）
+    gene: ACTN3
+    sites:
+      - {rsid: rs1815739, chrom: chr11, pos: 66560624, ref: C, alt: T, name: "c.1729C>T p.Arg577Ter (R577X)"}
+    readings:
+      hom_ref:
+        label: "RR 型：快肌纤维中有 α-actinin-3"
+        text: >-
+          两份 577R，快肌纤维中正常表达 α-actinin-3，精英短跑和力量型运动员中这一型更常见。
+          对普通人的运动能力影响很小，训练才是主要因素。
+      het:
+        label: "RX 型：有 α-actinin-3"
+        text: >-
+          一份 577R 就能产生 α-actinin-3，功能上通常与 RR 型接近。
+      hom_alt:
+        label: "XX 型：缺乏 α-actinin-3"
+        text: >-
+          两份 577X，肌肉中不产生 α-actinin-3，这在人群中很常见，并不是疾病，功能大多由 α-actinin-2 代偿。
+          XX 在精英短跑运动员中少见，可能对爆发力项目略为不利，但对普通人的训练和健康没有实际影响。
+    evidence: moderate
+    effect: >-
+      North 1999 发现 R577X 是常见的无义突变，XX 纯合者完全缺乏 α-actinin-3；Yang 2003 发现精英短跑运动员中
+      577R 显著富集。对一般人群运动表现的影响很小，不适合用来选择运动项目。
+    population: >-
+      577X（T）在 gnomAD 东亚人群中约 47%（CHB 42%，CHS 40%），按频率估算约五分之一东亚人为 XX；欧洲人群约 43%。
+    eas_af: {rs1815739: 0.47}
+    pmids: [10192379, 12879365]
+    sensitive: false
+
+  - id: fto_rs9939609
+    category: exercise_weight
+    title: 体重与肥胖倾向（FTO）
+    gene: FTO
+    sites:
+      - {rsid: rs9939609, chrom: chr16, pos: 53786615, ref: T, alt: A, name: "intron 1; ALT A = risk allele"}
+    readings:
+      hom_ref:
+        label: "未携带 FTO 增重等位基因"
+        text: >-
+          两份 T，这个位点上不增加肥胖倾向。
+          体重主要由饮食、运动、睡眠和成千上万个其他遗传位点共同决定。
+      het:
+        label: "携带一份 FTO 增重等位基因（效应很小）"
+        text: >-
+          一份 A，大规模研究中每份 A 平均使体重指数（BMI）增加约 0.3–0.4，大约相当于 1 公斤体重。
+          经常运动的人中这一效应约减弱四分之一。
+      hom_alt:
+        label: "两份 FTO 增重等位基因（效应仍较小）"
+        text: >-
+          两份 A，欧洲人群中 A/A 平均比 T/T 重约 3 公斤，肥胖几率约高 1.7 倍；东亚人群中方向相同、效应略小。
+          规律运动可以减弱这一影响。
+    evidence: strong
+    effect: >-
+      Frayling 2007：A/A 纯合者平均重约 3 公斤，肥胖 OR 约 1.67。Kilpeläinen 2011（21.8 万成人）：每份 A 肥胖
+      OR 约 1.23，体力活动多的人中效应减弱约 27%。Wen 2012 在东亚人群中重复了 FTO 的关联。单个位点只解释极小
+      部分体重差异。
+    population: >-
+      A 在 gnomAD 东亚人群中约 15%（CHB 16%，CHS 14%），比欧洲人群（约 41%）少得多。
+    eas_af: {rs9939609: 0.15}
+    pmids: [17434869, 22069379, 22344219]
+    sensitive: false
+
+  # ------------------------------------------------------------------ nutrition
+  - id: mthfr_c677t
+    category: nutrition
+    title: 叶酸代谢（MTHFR C677T）
+    gene: MTHFR
+    sites:
+      - {rsid: rs1801133, chrom: chr1, pos: 11796321, ref: G, alt: A, name: "c.665C>T (legacy C677T) p.Ala222Val; ALT A = 677T"}
+    readings:
+      hom_ref:
+        label: "MTHFR 677CC：酶活性正常"
+        text: >-
+          两份 677C，MTHFR 酶活性正常。
+      het:
+        label: "MTHFR 677CT：酶活性轻度下降"
+        text: >-
+          一份 677T，酶活性轻度下降，一般不会导致同型半胱氨酸明显升高。
+          饮食均衡即可，不需要因为这个结果额外服用补充剂。
+      hom_alt:
+        label: "MTHFR 677TT：酶活性明显下降"
+        text: >-
+          两份 677T，酶耐热性和活性明显下降，叶酸摄入不足时血液同型半胱氨酸容易偏高，保证足够的叶酸（绿叶蔬菜、豆类，备孕时按常规补充）通常即可。
+          美国医学遗传学会认为单凭这个基因型不能判断血栓或心血管风险，不建议据此做额外检查或用药，如有疑问请咨询医生。
+    evidence: strong
+    effect: >-
+      Frosst 1995 发现 677C>T 使酶不耐热、活性下降，TT 纯合者血浆同型半胱氨酸显著升高；该位点是同型半胱氨酸
+      水平最强的遗传因素。但它与静脉血栓和冠心病的关联在大型荟萃分析中已被否定或极弱，ACMG 2013 指南不建议做
+      MTHFR 检测来评估血栓风险。证据等级“strong”针对酶活性和同型半胱氨酸，不针对疾病。
+    population: >-
+      677T（A）在中国人中南北差异很大：北方汉族（CHB）约 47%，南方汉族（CHS）约 29%，gnomAD 东亚总体约 30%；
+      北方人群中 TT 较常见（按频率估算约两成）。
+    eas_af: {rs1801133: 0.30}
+    pmids: [7647779, 23288205]
+    sensitive: false
+
+  - id: gc_vitamin_d
+    category: nutrition
+    title: 维生素 D 结合蛋白（GC）与维生素 D 测值
+    gene: GC
+    sites:
+      - {rsid: rs7041, chrom: chr4, pos: 71752617, ref: A, alt: C, name: "p.Asp432Glu (legacy D416E); ALT C = Glu (Gc1S)"}
+      - {rsid: rs4588, chrom: chr4, pos: 71752606, ref: G, alt: T, name: "p.Thr436Lys (legacy T420K); ALT T = Lys (Gc2)"}
+    haplotypes:
+      Gc1F: [A, G]
+      Gc1S: [C, G]
+      Gc2: [A, T]
+    readings:
+      Gc1F/Gc1F:
+        label: "Gc1F/1F：维生素 D 测值可能偏低"
+        text: >-
+          两份 Gc1F，这一型血液中维生素 D 结合蛋白较少，体检测得的总 25-羟维生素 D 可能偏低一些。
+          但身体能利用的游离维生素 D 不一定更少，实际状态主要取决于日晒、饮食和补充剂。
+      Gc1F/Gc1S:
+        label: "Gc1F/1S：维生素 D 测值中等"
+        text: >-
+          Gc1F 和 Gc1S 各一份，属于常见组合，测得的总 25-羟维生素 D 一般处于中等水平。
+      Gc1F/Gc2:
+        label: "Gc1F/2：维生素 D 测值可能偏低"
+        text: >-
+          一份 Gc1F、一份 Gc2，两者都与较低的结合蛋白水平相关，测得的总 25-羟维生素 D 可能偏低。
+          是否真正缺乏要结合检测值和医生意见。
+      Gc1S/Gc1S:
+        label: "Gc1S/1S：维生素 D 测值通常较高"
+        text: >-
+          两份 Gc1S，这一型结合蛋白水平最高，测得的总 25-羟维生素 D 通常也较高。
+      Gc1S/Gc2:
+        label: "Gc1S/2：维生素 D 测值中等"
+        text: >-
+          一份 Gc1S、一份 Gc2，测得的总 25-羟维生素 D 一般处于中等水平。
+      Gc2/Gc2:
+        label: "Gc2/2：维生素 D 测值平均最低"
+        text: >-
+          两份 Gc2，大型研究中这一型测得的总 25-羟维生素 D 平均最低，更容易被判为“维生素 D 不足”。
+          部分原因是结合蛋白本身较少，游离维生素 D 未必同样偏低，是否需要补充请以检测结果和医生建议为准。
+    evidence: moderate
+    effect: >-
+      GC 是血液 25-羟维生素 D 水平最强的遗传因素（Wang 2010，约 3.4 万名欧洲人，p≈10⁻¹⁰⁹），Gc2（rs4588 T）每份
+      使测得值降低。Powe 2013 发现这两个位点可解释约 79% 的维生素 D 结合蛋白浓度差异，但结合蛋白低的人生物
+      可利用维生素 D 并不更低，提示“测得值偏低”不一定等于真正缺乏。Gc1F 与 Gc1S 之间的差别较小、不同研究
+      不完全一致。
+    population: >-
+      gnomAD 东亚人群中 rs7041 C（Gc1S）约 29%，rs4588 T（Gc2）约 26%，其余约 45% 为 Gc1F。Gc1F 在东亚和非洲
+      人群中较常见，Gc1S 在欧洲人群中最常见。
+    caveat: >-
+      两个位点都杂合时默认是 Gc1S/Gc2（另一种排列需要罕见单倍型）。
+    eas_af: {rs7041: 0.29, rs4588: 0.26}
+    pmids: [20541252, 24256378]
+    sensitive: false
+
+  - id: tmprss6_rs855791
+    category: nutrition
+    title: 铁代谢与血红蛋白（TMPRSS6）
+    gene: TMPRSS6
+    sites:
+      - {rsid: rs855791, chrom: chr22, pos: 37066896, ref: A, alt: G, name: "p.Val736Ala (V736A in the literature; V727A on the Ensembl canonical transcript); REF A = Val736"}
+    readings:
+      hom_ref:
+        label: "铁指标偏低倾向（736V/V）"
+        text: >-
+          两份 736V，大型研究中这一型的血清铁、转铁蛋白饱和度和血红蛋白平均略低。
+          差异很小，通常仍在正常范围内，是否缺铁要看血常规和铁蛋白等实际检查。
+      het:
+        label: "中间型（736V/A）"
+        text: >-
+          一份 736V、一份 736A，铁指标的平均值介于两种纯合型之间。
+      hom_alt:
+        label: "铁指标偏高倾向（736A/A）"
+        text: >-
+          两份 736A，研究中这一型的血清铁和血红蛋白平均略高。
+          差异很小。
+    evidence: strong
+    effect: >-
+      Benyamin 2009 和 Chambers 2009 的全基因组研究发现 TMPRSS6 V736A 与血清铁、转铁蛋白饱和度和血红蛋白相关，
+      每份 A（Val736）血红蛋白约低 0.13 g/dL。TMPRSS6 通过调节铁调素（hepcidin）控制铁吸收。效应小，对个人的
+      诊断意义有限。
+    population: >-
+      Val736（A）在 gnomAD 东亚人群中约 55%（CHB 54%，CHS 53%），欧洲人群约 39%。
+    eas_af: {rs855791: 0.45}
+    pmids: [19820699, 19820698]
+    sensitive: false
+
+  - id: fads1_rs174547
+    category: nutrition
+    title: 多不饱和脂肪酸转化（FADS1）
+    gene: FADS1
+    sites:
+      - {rsid: rs174547, chrom: chr11, pos: 61803311, ref: T, alt: C, name: "intronic; ALT C = lower desaturase activity"}
+    readings:
+      hom_ref:
+        label: "脂肪酸转化能力较高"
+        text: >-
+          两份 T，FADS1 酶把植物油中的亚油酸、α-亚麻酸转化为花生四烯酸、EPA 等长链多不饱和脂肪酸，这一型的转化效率较高。
+      het:
+        label: "中间型"
+        text: >-
+          一份 T、一份 C，转化效率介于两种纯合型之间。
+      hom_alt:
+        label: "脂肪酸转化能力较低（东亚常见）"
+        text: >-
+          两份 C，这一型 FADS1 活性较低，血液中亚油酸、α-亚麻酸偏高，花生四烯酸和 EPA 等长链脂肪酸偏低。
+          长链 omega-3（EPA/DHA）更依赖从鱼类等食物直接获取，但目前没有证据表明这一型需要特殊补充剂。
+    evidence: strong
+    effect: >-
+      Tanaka 2009 发现 FADS1 区域（与本位点高度连锁的 rs174537）是血浆花生四烯酸水平最强的遗传因素，可解释约
+      19% 的差异；CHARGE 联盟（Lemaitre 2011）发现次要等位基因与较高的 α-亚麻酸、较低的 EPA 和 DPA 相关，在华人
+      样本中结果相似。证据等级针对血液脂肪酸水平；对心血管等疾病的净影响尚不清楚。
+    population: >-
+      C 在 gnomAD 东亚人群中约 55%（CHB 35%，CHS 59%），欧洲人群约 35%。
+    eas_af: {rs174547: 0.55}
+    pmids: [19148276, 21829377]
+    sensitive: false
+
+  # ------------------------------------------------------------------ health-relevant common variants
+  - id: apoe
+    category: health
+    title: APOE 基因型（阿尔茨海默病风险与血脂）
+    gene: APOE
+    sites:
+      - {rsid: rs429358, chrom: chr19, pos: 44908684, ref: T, alt: C, name: "p.Cys130Arg (legacy C112R)"}
+      - {rsid: rs7412, chrom: chr19, pos: 44908822, ref: C, alt: T, name: "p.Arg176Cys (legacy R158C)"}
+    haplotypes:
+      e1: [C, T]
+      e2: [T, T]
+      e3: [T, C]
+      e4: [C, C]
+    readings:
+      e3/e3:
+        label: "APOE e3/e3（最常见型）"
+        text: >-
+          两份 e3，这是最常见的组合，研究中常作为比较基准，阿尔茨海默病风险和血脂处于人群平均水平。
+          这不等于没有风险：年龄、血压、血糖、教育和生活方式的影响更大。
+      e2/e3:
+        label: "APOE e2/e3"
+        text: >-
+          一份 e2、一份 e3，研究中 e2 携带者的低密度脂蛋白胆固醇（LDL-C）平均较低，冠心病风险约低两成，阿尔茨海默病比值比约 0.6。
+          这是平均意义上的差别，不代表可以忽视其他风险因素。
+      e2/e2:
+        label: "APOE e2/e2"
+        text: >-
+          两份 e2，LDL-C 通常最低，阿尔茨海默病风险不高于 e3/e3，但甘油三酯可能偏高，少数人会出现需要治疗的特殊类型血脂异常。
+          建议定期查血脂，如有异常请与医生讨论。
+      e3/e4:
+        label: "APOE e3/e4（携带一份 e4）"
+        text: >-
+          一份 e4，e4 是迟发型阿尔茨海默病最强的常见遗传风险因素：病例对照研究中 e3/e4 的比值比在欧洲人群约 3、日本人群约 5.6，但多数携带者一生中并不会患病。
+          比值比不等于终生风险；控制血压、血糖和血脂，保持运动、社交和睡眠对每个人都有益，如有担心可与医生或遗传咨询师讨论。
+      e4/e4:
+        label: "APOE e4/e4（两份 e4）"
+        text: >-
+          两份 e4，这是阿尔茨海默病遗传风险最高的常见组合，病例对照研究中比值比约 15（欧洲人群）至 33（日本人群），发病年龄平均也更早。
+          它仍然不是确定会发病的诊断，目前也不建议仅凭基因型做预防性用药。
+          建议与医生或遗传咨询师讨论这一结果，并重视血压、血糖、血脂、运动和睡眠等可改变的因素。
+      e2/e4:
+        label: "APOE e2/e4"
+        text: >-
+          一份 e2、一份 e4，e2 的保护作用不能完全抵消 e4，欧洲人群研究中阿尔茨海默病比值比约 2.6。
+          血脂方面两者作用部分抵消，LDL-C 接近平均，可与医生讨论其意义。
+      e1/e1:
+        label: "APOE e1/e1（极罕见）"
+        text: >-
+          e1 是极其罕见的 APOE 类型，几乎没有研究数据，无法给出可靠解读；如此罕见的结果更可能是检测问题，需要临床实验室复核。
+      e1/e2:
+        label: "APOE e1/e2（极罕见）"
+        text: >-
+          e1 是极其罕见的 APOE 类型，相关研究极少，无法给出可靠的风险解读，建议由临床实验室复核。
+      e1/e3:
+        label: "APOE e1/e3（极罕见）"
+        text: >-
+          e1 是极其罕见的 APOE 类型（同时带有 e4 的 Arg130 和 e2 的 Cys176），相关研究极少，无法给出可靠的风险解读。
+      e1/e4:
+        label: "APOE e1/e4（极罕见）"
+        text: >-
+          e1 是极其罕见的 APOE 类型，相关研究极少；e4 部分的风险解读见 e3/e4，建议由临床实验室复核整体结果。
+      e2/e4|e1/e3:
+        label: "APOE e2/e4 或 e1/e3（相位未知，需确认）"
+        text: >-
+          两个位点都是杂合，而这份数据没有告诉我们哪两个碱基位于同一条染色体上，因此既可能是 e2/e4，也可能是 e1/e3。
+          e1 极为罕见，所以 e2/e4 的可能性远大于 e1/e3，但需要读段相位（CRAM）或父母的基因型才能确认；若为 e2/e4，欧洲人群研究中阿尔茨海默病比值比约 2.6。
+          确认前请不要据此下结论，可与医生或遗传咨询师讨论。
+    evidence: strong
+    effect: >-
+      Farrer 1997 荟萃分析（约 5,900 名患者、8,600 名对照）给出各基因型相对 e3/e3 的阿尔茨海默病比值比：欧洲人群
+      e2/e3 0.6、e2/e4 2.6、e3/e4 3.2、e4/e4 14.9，日本人群 e3/e4 5.6、e4/e4 33.1；e4 的效应在 40–90 岁都存在，
+      70 岁后减弱。这些是病例对照研究的比值比，不是终生风险。Bennet 2007：APOE 基因型与 LDL-C 呈近似线性关系，
+      e2 携带者冠心病风险约低 20%，e4 携带者略高（OR 约 1.06）。
+    population: >-
+      gnomAD 东亚人群中 e4（rs429358 C）约 10%，e2（rs7412 T）约 8%（CHB 约 10%/11%，CHS 约 6%/8%），e3 占大多数，
+      e1 极为罕见。
+    caveat: >-
+      APOE 由两个位点共同决定，两个都杂合时需要定相（见解读）。阿尔茨海默病是多因素疾病，APOE 之外还有很多
+      遗传和非遗传因素。
+    eas_af: {rs429358: 0.10, rs7412: 0.08}
+    pmids: [8346443, 9343467, 17878422]
+    sensitive: true
+
+  - id: abcg2_rs2231142
+    category: health
+    title: 尿酸排泄与痛风（ABCG2 Q141K）
+    gene: ABCG2
+    sites:
+      - {rsid: rs2231142, chrom: chr4, pos: 88131171, ref: G, alt: T, name: "c.421C>A p.Gln141Lys (Q141K)"}
+    readings:
+      hom_ref:
+        label: "尿酸排泄功能正常（141Q/Q）"
+        text: >-
+          两份 141Q，ABCG2 尿酸转运功能正常。
+          尿酸水平仍受饮食（高嘌呤食物、含糖饮料、酒精）、体重、肾功能和其他基因影响。
+      het:
+        label: "尿酸排泄能力下降（携带一份 Q141K）"
+        text: >-
+          一份功能下降的 141K，ABCG2 是肠道和肾脏排出尿酸的重要转运蛋白，141K 使其转运能力约降低一半，研究中每份使痛风风险约增加 1.7 倍。
+          体检时留意血尿酸，控制饮酒、含糖饮料和高嘌呤饮食更有意义。
+      hom_alt:
+        label: "尿酸排泄能力明显下降（两份 Q141K）"
+        text: >-
+          两份 141K，ABCG2 功能明显降低，按每份约 1.7 倍累加估算，痛风风险约为不携带者的 2–3 倍，建议定期检查血尿酸，如有高尿酸或关节痛请咨询医生。
+          ABCG2 也影响瑞舒伐他汀在体内的浓度，使用该药时可告知医生。
+    evidence: strong
+    effect: >-
+      Woodward 2009：Q141K 使 ABCG2 尿酸转运速率降低 53%，每份风险等位基因痛风 OR 约 1.68，欧洲人群至少 10% 的
+      痛风病例可归因于它；Matsuo 2009 在日本人群中证实 ABCG2 功能缺陷是痛风的主要遗传原因。CPIC 2022 他汀指南
+      把 ABCG2 rs2231142 列为瑞舒伐他汀剂量参考。
+    population: >-
+      141K（T）在东亚人群中很常见：gnomAD 东亚约 31%（CHB 31%，CHS 26%），按频率估算约一半东亚人至少携带一份；
+      欧洲人群约 9%。
+    eas_af: {rs2231142: 0.31}
+    pmids: [19506252, 20368174, 35152405]
+    sensitive: false
+
+  - id: pnpla3_rs738409
+    category: health
+    title: 脂肪肝倾向（PNPLA3 I148M）
+    gene: PNPLA3
+    sites:
+      - {rsid: rs738409, chrom: chr22, pos: 43928847, ref: C, alt: G, name: "c.444C>G p.Ile148Met (I148M)"}
+    readings:
+      hom_ref:
+        label: "未携带 PNPLA3 148M"
+        text: >-
+          两份 148I，这个位点不增加脂肪肝倾向。
+          脂肪肝主要与体重、饮食、饮酒和血糖有关。
+      het:
+        label: "携带一份 PNPLA3 148M（脂肪肝倾向略高）"
+        text: >-
+          一份 148M，研究中它使肝脏脂肪增加，并与脂肪性肝炎和肝纤维化风险升高相关，效应按拷贝数累加。
+          体重增加或饮酒时这种倾向更容易表现出来，体检时可留意肝功能和肝脏超声。
+      hom_alt:
+        label: "两份 PNPLA3 148M（脂肪肝和肝纤维化倾向较高）"
+        text: >-
+          两份 148M，荟萃分析中 GG 纯合者肝脏脂肪平均比 CC 高约 73%，脂肪性肝炎和肝纤维化风险约高 3 倍。
+          这不是确定会发病，但控制体重、限制饮酒和规律运动尤其重要，建议定期检查肝功能和肝脏超声，如有异常请咨询医生。
+    evidence: strong
+    effect: >-
+      Romeo 2008：148M 与肝脏脂肪增加强相关，GG 纯合者肝脏脂肪是不携带者的两倍以上。Sookoian 2011 荟萃分析
+      （16 项研究）：GG 与 CC 相比肝脂肪高约 73%，坏死炎症评分较高和纤维化的风险约 3.2 倍，ALT 约高 28%。
+    population: >-
+      148M（G）在 gnomAD 东亚人群中约 39%（CHB 38%，CHS 39%），高于欧洲人群（约 23%），按频率估算约 15% 的
+      东亚人为 GG。
+    eas_af: {rs738409: 0.39}
+    pmids: [18820647, 21381068]
+    sensitive: false
+
+  - id: apoa5_rs662799
+    category: health
+    title: 甘油三酯水平（APOA5 -1131T>C）
+    gene: APOA5
+    sites:
+      - {rsid: rs662799, chrom: chr11, pos: 116792991, ref: G, alt: A, name: "-1131T>C (coding-strand name); GRCh38 REF G = -1131C (TG-raising), ALT A = -1131T"}
+    readings:
+      hom_ref:
+        label: "两份 APOA5 -1131C（甘油三酯偏高倾向较明显）"
+        text: >-
+          两份 -1131C（GRCh38 参考序列恰好是这个升高甘油三酯的等位基因），甘油三酯平均更高，按每份约 16% 累加估算约高三分之一。
+          建议定期检查血脂，减少酒精和精制碳水，如有异常请咨询医生。
+      het:
+        label: "携带一份 APOA5 -1131C（甘油三酯偏高倾向）"
+        text: >-
+          一份 -1131C，研究中每份使血液甘油三酯平均升高约 16%。
+          饮食中的精制碳水、酒精和体重对甘油三酯的影响更大。
+      hom_alt:
+        label: "这个位点不抬高甘油三酯（-1131T/T）"
+        text: >-
+          两份 -1131T，这个位点上没有使甘油三酯升高的等位基因，这是东亚人中最常见的类型。
+    evidence: strong
+    effect: >-
+      Pennacchio 2001 发现 APOA5 是甘油三酯的重要调节基因。甘油三酯与冠心病遗传联盟 2010（约 2 万例冠心病）：
+      每份 -1131C 甘油三酯升高约 16%，冠心病 OR 约 1.18。中国人群全基因组研究（Lu 2016）中 APOA1-C3-A4-A5 区域
+      是血脂变化和高脂血症最强的信号之一。
+    population: >-
+      -1131C（G）在 gnomAD 东亚人群中约 30%（CHB 26%，CHS 27%），远高于欧洲人群（约 8%）；按频率估算约 9% 的
+      东亚人为 G/G。
+    caveat: >-
+      GRCh38 参考碱基 G 是升高甘油三酯的 -1131C，所以本条目中“与参考相同”（G/G）恰恰是风险较高的类型。
+    eas_af: {rs662799: 0.70}
+    pmids: [11588264, 20452521, 26582766]
+    sensitive: false
+
+  - id: cad_9p21_rs1333049
+    category: health
+    title: 冠心病常见风险位点（9p21）
+    gene: CDKN2B-AS1
+    sites:
+      - {rsid: rs1333049, chrom: chr9, pos: 22125504, ref: G, alt: C, name: "9p21.3; ALT C = risk allele"}
+    readings:
+      hom_ref:
+        label: "9p21：无风险等位基因"
+        text: >-
+          两份 G，在这个常见的冠心病风险位点上没有风险等位基因。
+          冠心病风险主要取决于血压、血脂、血糖、吸烟和体重，基因只占一部分。
+      het:
+        label: "9p21：一份风险等位基因（风险略增）"
+        text: >-
+          一份 C，研究中每份 C 使冠心病风险约增加 20–30%。
+          约一半人携带，对个人的预测价值有限，控制常规危险因素比基因型更重要。
+      hom_alt:
+        label: "9p21：两份风险等位基因（风险中度增加）"
+        text: >-
+          两份 C，研究中 C/C 者心肌梗死风险约为 G/G 的 1.6 倍，早发者中约 2 倍，约四分之一的人是这一型。
+          它不通过血脂或血压起作用，因此更应关注可控制的因素：不吸烟、控制血压和血脂、规律运动，可与医生讨论心血管风险评估。
+    evidence: strong
+    effect: >-
+      9p21 是冠心病全基因组研究中最早也最稳定的发现（Helgadottir 2007、Samani 2007）：每份风险等位基因 OR 约
+      1.2–1.4，纯合者心梗风险约 1.64 倍，早发心梗约 2 倍。机制独立于血脂和血压，尚未完全阐明。主要证据来自欧洲
+      人群。
+    population: >-
+      风险等位基因 C 在 gnomAD 东亚人群中约 51%（CHB 48%，CHS 51%），与欧洲人群（约 47%）相近。
+    eas_af: {rs1333049: 0.51}
+    pmids: [17478679, 17634449]
+    sensitive: false
+
+  - id: ugt1a1
+    category: health
+    title: 胆红素代谢（UGT1A1，Gilbert 综合征）
+    gene: UGT1A1
+    sites:
+      - {rsid: rs3064744, chrom: chr2, pos: 233760233, ref: C, alt: CAT, name: "promoter A(TA)6TAA>A(TA)7TAA (*28)"}
+      - {rsid: rs4148323, chrom: chr2, pos: 233760498, ref: G, alt: A, name: "c.211G>A p.Gly71Arg (*6)"}
+    haplotypes:
+      "*1": [C, G]
+      "*6": [C, A]
+      "*28": [CAT, G]
+    readings:
+      "*1/*1":
+        label: "UGT1A1 *1/*1：胆红素代谢正常"
+        text: >-
+          这两个常见位点上都没有降低 UGT1A1 活性的变异，胆红素代谢通常正常。
+      "*1/*6":
+        label: "UGT1A1 *1/*6：酶活性轻度下降"
+        text: >-
+          携带一份东亚人常见的 *6（Gly71Arg），通常没有症状，胆红素可能略偏高，新生儿期黄疸风险可能略高。
+      "*1/*28":
+        label: "UGT1A1 *1/*28：酶活性轻度下降"
+        text: >-
+          携带一份 *28（启动子多一个 TA 重复），表达量略低，通常没有症状，胆红素可能略偏高。
+      "*6/*6":
+        label: "UGT1A1 *6/*6：Gilbert 综合征倾向"
+        text: >-
+          两份 *6，UGT1A1 活性明显下降，体检时间接（非结合）胆红素偏高的可能性较大，空腹、熬夜或感冒时更明显，这称为 Gilbert 综合征，属于良性状况。
+          UGT1A1 也负责代谢伊立替康等药物，用药时请告知医生。
+      "*6/*28":
+        label: "UGT1A1 *6/*28：Gilbert 综合征倾向"
+        text: >-
+          一份 *6、一份 *28，两者叠加后酶活性明显下降，胆红素升高程度通常接近 *28 纯合，容易出现良性的间接胆红素偏高（Gilbert 综合征）。
+          UGT1A1 也负责代谢伊立替康等药物，用药时请告知医生。
+      "*28/*28":
+        label: "UGT1A1 *28/*28：Gilbert 综合征倾向"
+        text: >-
+          两份 *28，这是欧洲人群 Gilbert 综合征最常见的遗传基础，体检时间接胆红素偏高较常见，属于良性状况。
+          UGT1A1 也负责代谢伊立替康等药物，用药时请告知医生。
+    evidence: strong
+    effect: >-
+      Bosma 1995：Gilbert 综合征患者为 (TA)7 纯合，(TA)7 使启动子活性下降。Akaba 1998：Gly71Arg（*6）在日本、
+      韩国、中国人群中常见，并与新生儿高胆红素血症相关。Hsieh 2001：台湾 Gilbert 综合征患者中 *28 和 *6 是主要
+      原因，*6 与 *28 同时杂合者胆红素接近 *28 纯合者。轻度胆红素升高本身通常无害。
+    population: >-
+      gnomAD 东亚人群中 *6（rs4148323 A）约 15%（CHB 23%，CHS 16%），*28 约 13%；欧洲人群 *6 极少（<1%），
+      *28 约 30%。
+    caveat: >-
+      *28 是 TA 重复长度变异，短读长对这类重复区域的检测可能不稳定；(TA)5、(TA)8 等其他长度会显示为
+      “检测到其他等位基因”而无法判读。两个位点都杂合时默认 *6 与 *28 位于不同染色体（未经定相验证）。
+      药物剂量相关的 UGT1A1 解读以药物基因组（PGx）模块为准。
+    eas_af: {rs3064744: 0.13, rs4148323: 0.15}
+    pmids: [7565971, 9784835, 11316168]
+    sensitive: false
+
+  - id: f5_leiden
+    category: health
+    title: 遗传性静脉血栓倾向（Factor V Leiden）
+    gene: F5
+    sites:
+      - {rsid: rs6025, chrom: chr1, pos: 169549811, ref: C, alt: T, name: "c.1601G>A p.Arg534Gln (legacy R506Q, Factor V Leiden)"}
+    readings:
+      hom_ref:
+        label: "未携带 Factor V Leiden"
+        text: >-
+          没有 Factor V Leiden，这一变异在东亚人群中几乎不存在，所以这是意料之中的结果。
+          它不能排除其他原因（如蛋白 C、蛋白 S 或抗凝血酶缺乏）导致的血栓倾向。
+      het:
+        label: "携带一份 Factor V Leiden（静脉血栓风险增加）"
+        text: >-
+          一份 Factor V Leiden，凝血因子 V 不易被活化蛋白 C 灭活，静脉血栓风险增加数倍；它在东亚人中极为罕见，应先请临床实验室复核。
+          若属实，在手术、长时间制动、怀孕或使用含雌激素的药物前请告知医生。
+      hom_alt:
+        label: "两份 Factor V Leiden（静脉血栓风险明显增加）"
+        text: >-
+          两份 Factor V Leiden，静脉血栓风险明显高于杂合者。
+          这在东亚人中几乎不会出现，必须先由临床实验室复核，若属实请与血液科医生讨论。
+    evidence: strong
+    effect: >-
+      Bertina 1994 发现活化蛋白 C 抵抗由 F5 R506Q 导致，而这种抵抗与深静脉血栓风险约 7 倍相关。多数杂合携带者
+      终生不发生血栓。
+    population: >-
+      东亚人群几乎没有（gnomAD 东亚 <0.01%，CHB/CHS 为 0）；欧洲人群约 1–2%。
+    eas_af: {rs6025: 0.0}
+    pmids: [8164741]
+    sensitive: false
+
+  - id: f2_g20210a
+    category: health
+    title: 遗传性静脉血栓倾向（凝血酶原 G20210A）
+    gene: F2
+    sites:
+      - {rsid: rs1799963, chrom: chr11, pos: 46739505, ref: G, alt: A, name: "c.*97G>A (G20210A)"}
+    readings:
+      hom_ref:
+        label: "未携带凝血酶原 G20210A"
+        text: >-
+          没有这一变异，它在东亚人群中几乎不存在。
+          这个结果不能排除其他血栓危险因素。
+      het:
+        label: "携带一份凝血酶原 G20210A（静脉血栓风险增加）"
+        text: >-
+          一份 20210A，血浆凝血酶原偏高，静脉血栓风险约增加 3 倍；它在东亚人中极为罕见，应先请临床实验室复核。
+          若属实，在手术、长时间制动、怀孕或使用雌激素类药物前请告知医生。
+      hom_alt:
+        label: "两份凝血酶原 G20210A"
+        text: >-
+          两份 20210A，极为罕见，血栓风险更高，必须先由临床实验室复核，并与医生讨论。
+    evidence: strong
+    effect: >-
+      Poort 1996：20210A 使静脉血栓风险约增加 2.8 倍，并与凝血酶原水平升高相关（87% 的携带者位于最高四分位）。
+    population: >-
+      东亚人群几乎没有（gnomAD 东亚 <0.01%）；欧洲人群约 1%。
+    eas_af: {rs1799963: 0.0}
+    pmids: [8916933]
+    sensitive: false
+
+  - id: rnf213_r4810k
+    category: health
+    title: 烟雾病易感变异（RNF213 p.R4810K）
+    gene: RNF213
+    sites:
+      - {rsid: rs112735431, chrom: chr17, pos: 80385145, ref: G, alt: A, name: "p.Arg4810Lys (R4810K; also numbered R4859K)"}
+    readings:
+      hom_ref:
+        label: "未携带 RNF213 p.R4810K"
+        text: >-
+          没有这一东亚人群特有的烟雾病易感变异。
+          烟雾病本身很少见，也有其他原因。
+      het:
+        label: "携带一份 RNF213 p.R4810K（烟雾病易感变异）"
+        text: >-
+          一份 R4810K，它是东亚人烟雾病（脑底部动脉逐渐狭窄的少见疾病）最主要的遗传易感因素，也与颅内动脉狭窄相关，但绝大多数携带者一生都不会发病。
+          没有症状不需要额外检查；若出现反复头痛、短暂肢体无力或说话困难，或家族中有烟雾病患者，请就医并告知医生这一结果。
+      hom_alt:
+        label: "两份 RNF213 p.R4810K"
+        text: >-
+          两份 R4810K，患者研究中纯合者起病更早（多在幼儿期）、缺血症状更多，但并非所有纯合者都会发病。
+          建议与神经科医生或遗传咨询师讨论这一结果，出现神经系统症状时及时就医。
+    evidence: strong
+    effect: >-
+      Kamada 2011（日本）：该变异见于 95% 的家族性和 73% 的散发烟雾病患者、1.4% 的对照，OR 约 190；Liu 2011 在
+      东亚病例对照中 OR 约 112。Wang 2018 荟萃分析发现它也与颅内大动脉狭窄/闭塞相关；Wang 2021 荟萃分析显示纯合
+      患者多在 4 岁前起病。比值比很大，但疾病罕见、携带者较多，绝对风险仍低。
+    population: >-
+      只见于东亚人群：gnomAD 东亚基因组约 0.3%、外显子约 0.6%（日本对照约 1.4%），1000 Genomes 汉族样本中
+      未检出；欧洲人群为 0。
+    eas_af: {rs112735431: 0.003}
+    pmids: [21048783, 21799892, 29752070, 33175469]
+    sensitive: true
+
+  # ------------------------------------------------------------------ hereditary / carrier
+  - id: hfe
+    category: hereditary
+    title: 遗传性血色病（HFE C282Y / H63D）
+    gene: HFE
+    sites:
+      - {rsid: rs1799945, chrom: chr6, pos: 26090951, ref: C, alt: G, name: "c.187C>G p.His63Asp (H63D)"}
+      - {rsid: rs1800562, chrom: chr6, pos: 26092913, ref: G, alt: A, name: "c.845G>A p.Cys282Tyr (C282Y)"}
+    haplotypes:
+      wt: [C, G]
+      H63D: [G, G]
+      C282Y: [C, A]
+    readings:
+      wt/wt:
+        label: "未携带 HFE C282Y 或 H63D"
+        text: >-
+          两个常见的 HFE 位点都是正常型。
+          汉族人中遗传性血色病很少见，多与 HFE 以外的基因或其他原因有关，本条目无法反映。
+      wt/H63D:
+        label: "HFE H63D 携带者"
+        text: >-
+          一份 H63D，单独携带一般不会导致铁过载，属于常见的良性状态。
+      wt/C282Y:
+        label: "HFE C282Y 携带者"
+        text: >-
+          一份 C282Y，单个拷贝通常不会导致铁过载，是隐性遗传病的携带者状态。
+          C282Y 在东亚人中极为罕见，建议请临床实验室复核。
+      H63D/H63D:
+        label: "HFE H63D 纯合"
+        text: >-
+          两份 H63D，铁指标可能略高，但很少发展为有临床意义的铁过载，体检时可留意铁蛋白和转铁蛋白饱和度。
+      H63D/C282Y:
+        label: "HFE C282Y/H63D 复合杂合"
+        text: >-
+          C282Y 与 H63D 各一份，少数人会出现轻度铁过载，发展为铁过载相关疾病的比例很低。
+          C282Y 在东亚人中极为罕见，建议请临床实验室复核，并检查铁蛋白和转铁蛋白饱和度、与医生讨论。
+      C282Y/C282Y:
+        label: "HFE C282Y 纯合（遗传性血色病基因型）"
+        text: >-
+          两份 C282Y，这是北欧人群遗传性血色病最主要的基因型，大型队列中约 28% 的男性纯合者和约 1% 的女性纯合者出现铁过载相关疾病，早期发现可通过放血治疗有效预防。
+          它在东亚人中极为罕见，应先请临床实验室复核，并尽快与医生讨论检查铁蛋白和转铁蛋白饱和度。
+    evidence: strong
+    effect: >-
+      Feder 1996 发现 HFE 基因，83% 的北欧血色病患者为 C282Y 纯合。Allen 2008（3.1 万名北欧后裔）：C282Y 纯合者
+      中铁过载相关疾病见于约 28% 的男性和约 1% 的女性，复合杂合者极少发病。H63D 的单独作用很小。
+    population: >-
+      C282Y 在东亚人群中几乎不存在（gnomAD 东亚约 0.04%）；H63D 约 2.7%（CHB/CHS 约 3%）。浙江汉族人群调查中
+      H63D 携带者约 4.6%，未见 C282Y；香港华人血色病患者中也未发现 C282Y。
+    caveat: >-
+      两个位点都杂合时默认 C282Y 与 H63D 位于不同染色体（顺式排列需要罕见单倍型）。汉族人的铁过载多与 HFE 以外
+      的原因有关，本条目不涉及。
+    eas_af: {rs1799945: 0.027, rs1800562: 0.0004}
+    pmids: [8696333, 18199861, 17661915, 10895137]
+    sensitive: false
+
+  - id: serpina1
+    category: hereditary
+    title: α1-抗胰蛋白酶缺乏（SERPINA1 PI*Z / PI*S）
+    gene: SERPINA1
+    sites:
+      - {rsid: rs28929474, chrom: chr14, pos: 94378610, ref: C, alt: T, name: "c.1096G>A p.Glu366Lys (PI*Z, legacy E342K)"}
+      - {rsid: rs17580, chrom: chr14, pos: 94380925, ref: T, alt: A, name: "c.863A>T p.Glu288Val (PI*S, legacy E264V)"}
+    haplotypes:
+      M: [C, T]
+      S: [C, A]
+      Z: [T, T]
+    readings:
+      M/M:
+        label: "未携带 PI*S 或 PI*Z"
+        text: >-
+          两个最常见的缺乏变异都没有。
+          α1-抗胰蛋白酶缺乏在东亚人中很少见，由其他罕见变异导致的缺乏本条目无法检测。
+      M/S:
+        label: "PI*MS：S 携带者"
+        text: >-
+          一份 S 型，α1-抗胰蛋白酶水平轻度下降，一般没有健康影响。
+          它在东亚人中非常罕见，建议请临床实验室复核。
+      M/Z:
+        label: "PI*MZ：Z 携带者"
+        text: >-
+          一份 Z 型，血液 α1-抗胰蛋白酶水平轻到中度下降，通常没有症状，但吸烟可能增加肺部受损风险，最好不吸烟。
+          它在东亚人中极为罕见，建议请临床实验室复核。
+      S/S:
+        label: "PI*SS"
+        text: >-
+          两份 S 型，α1-抗胰蛋白酶水平中度下降，通常不足以导致疾病。
+          它在东亚人中极为罕见，建议请临床实验室复核。
+      S/Z:
+        label: "PI*SZ：α1-抗胰蛋白酶缺乏"
+        text: >-
+          S 与 Z 各一份，α1-抗胰蛋白酶水平明显下降，吸烟者肺气肿风险增加。
+          它在东亚人中极为罕见，应先请临床实验室复核，并与医生讨论检测血清 α1-抗胰蛋白酶水平。
+      Z/Z:
+        label: "PI*ZZ：严重 α1-抗胰蛋白酶缺乏"
+        text: >-
+          两份 Z 型，这是严重 α1-抗胰蛋白酶缺乏的典型基因型，可导致早发肺气肿和肝病，吸烟会显著加重肺损害。
+          它在东亚人中几乎不会出现，必须先由临床实验室复核，若属实请尽快与呼吸科或肝病科医生讨论。
+    evidence: strong
+    effect: >-
+      ATS/ERS 2003 标准：PI*ZZ 是严重缺乏的主要基因型，SZ 为中度缺乏，MZ、MS 为携带状态；吸烟是最重要的加重
+      因素。
+    population: >-
+      两个变异在东亚人群中几乎不存在（gnomAD 东亚均 <0.01%）；欧洲人群 Z 约 1–2%、S 约 2–6%。
+    caveat: >-
+      两个位点都杂合时默认是 S/Z（顺式排列需要罕见单倍型）。
+    eas_af: {rs28929474: 0.0, rs17580: 0.0}
+    pmids: [14522813]
+    sensitive: false
+
+  - id: gjb2_235delc
+    category: hereditary
+    title: 遗传性耳聋 GJB2 c.235delC（隐性）
+    gene: GJB2
+    sites:
+      - {rsid: rs80338943, chrom: chr13, pos: 20189346, ref: AG, alt: A, name: "c.235delC p.Leu79CysfsTer3"}
+    readings:
+      hom_ref:
+        label: "未携带 GJB2 c.235delC"
+        text: >-
+          没有这一中国人最常见的遗传性耳聋变异。
+          GJB2 还有其他致病变异（如 c.299_300delAT），本条目没有读取。
+      het:
+        label: "GJB2 c.235delC 携带者（隐性遗传）"
+        text: >-
+          一份 c.235delC，GJB2 相关耳聋是常染色体隐性遗传，携带者通常听力正常。
+          如果配偶也携带 GJB2 致病变异，每个孩子有四分之一的可能先天性耳聋，备孕时可考虑让配偶检测并咨询遗传咨询师；建议先请临床实验室复核。
+      hom_alt:
+        label: "GJB2 c.235delC 纯合"
+        text: >-
+          两份 c.235delC，通常导致先天性重度至极重度感音神经性耳聋。
+          如果听力正常，这一结果更可能是检测错误，必须由临床实验室复核。
+    evidence: strong
+    effect: >-
+      c.235delC 是移码截短变异。Dai 2009 对 2,063 名中国非综合征性耳聋患者测序：GJB2 突变占突变等位基因的
+      17.9%，c.235delC 是最常见的一种（与另外三种合计占 88%）。
+    population: >-
+      gnomAD 东亚人群约 0.9%（CHS 1.4%，CHB 0.5%），按频率估算约每 55 名东亚人中有一名携带者；欧洲人群几乎没有。
+    eas_af: {rs80338943: 0.0087}
+    pmids: [19366456, 29634755]
+    sensitive: false
+
+  - id: gjb2_v37i
+    category: hereditary
+    title: 轻中度听力下降风险 GJB2 p.V37I
+    gene: GJB2
+    sites:
+      - {rsid: rs72474224, chrom: chr13, pos: 20189473, ref: C, alt: T, name: "c.109G>A p.Val37Ile (V37I)"}
+    readings:
+      hom_ref:
+        label: "未携带 GJB2 p.V37I"
+        text: >-
+          没有这一东亚人群中常见的 GJB2 变异。
+      het:
+        label: "GJB2 p.V37I 携带者（通常不影响听力）"
+        text: >-
+          一份 p.V37I，荟萃分析显示单独杂合不增加听力损失风险。
+          若与另一个 GJB2 致病变异同时存在（复合杂合），风险会增加，备孕时可作为遗传咨询的参考。
+      hom_alt:
+        label: "GJB2 p.V37I 纯合（听力下降风险增加，外显率低）"
+        text: >-
+          两份 p.V37I，研究中纯合者发生听力下降的风险约为不携带者的 7 倍，多为轻到中度、可能迟发，但外显率较低（约 17%），很多纯合者听力正常。
+          建议做一次标准听力检查作为基线，注意避免噪声和耳毒性药物，如有听力问题请咨询耳鼻喉科医生。
+    evidence: moderate
+    effect: >-
+      Chai 2015（中国汉族三组人群）：p.V37I 纯合在轻中度听力损失者中占 12.5%、正常听力者中占 0.32%，估计外显率
+      约 17%。Shen 2017 荟萃分析：纯合 OR 约 7.1，与其他 GJB2 致病变异复合杂合 OR 约 3.6，单独杂合不增加风险。
+    population: >-
+      东亚人群中常见：gnomAD 东亚约 7%（CHS 6.7%，CHB 3.9%），按频率估算约每 7 名东亚人中有一名携带者、约 0.5%
+      为纯合；欧洲人群几乎没有。
+    eas_af: {rs72474224: 0.071}
+    pmids: [24654934, 28489599]
+    sensitive: false
+
+  - id: slc26a4_c919_2
+    category: hereditary
+    title: 遗传性耳聋 SLC26A4 c.919-2A>G（隐性）
+    gene: SLC26A4
+    sites:
+      - {rsid: rs111033313, chrom: chr7, pos: 107683453, ref: A, alt: G, name: "c.919-2A>G (IVS7-2A>G), splice acceptor"}
+    readings:
+      hom_ref:
+        label: "未携带 SLC26A4 c.919-2A>G"
+        text: >-
+          没有这一中国人中第二常见的遗传性耳聋变异。
+          SLC26A4 还有许多其他致病变异，本条目没有读取。
+      het:
+        label: "SLC26A4 c.919-2A>G 携带者（隐性遗传）"
+        text: >-
+          一份 c.919-2A>G，SLC26A4 相关耳聋（大前庭水管综合征）为常染色体隐性遗传，携带者通常听力正常。
+          如果配偶也携带 SLC26A4 致病变异，孩子有四分之一可能患病，备孕时可考虑让配偶检测并咨询遗传咨询师；建议先请临床实验室复核。
+      hom_alt:
+        label: "SLC26A4 c.919-2A>G 纯合"
+        text: >-
+          两份 c.919-2A>G，通常导致与大前庭水管相关的听力下降，可能波动或在头部受撞击后加重。
+          如果听力正常，需要由临床实验室复核，并咨询耳鼻喉科医生。
+    evidence: strong
+    effect: >-
+      Dai 2008（3,271 名中国中重度感音神经性耳聋患者）：12.5% 至少携带一份 c.919-2A>G（纯合 4.8%），作者估计单测这一个变异即可为约 8–12%
+      的中国感音神经性耳聋患者找到分子病因。该变异破坏剪接受体位点。
+    population: >-
+      gnomAD 东亚人群约 0.5%，按频率估算约每 90 名东亚人中有一名携带者；中国不同地区和民族之间差异明显。
+    eas_af: {rs111033313: 0.0054}
+    pmids: [18641518, 29634755]
+    sensitive: false
+
+  - id: mtrnr1_m1555
+    category: hereditary
+    title: 氨基糖苷类药物致聋易感（线粒体 MT-RNR1 m.1555A>G）
+    gene: MT-RNR1
+    sites:
+      - {rsid: rs267606617, chrom: chrM, pos: 1555, ref: A, alt: G, name: "m.1555A>G"}
+    readings:
+      hom_ref:
+        label: "未检出 MT-RNR1 m.1555A>G"
+        text: >-
+          线粒体 12S rRNA 基因上没有检测到这一变异。
+          比例很低的异质性变异可能检测不到。
+      het:
+        label: "可能存在 m.1555A>G 异质性（需复核）"
+        text: >-
+          检测到部分线粒体 DNA 带有 m.1555A>G（异质性），比例无法从这份数据可靠判断，但即使比例不高也可能增加氨基糖苷类药物致聋风险。
+          请由临床实验室复核，复核前就医时主动告知医生，避免使用庆大霉素、阿米卡星、链霉素等氨基糖苷类药物（危及生命的感染除外）。
+      hom_alt:
+        label: "MT-RNR1 m.1555A>G（氨基糖苷类药物致聋高风险）"
+        text: >-
+          线粒体 DNA 带有 m.1555A>G，使用庆大霉素、阿米卡星、链霉素、妥布霉素等氨基糖苷类抗生素后，即使常规剂量也可能导致永久性听力损失，CPIC 指南建议除非感染严重且没有替代药物，应避免使用这类药物。
+          线粒体随母亲遗传，母亲和兄弟姐妹很可能也携带；请由临床实验室复核，并在就医时主动告知这一结果。
+    evidence: strong
+    effect: >-
+      Prezant 1993 在药物性耳聋家系中发现 m.1555A>G，它使线粒体核糖体更接近细菌核糖体、易受氨基糖苷类作用。
+      CPIC 2022 指南把 m.1555A>G、m.1494C>T、m.1095T>C 列为高风险变异，建议避免使用氨基糖苷类。
+    population: >-
+      频率低，但后果严重，已被列入中国新生儿耳聋基因筛查的常规位点（如 Hao 2018，武汉 14 万名新生儿）。
+    caveat: >-
+      很多 VCF（包括本测试数据）不包含线粒体 chrM；低比例异质性可能检测不到。m.1494C>T、m.1095T>C 等其他高风险
+      变异本条目没有读取。
+    pmids: [7689389, 34032273, 29634755]
+    sensitive: false
+
+  - id: g6pd_canton
+    category: hereditary
+    title: G6PD 缺乏症（蚕豆病）：G6PD Canton
+    gene: G6PD
+    sites:
+      - {rsid: rs72554665, chrom: chrX, pos: 154532269, ref: C, alt: A, name: "c.1376G>T p.Arg459Leu (G6PD Canton)"}
+    readings:
+      hom_ref:
+        label: "未携带 G6PD Canton"
+        text: >-
+          没有检测到 G6PD Canton，但 G6PD 缺乏症由许多不同变异导致，本条目不能排除缺乏症。
+          最可靠的是检测 G6PD 酶活性。
+      het:
+        label: "女性携带一份 G6PD Canton"
+        text: >-
+          女性有两条 X 染色体，携带一份时 G6PD 活性可能接近正常，也可能明显缺乏（取决于 X 染色体随机失活），建议检测 G6PD 酶活性。
+          结果明确前避免食用蚕豆和接触樟脑丸（萘），就医用药时告知医生（如伯氨喹、氨苯砜、拉布立海）。
+      hom_alt:
+        label: "两份 G6PD Canton（G6PD 缺乏）"
+        text: >-
+          两条 X 染色体都带有 Canton 变异，通常为 G6PD 缺乏，食用蚕豆、接触樟脑丸（萘）或使用伯氨喹、氨苯砜、拉布立海等药物可能诱发急性溶血。
+          请检测酶活性确认，并在就医时主动告知医生。
+      hemi_alt:
+        label: "男性携带 G6PD Canton（G6PD 缺乏）"
+        text: >-
+          男性只有一条 X 染色体，携带 Canton 变异通常意味着 G6PD 缺乏症（蚕豆病），平时多数没有症状，但食用蚕豆、接触樟脑丸（萘）、某些感染或使用伯氨喹、氨苯砜、拉布立海等药物时可能急性溶血。
+          请检测 G6PD 酶活性确认，并在就医用药时主动告知医生。
+    evidence: strong
+    effect: >-
+      Yan 2006（广西 4,704 人）：男性 G6PD 缺乏率 7.43%，Kaiping、Canton、Gaohe、Chinese-5、Viangchan 五种变异占
+      缺乏等位基因的 85%。CPIC 指南认为 G6PD 缺乏者禁用拉布立海。
+    population: >-
+      主要见于中国南方和东南亚：gnomAD 东亚约 0.8%（CHB 0.6%）；广西等南方地区男性 G6PD 缺乏率可达约 7%，北方
+      明显较低。
+    caveat: >-
+      本测试数据不含 chrX。男性按单拷贝解读，需要样本登记中有性别信息。阴性结果不能排除其他 G6PD 变异。
+    eas_af: {rs72554665: 0.0078}
+    pmids: [17018380, 24787449]
+    sensitive: false
+
+  - id: g6pd_kaiping
+    category: hereditary
+    title: G6PD 缺乏症（蚕豆病）：G6PD Kaiping
+    gene: G6PD
+    sites:
+      - {rsid: rs72554664, chrom: chrX, pos: 154532257, ref: C, alt: T, name: "c.1388G>A p.Arg463His (G6PD Kaiping)"}
+    readings:
+      hom_ref:
+        label: "未携带 G6PD Kaiping"
+        text: >-
+          没有检测到 G6PD Kaiping，但 G6PD 缺乏症由许多不同变异导致，本条目不能排除缺乏症。
+          最可靠的是检测 G6PD 酶活性。
+      het:
+        label: "女性携带一份 G6PD Kaiping"
+        text: >-
+          女性有两条 X 染色体，携带一份时 G6PD 活性可能接近正常，也可能明显缺乏（取决于 X 染色体随机失活），建议检测 G6PD 酶活性。
+          结果明确前避免食用蚕豆和接触樟脑丸（萘），就医用药时告知医生（如伯氨喹、氨苯砜、拉布立海）。
+      hom_alt:
+        label: "两份 G6PD Kaiping（G6PD 缺乏）"
+        text: >-
+          两条 X 染色体都带有 Kaiping 变异，通常为 G6PD 缺乏，食用蚕豆、接触樟脑丸（萘）或使用伯氨喹、氨苯砜、拉布立海等药物可能诱发急性溶血。
+          请检测酶活性确认，并在就医时主动告知医生。
+      hemi_alt:
+        label: "男性携带 G6PD Kaiping（G6PD 缺乏）"
+        text: >-
+          男性只有一条 X 染色体，携带 Kaiping 变异通常意味着 G6PD 缺乏症（蚕豆病），平时多数没有症状，但食用蚕豆、接触樟脑丸（萘）、某些感染或使用伯氨喹、氨苯砜、拉布立海等药物时可能急性溶血。
+          请检测 G6PD 酶活性确认，并在就医用药时主动告知医生。
+    evidence: strong
+    effect: >-
+      Yan 2006（广西 4,704 人）：Kaiping 是当地最常见的 G6PD 缺乏变异之一，与 Canton 等五种变异合计占缺乏等位
+      基因的 85%。CPIC 指南认为 G6PD 缺乏者禁用拉布立海。
+    population: >-
+      主要见于中国南方和东南亚：gnomAD 东亚约 0.5%（CHS 0.6%）。
+    caveat: >-
+      本测试数据不含 chrX。男性按单拷贝解读，需要样本登记中有性别信息。阴性结果不能排除其他 G6PD 变异。
+    eas_af: {rs72554664: 0.0054}
+    pmids: [17018380, 24787449]
+    sensitive: false
+
+  - id: hbb_cd41_42
+    category: hereditary
+    title: β-地中海贫血 HBB CD41/42（隐性）
+    gene: HBB
+    sites:
+      - {rsid: rs80356821, chrom: chr11, pos: 5226762, ref: CAAAG, alt: C, name: "c.126_129delCTTT (CD41/42 -TTCT), frameshift"}
+    readings:
+      hom_ref:
+        label: "未携带 β-地贫 CD41/42"
+        text: >-
+          没有检测到这一中国人最常见的 β-地中海贫血变异，但 β-地贫还有其他变异，更常见的 α-地贫多为大片段缺失，这份数据无法判断。
+          血常规（MCV、MCH）和血红蛋白电泳更可靠。
+      het:
+        label: "β-地中海贫血 CD41/42 携带者"
+        text: >-
+          一份 CD41/42，携带者一般没有症状或只有轻度小细胞性贫血（MCV、MCH 偏低），不需要补铁，除非确有缺铁。
+          如果配偶也是 β-地贫携带者，孩子有四分之一可能患重型或中间型地贫，备孕时建议夫妻双方做地贫筛查并咨询遗传咨询师；建议先请临床实验室复核。
+      hom_alt:
+        label: "β-地中海贫血 CD41/42 纯合"
+        text: >-
+          两份 CD41/42，通常导致需要规律输血的重型 β-地中海贫血。
+          如果没有相应病史，这一结果更可能是检测错误，必须由临床实验室复核。
+    evidence: strong
+    effect: >-
+      CD41/42（-TTCT）是移码变异，使 β-珠蛋白无法产生（β⁰）。Lai 2017 荟萃分析：中国大陆 β-地贫携带率约 2.2%，
+      由南向北递减，最常见的 β 变异是 CD41/42；Ko 1998：IVS-II-654、CD41/42、CD17 和 -28 四种变异占中国人 β-地贫
+      等位基因的九成以上。
+    population: >-
+      gnomAD 东亚人群约 0.2%（CHS 0.5%），在广东、广西等南方地区明显更高。
+    eas_af: {rs80356821: 0.0021}
+    pmids: [28424478, 9481058]
+    sensitive: false
+
+  - id: hbb_ivs2_654
+    category: hereditary
+    title: β-地中海贫血 HBB IVS-II-654（隐性）
+    gene: HBB
+    sites:
+      - {rsid: rs34451549, chrom: chr11, pos: 5225923, ref: G, alt: A, name: "c.316-197C>T (IVS-II-654), aberrant splicing"}
+    readings:
+      hom_ref:
+        label: "未携带 β-地贫 IVS-II-654"
+        text: >-
+          没有检测到这一中国人常见的 β-地中海贫血变异，但 β-地贫还有其他变异，α-地贫多为大片段缺失，这份数据无法判断。
+          血常规（MCV、MCH）和血红蛋白电泳更可靠。
+      het:
+        label: "β-地中海贫血 IVS-II-654 携带者"
+        text: >-
+          一份 IVS-II-654，它造成异常剪接、大幅减少正常 β-珠蛋白，携带者一般没有症状或只有轻度小细胞性贫血。
+          如果配偶也是 β-地贫携带者，孩子有四分之一可能患重型或中间型地贫，备孕时建议夫妻双方做地贫筛查并咨询遗传咨询师；建议先请临床实验室复核。
+      hom_alt:
+        label: "β-地中海贫血 IVS-II-654 纯合"
+        text: >-
+          两份 IVS-II-654，通常导致重型或中间型 β-地中海贫血。
+          如果没有相应病史，这一结果更可能是检测错误，必须由临床实验室复核。
+    evidence: strong
+    effect: >-
+      IVS-II-654 C>T 在内含子中产生异常剪接位点，使大部分 β-珠蛋白 mRNA 异常。Ko 1998：IVS-II-654、CD41/42、
+      CD17 和 -28 四种变异占中国人 β-地贫等位基因的九成以上；Lai 2017：中国大陆 β-地贫携带率约 2.2%。
+    population: >-
+      gnomAD 东亚人群约 0.08%，在中国南方是常见的 β-地贫变异之一。
+    eas_af: {rs34451549: 0.0008}
+    pmids: [9481058, 28424478]
+    sensitive: false

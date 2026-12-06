@@ -1,0 +1,352 @@
+# Polygenic score panel: published scores from the PGS Catalog, read with `genomemo prs`.
+#
+# Sample-independent and holds no genotype. The scoring files themselves are not in this
+# repository: `genomemo prs fetch` downloads the GRCh38-harmonised files and the per-score metadata
+# from the PGS Catalog (only the public PGS identifier is sent). `genomemo prs validate` checks every
+# number below against those downloaded metadata files.
+#
+# Where a number comes from
+#   evaluation.*          the PGS Catalog performance metric (PPM) and sample set (PSS) named,
+#                         as published in the catalog's metadata files (release of 2026-12).
+#   evaluation.unit_note  where "per standard deviation" was confirmed: the paper's full text
+#                         (PubMed Central) or abstract, quoted briefly. "not confirmed" means the
+#                         catalog gives the metric without a unit and the paper could not be read.
+#   context               lifetime risk by score group from the validation paper itself, only
+#                         where the abstract or methods state it; otherwise absent, and absolute
+#                         risk is not given.
+#   unconfirmed           anything that could not be checked at the source.
+#
+# Evidence grade of the population-level evidence in East Asians (not of any one person's result):
+#   strong    evaluated in East Asians independent of the score's training data, >= 1,000 cases
+#             (quantitative trait: >= 10,000 people), effect per SD with a confidence interval
+#   moderate  East Asian evaluation that misses one of those (fewer cases, a mixed Asian sample,
+#             no confidence interval, independence or unit not confirmed)
+#   limited   fewer than 200 East Asian cases, or no East Asian evaluation
+#
+# Choice rules: a score developed in, or evaluated in, East Asian populations; one score per
+# condition; no behaviour, cognition, psychiatric or educational traits; a licence that allows
+# personal, non-commercial use (scores restricted to research or academic use are left out:
+# reading one's own genome is not research). Sex-specific scores apply to that sex only.
+
+schema: 1
+version: "2026.12.05"
+catalog_release: "2026-12"
+
+scores:
+  - key: cad
+    pgs_id: PGS002262
+    pgs_name: metaPRS_CAD
+    trait_en: Coronary artery disease
+    trait_zh: 冠心病
+    kind: disease
+    sex: any
+    n_variants: 540
+    why: >-
+      Developed in Chinese people from East Asian GWAS and validated prospectively in 41,271
+      Chinese adults with 13 years of follow-up; the validation paper also gives lifetime risk
+      by score group.
+    publication: {first_author: Lu X, year: 2022, journal: Eur Heart J, pmid: 35195259, doi: 10.1093/eurheartj/ehac093}
+    development:
+      method: metaPRS (elastic net over 9 component scores)
+      gwas_ancestry: East Asian 99.3%, other Asian 0.7%
+      training: 2,800 CAD cases and 2,055 controls, Chinese
+    evaluation:
+      ppm: PPM012875
+      pss: PSS009589
+      cohorts: CIMIC, InterASIA, ChinaMUCA-1998
+      population: Chinese
+      population_zh: 中国人
+      design: prospective cohort
+      design_zh: 前瞻性队列
+      n: 41271
+      cases: 1303
+      follow_up: mean 13.0 years
+      metric: HR
+      estimate: 1.44
+      ci: [1.36, 1.52]
+      per_sd: true
+      unit_note: "paper: HR of 1.44 (95% CI 1.36-1.52) per SD increment in metaPRS"
+      covariates: none
+      discrimination: {metric: C-index, value: 0.615, ci: [0.598, 0.631]}
+      independent: true
+    context:
+      kind: lifetime_risk_by_quintile
+      top: 15.9
+      bottom: 5.8
+      to_age: 80
+      source: "Lu X et al. 2022, abstract; Methods: Fine-Gray model with competing non-CAD death, up to 80 years of age"
+    evidence: strong
+    unconfirmed: []
+
+  - key: t2d
+    pgs_id: PGS002308
+    pgs_name: PRScsx_T2D
+    trait_en: Type 2 diabetes
+    trait_zh: 2 型糖尿病
+    kind: disease
+    sex: any
+    n_variants: 1259754
+    why: >-
+      Trans-ancestry genome-wide score (European, African American and Japanese GWAS); tested in
+      the Taiwan Biobank, which did not contribute to the GWAS.
+    publication: {first_author: Ge T, year: 2022, journal: Genome Med, pmid: 35765100, doi: 10.1186/s13073-022-01074-2}
+    development:
+      method: PRS-CSx
+      gwas_ancestry: European 81.7%, East Asian 16.1%, African 2.2%
+      training: GWAS of DIAGRAM (European), MEDIA (African American) and BioBank Japan
+    evaluation:
+      ppm: PPM013072
+      pss: PSS009673
+      cohorts: Taiwan Biobank (batch 2)
+      population: Taiwanese (Han Chinese)
+      population_zh: 台湾地区汉族
+      design: case-control within a biobank
+      design_zh: 生物样本库内的病例对照
+      n: 54078
+      cases: 2806
+      metric: OR
+      estimate: 2.01
+      ci: [1.93, 2.10]
+      per_sd: true
+      unit_note: "paper, Table 4: OR per SD 2.01 (1.93, 2.10) for TWB batch 2"
+      covariates: age, sex, top 10 PCs
+      independent: true
+    evidence: strong
+    unconfirmed:
+      - "T2D was self-reported in the Taiwan Biobank (PGS Catalog sample set)."
+
+  - key: stroke
+    pgs_id: PGS002259
+    pgs_name: metaPRS_Stroke
+    trait_en: Stroke
+    trait_zh: 脑卒中（中风）
+    kind: disease
+    sex: any
+    n_variants: 534
+    why: >-
+      Developed in Chinese people and validated prospectively in 41,006 Chinese adults; the
+      validation paper gives lifetime risk by score group.
+    publication: {first_author: Lu X, year: 2021, journal: Neurology, pmid: 34031205, doi: 10.1212/wnl.0000000000012263}
+    development:
+      method: metaPRS (elastic net over 14 component scores)
+      gwas_ancestry: European 47%, not reported 30.4%, East Asian 14.6%, others
+      training: 2,872 stroke cases and 2,494 controls, Chinese
+    evaluation:
+      ppm: PPM012867
+      pss: PSS009585
+      cohorts: Chinese population-based prospective cohorts
+      population: Chinese
+      population_zh: 中国人
+      design: prospective cohort
+      design_zh: 前瞻性队列
+      n: 41006
+      cases: 1227
+      follow_up: mean 9.0 years
+      metric: HR
+      estimate: 1.28
+      ci: [1.21, 1.36]
+      per_sd: true
+      unit_note: "not confirmed: the catalog lists HR without a unit and the full text is not open; per SD is the catalog convention"
+      covariates: sex
+      independent: true
+    context:
+      kind: lifetime_risk_by_quintile
+      top: 25.2
+      bottom: 13.6
+      to_age: 80
+      source: "Lu X et al. 2021, abstract (stroke before age 80); top vs bottom quintile per PPM012867 (HR highest vs lowest quintile 1.99)"
+    evidence: moderate
+    unconfirmed:
+      - "Number of cases (1,227) is from the abstract; the catalog sample set does not list it."
+      - "Unit of the HR (per SD) not confirmed in the paper."
+
+  - key: af
+    pgs_id: PGS002814
+    pgs_name: AF-PRS
+    trait_en: Atrial fibrillation
+    trait_zh: 心房颤动（房颤）
+    kind: disease
+    sex: any
+    n_variants: 4520
+    why: >-
+      Derived from a cross-ancestry GWAS including Japanese data and tested in a BioBank Japan
+      test group held out from the derivation.
+    publication: {first_author: Miyazawa K, year: 2023, journal: Nat Genet, pmid: 36653681, doi: 10.1038/s41588-022-01284-9}
+    development:
+      method: pruning and thresholding (r2 0.5, P < 5e-4, 1000 Genomes EUR LD)
+      gwas_ancestry: cross-ancestry (BioBank Japan + European)
+      training: GWAS derived within 9/10 of the BBJ discovery group plus European GWAS
+    evaluation:
+      ppm: PPM015602
+      pss: PSS009995
+      cohorts: BioBank Japan (test group)
+      population: Japanese
+      population_zh: 日本人
+      design: case-control within a biobank
+      design_zh: 生物样本库内的病例对照
+      n: 24147
+      cases: 2953
+      metric: OR
+      estimate: 1.94
+      ci: null
+      per_sd: true
+      unit_note: "catalog: OR 1.943 with beta 0.66 (exp(0.66) = 1.93); the paper's own per-SD sentence was not located"
+      covariates: age, sex, top 20 PCs
+      discrimination: {metric: AUROC (with covariates), value: 0.74, ci: null}
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "No confidence interval for the OR in the catalog."
+      - "Japanese, not Chinese, evaluation population."
+
+  - key: breast
+    pgs_id: PGS000344
+    pgs_name: PRS287_BC
+    trait_en: Breast cancer
+    trait_zh: 乳腺癌
+    kind: disease
+    sex: female
+    n_variants: 287
+    why: >-
+      The widely replicated 313-variant European score (Mavaddat 2019), as the 287 variants
+      available in Asian studies, evaluated in Asian women, most of them Chinese.
+    publication: {first_author: Ho WK, year: 2020, journal: Nat Commun, pmid: 32737321, doi: 10.1038/s41467-020-17680-w}
+    development:
+      method: 287 of the 313 variants of PGS000004 (Mavaddat 2019)
+      gwas_ancestry: European 100%
+      training: European women (BCAC)
+    evaluation:
+      ppm: PPM000976
+      pss: PSS000494
+      cohorts: SGBCC, MYBRCA (Singapore, Malaysia)
+      population: Asian women (10,392 Chinese, 2,416 Malay, 1,598 Indian)
+      population_zh: 亚洲女性（多数为华人）
+      design: case-control
+      design_zh: 病例对照
+      n: 14406
+      cases: 6900
+      metric: OR
+      estimate: 1.55
+      ci: [1.50, 1.61]
+      per_sd: true
+      unit_note: "paper reports ORs per SD of the standardised PRS (Table 2); the catalog's 1.55 is the Singapore/Malaysia subset"
+      covariates: PCs 1-10, study, array, batch
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "Mixed Asian sample: 72% Chinese. The paper found no heterogeneity between Chinese, Malay and Indian women."
+
+  - key: prostate
+    pgs_id: PGS005167
+    pgs_name: PRS-PC
+    trait_en: Prostate cancer
+    trait_zh: 前列腺癌
+    kind: disease
+    sex: male
+    n_variants: 157
+    why: >-
+      Genome-wide significant loci from East Asian GWAS, evaluated prospectively in the China
+      Kadoorie Biobank; few cases, so the estimate is imprecise.
+    publication: {first_author: Zhu M, year: 2025, journal: PLoS Med, pmid: 40019942, doi: 10.1371/journal.pmed.1004534}
+    development:
+      method: known susceptibility loci (P < 5e-8, LD r2 0.2)
+      gwas_ancestry: East Asian 100%
+      training: none (weights from published East Asian GWAS)
+    evaluation:
+      ppm: PPM022405
+      pss: PSS011941
+      cohorts: China Kadoorie Biobank
+      population: Chinese men
+      population_zh: 中国男性
+      design: prospective cohort
+      design_zh: 前瞻性队列
+      n: 42860
+      cases: 95
+      follow_up: median 11.3 years
+      metric: HR
+      estimate: 1.75
+      ci: [1.43, 2.15]
+      per_sd: true
+      unit_note: "paper: each standard deviation increase associated with cancer risk (HRs 1.20 to 1.76)"
+      covariates: age, region, top 10 PCs
+      discrimination: {metric: C-index, value: 0.658, ci: null}
+      independent: true
+    evidence: limited
+    unconfirmed:
+      - "Only 95 incident cases."
+
+  - key: crc
+    pgs_id: PGS005162
+    pgs_name: PRS-CRC
+    trait_en: Colorectal cancer
+    trait_zh: 结直肠癌
+    kind: disease
+    sex: any
+    n_variants: 11462
+    why: >-
+      PRS-CSx score from East Asian and European GWAS, evaluated prospectively in 100,219
+      participants of the China Kadoorie Biobank.
+    publication: {first_author: Zhu M, year: 2025, journal: PLoS Med, pmid: 40019942, doi: 10.1371/journal.pmed.1004534}
+    development:
+      method: PRS-CSx
+      gwas_ancestry: East Asian 83.6%, European 16.4%
+      training: none (weights from published GWAS)
+    evaluation:
+      ppm: PPM022399
+      pss: PSS011936
+      cohorts: China Kadoorie Biobank
+      population: Chinese
+      population_zh: 中国人
+      design: prospective cohort
+      design_zh: 前瞻性队列
+      n: 100219
+      cases: 740
+      follow_up: median 11.3 years
+      metric: HR
+      estimate: 1.54
+      ci: [1.43, 1.66]
+      per_sd: true
+      unit_note: "paper: each standard deviation increase associated with cancer risk"
+      covariates: age, sex, region, top 10 PCs
+      discrimination: {metric: C-index, value: 0.612, ci: null}
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "Whether any CKB participants were in the colorectal GWAS was not checked."
+
+  - key: height
+    pgs_id: PGS002802
+    pgs_name: GIANT_HEIGHT_YENGO_2022_PGS_WEIGHTS_ALL
+    trait_en: Height
+    trait_zh: 身高（检验用）
+    kind: quantitative
+    sex: any
+    n_variants: 1103042
+    why: >-
+      A plausibility check, not a health item: height is the best-predicted polygenic trait, so
+      this score shows whether the pipeline works as expected (the son should sit near the mid-parent value).
+    publication: {first_author: Yengo L, year: 2022, journal: Nature, pmid: 36224396, doi: 10.1038/s41586-022-05275-y}
+    development:
+      method: SBayesC on HapMap 3 SNPs
+      gwas_ancestry: multi-ancestry, 5.4 million people
+      training: none
+    evaluation:
+      ppm: PPM015529
+      pss: PSS009972
+      cohorts: UK Biobank
+      population: East Asian participants in the UK
+      population_zh: 英国生物样本库中的东亚人
+      design: cross-sectional
+      design_zh: 横断面
+      n: 2246
+      cases: null
+      metric: R2
+      estimate: 0.202
+      ci: null
+      per_sd: false
+      unit_note: "catalog: R2 = 0.202 with age, sex and 10 PCs; the abstract gives 14-24% for HapMap 3 SNPs outside European ancestry"
+      covariates: age, sex, 10 PCs
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "Whether R2 is incremental over the covariates is not stated in the catalog entry."

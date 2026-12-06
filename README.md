@@ -1,0 +1,270 @@
+# genomemo
+
+在自己的电脑上分析自己的全基因组数据：把测序公司给的 VCF 变成一个可以随时提问的本地数据库，配一个本地网页看结果，
+还可以让 AI 来查数据、解释结果。
+
+*English: a local, query-first toolkit for exploring your own whole-genome sequencing data. It turns a VCF into a
+Parquet lake queried with DuckDB, runs a clinical screen (ClinVar), pharmacogenomics (PharmCAT), a curated trait
+panel and ancestry, and shows the results in a local web page with a plain-language report. An LLM can query the
+data through a chat page or an MCP server. The interface and the interpretation text are in Chinese; the trait
+panel and the frequency sources are chosen for East Asian, especially Han Chinese, genomes. Not a clinical test.*
+
+## 先读这一段
+
+- **这不是临床检测，也不是医疗器械。** 它是给个人探索自己基因组用的软件，用于学习和研究，没有经过临床验证。
+- **「没查到」不等于「没有」。** VCF 只记录和参考基因组不同的位置。某个位置没有记录，只有在它「测得到」时才能说你和参考序列一样，
+  否则答案是「无法判断」。这个项目的所有结果都区分这两种情况，无法判断的从不写成「正常」。
+- **有些东西它看不到**：大片段的缺失和重复、HLA 分型、重复序列扩增、有近似拷贝的基因（如 CYP2D6、SMN1、GBA1）。
+  这些地方没有发现，不代表没有问题。详见[路线图](ROADMAP.md)。
+- **风险是对人群说的，不是对你个人的预测。** 携带某个变异、处在某个分位，多数时候并不意味着会得病。
+- **不要根据这里的结果自行开始、停止或调整任何药物。** 任何可能影响医疗决定的发现，先在有资质的临床实验室复核，
+  再和医生或遗传咨询师讨论。
+- **结果可能让人意外**，比如肿瘤易感、遗传病携带状态、阿尔茨海默病风险（APOE）。后者这类条目在网页上默认折叠，由你决定看不看。
+- **AI 的回答可能出错。** 提问页和 MCP 里的回答由语言模型生成；它读到的查询结果（包括基因型）会发给模型提供方。
+
+软件按「现状」提供，不附带任何担保；作者不对依据其输出所做的任何决定负责。代码以 Apache-2.0 许可发布，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+
+## 它能回答什么
+
+| 页面 | 内容 |
+|---|---|
+| 报告（首页） | 给没有遗传学背景的人看的概览。每条先说对你意味着什么，再说有多确定（确定 / 比较确定 / 仅是线索；无法判断的单列）。由固定规则生成，不用 AI，可以打印带给医生 |
+| 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级 |
+| 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异。全部只是线索，不是诊断 |
+| 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议 |
+| 性状 | 37 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、几种常见遗传病位点等，每条带证据等级 |
+| 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份 |
+| 多基因评分 | 8 项常见病和性状（冠心病、2 型糖尿病、中风、房颤、乳腺癌、前列腺癌、结直肠癌、身高）的评分在东亚参考人群里排在什么位置。全部只是线索，不给个人的患病概率 |
+| 基因、位点查询 | 任意基因或 rsID 的基因型、覆盖情况、ClinVar 背景和人群频率 |
+| 提问 | 直接问问题，AI 查数据后回答，可以追问，回答可以存为笔记 |
+
+人群频率用的是 gnomAD v4.1 和 WBBC（汉族全基因组队列），所以对东亚人群，尤其汉族，最合适。其他人群可以用，
+但性状面板的选择和频率的解读没有为他们调整过。
+
+## 隐私
+
+- 所有个人数据（基因组、数据库、分析结果、笔记、聊天记录）都在 `data/` 目录里，这个目录不进 git。
+- 程序本身不会把基因型发给任何外部服务。唯一的联网查询是把 rsID 换成坐标，只发送这个公开编号；设置 `GENOMEMO_OFFLINE=1` 可以关掉。
+- 网页只和本机通信，不加载任何外部脚本、字体或统计代码；外部链接只在你点击时打开。
+- **让 AI 解读是例外，而且是你主动选的**：在 Claude Code 里问、用网页的提问页、通过 MCP 连接聊天应用，这三种方式下
+  AI 读到的查询结果都会作为对话内容发给模型提供方。不想这样，就只用网页的其他页面和命令行，它们完全离线。
+- 发给 AI 的工具结果里，本机的绝对路径（含用户名）会先被替换掉。
+
+## 快速开始
+
+需要 macOS 或 Linux（Linux 见下面的说明），8 GB 内存可以跑，磁盘约 30 GB（其中 gnomAD 频率 19 GB）。
+
+**1. 安装工具**
+
+```
+# macOS
+brew install bcftools samtools htslib uv openjdk@21 node
+brew install plink-ng          # 只有祖源模块需要
+```
+
+bcftools 需要 1.25 或更新；Node.js 需要 22.22 或更新；Java 17 或更新。
+
+**2. 安装并下载公开数据**
+
+```
+uv sync
+uv run genomemo setup              # 下载参考序列和知识库（约 23 GB），建好所有样本共用的表；中断后重跑会接着下
+uv run genomemo setup --ancestry   # 可选：再下载 1000 Genomes（3.7 GB）并建祖源参考
+uv run genomemo prs fetch          # 可选：多基因评分的权重文件（61 MB，来自 PGS Catalog）；需要先建好祖源参考
+uv run genomemo prs build          # 约 80 秒，峰值内存 2.2 GB
+```
+
+**3. 用公开的测试基因组试一遍**
+
+```
+uv run genomemo fetch giab_hg005   # GIAB 的汉族男性样本 HG005（基准数据，只有 1–22 号染色体）
+```
+
+新建 `data/samples.toml`：
+
+```toml
+[HG005]
+label = "GIAB HG005, test sample"
+sex = "male"
+vcf = "raw/HG005/HG005_GRCh38_1_22_v4.2.1_benchmark.vcf.gz"
+callable_bed = "raw/HG005/HG005_GRCh38_1_22_v4.2.1_benchmark.bed"
+```
+
+```
+uv run genomemo pipeline HG005   # 导入、注释、频率、临床筛查、用药、性状、线索、祖源、多基因评分
+                                 # 实测约 5 分钟、峰值内存 2.3 GB；建了多基因评分参考的话再多约 3 分钟
+```
+
+**4. 打开网页**
+
+```
+cd web && npm install && npm run build && cd ..
+uv run genomemo serve   # http://127.0.0.1:8765
+```
+
+## 加入你自己的基因组
+
+1. 把 VCF（GRCh38）放到 `data/raw/<样本名>/`。
+2. 在 `data/samples.toml` 里登记：`vcf`、`sex`，以及 `callable_bed`，即「哪些区域测得到」的 BED 文件。
+3. `uv run genomemo pipeline <样本名>`。
+
+关于 `callable_bed`：没有它，程序无法区分「和参考序列一样」和「没测到」，所有「未携带」都会变成「无法判断」。
+gVCF 或者从 CRAM 算出的深度都可以用来生成它；从 CRAM 自动生成这一步还没有做进来（见路线图的第一项）。
+目前只支持 GRCh38。
+
+## 让 AI 回答问题
+
+**网页的「提问」页。** 需要一个 Claude Console 账户（和 claude.ai 的订阅分开，按用量计费）。任选一种方式提供凭证：
+
+```
+ant auth login                # 浏览器登录，不用手动创建密钥
+export ANTHROPIC_API_KEY=...  # 或者用密钥，设置后重启 genomemo serve
+```
+
+凭证只留在本机，不进浏览器，也不写进这个项目。默认模型是 Claude Opus 5.5、思考深度「标准」，开始一个对话前可以在页面上改；
+也可以用 `GENOMEMO_CHAT_MODEL`、`GENOMEMO_CHAT_EFFORT` 改默认值。实测一个问题大约 0.03 到 0.11 美元，每条回答下面会显示实际花费。
+对话保存在 `data/chats/`。
+
+**Claude 桌面版或其他支持 MCP 的应用。** 不需要 API 账户，用的是那个应用自己的额度。
+把 `<项目路径>` 换成这个仓库的绝对路径，`<样本名>` 换成默认要查的样本，`<uv 路径>` 换成 `command -v uv` 的输出：
+
+```
+# Claude Code
+claude mcp add --env GENOMEMO_DEFAULT_SAMPLE=<样本名> --transport stdio --scope local genomemo -- \
+  uv --directory <项目路径> run genomemo mcp
+```
+
+```json
+// Claude 桌面版的 claude_desktop_config.json
+{"mcpServers": {"genomemo": {
+  "command": "<uv 路径>",
+  "args": ["--directory", "<项目路径>", "run", "genomemo", "mcp"],
+  "env": {"GENOMEMO_DEFAULT_SAMPLE": "<样本名>"}}}}
+```
+
+如果应用找不到 bcftools 等工具，在 `env` 里加上 `PATH`。
+
+**在 Claude Code 里直接问。** 在这个仓库目录下打开 Claude Code 就行，`CLAUDE.md` 里写了它该遵守的规则。
+这是三种方式里唯一能写代码、加数据源、查文献的，适合深入的问题。
+
+三种方式共用同一套查询工具（`src/genomemo/tools.py`）和同一套规则。回答过的问题可以存成笔记，在网页的「已回答的问题」里回看。
+
+## 它由什么组成
+
+```mermaid
+flowchart TB
+  subgraph IN["输入（只读）"]
+    RAW["你的基因组 VCF / CRAM<br/>data/raw/"]
+    KB["公开知识库 data/sources/<br/>ClinVar · gnomAD · WBBC · Ensembl · 1000 Genomes<br/>PharmCAT · AlphaMissense · GenCC · ClinGen"]
+  end
+
+  subgraph LAKE["数据湖 data/lake/（Parquet 文件，用 DuckDB 查询）"]
+    CALLS["calls 你携带的变异<br/>callable 哪些区域测得到"]
+    ANN["注释表<br/>clinvar · freq · genes · csq · gene_moi …"]
+    RES["分析结果<br/>findings · candidates · pgx_* · traits · ancestry"]
+  end
+
+  MODS["分析模块<br/>screen 临床筛查 · candidates 罕见变异线索<br/>pgx 用药 · traits 性状 · ancestry 祖源"]
+
+  RAW -- "genomemo ingest sample<br/>bcftools 标准化" --> CALLS
+  KB -- "genomemo setup（genomemo fetch · genomemo ingest）" --> ANN
+  CALLS --> MODS
+  ANN --> MODS
+  MODS --> RES
+
+  subgraph QUERY["查询层：所有出口共用，规则只写一遍（没查到 ≠ 没有）"]
+    CORE["genotype.py 读基因型<br/>queries.py 基因与变异 · report.py 大白话报告"]
+    TOOLS["tools.py<br/>带类型的查询工具 + 只读 SQL 沙箱"]
+  end
+
+  LAKE --> CORE
+  CORE --> TOOLS
+
+  subgraph LOCAL["完全离线的出口"]
+    CLI["命令行 genomemo"]
+    WEB["本地网页 127.0.0.1:8765<br/>报告 · 临床发现 · 线索 · 用药 · 性状 · 祖源 · 查询"]
+  end
+
+  subgraph AI["让 AI 解读的出口（查询结果会发给模型提供方）"]
+    CC["Claude Code<br/>通过命令行查询，能写代码、加数据源"]
+    CHAT["网页的提问页 chat.py<br/>后端跑工具调用循环"]
+    MCP["MCP 服务 genomemo mcp"]
+  end
+
+  CORE --> CLI
+  CORE --> WEB
+  CLI --> CC
+  TOOLS --> CHAT
+  TOOLS --> MCP
+  CHAT <-- "问题 + 工具结果 / 回答 + 工具调用请求" --> API["Claude API"]
+  MCP <-- "MCP 协议" --> APP["Claude 桌面版等应用"]
+
+  NOTE["笔记 data/notebook/<br/>每个回答过的问题一篇"]
+  CC --> NOTE
+  CHAT -- "存为笔记" --> NOTE
+  NOTE --> WEB
+```
+
+- **数据湖**：Parquet 文件，每个目录是一张表，用 DuckDB 查询。`calls` 是你携带的变异，`callable` 是哪些区域测得到，
+  其余是知识库和分析结果。每张表的来源和版本记录在 `sources` 里。
+- **核心原则写在一个地方**：所有基因型读取都走同一个函数（`genotype.py`），命令行、网页、AI 工具都绕不过它。
+- **变异的身份**是 (染色体, 位置, 参考碱基, 变异碱基)，全部按 `bcftools norm` 标准化，正链，GRCh38。
+
+## 常用命令
+
+```
+uv run genomemo samples                    # 已登记的样本
+uv run genomemo tables                     # 数据湖里有哪些表
+uv run genomemo fetch                      # 公开数据源清单；uv run genomemo fetch <name> 下载一个
+uv run genomemo pipeline <id>              # 一个样本的全部步骤
+uv run genomemo rs rs671                   # 按 rsID 查基因型
+uv run genomemo site chr12:111803962 G A   # 按坐标查基因型
+uv run genomemo gene BRCA1 -s <id>         # 一个基因的整体情况
+uv run genomemo sql "SELECT ..."           # 直接用 SQL 查
+uv run genomemo serve                      # 本地网页
+uv run genomemo mcp                        # MCP 服务
+uv run pytest                              # 测试（只用合成数据）
+```
+
+单独的步骤：`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint`、`genomemo screen`、
+`genomemo candidates run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run`、`genomemo prs fetch|validate|build|run`。
+
+可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、
+`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
+
+## 在 Linux 上
+
+这个项目目前只在 macOS（Apple Silicon）上开发和测试过。代码里没有只能在 macOS 上运行的部分，但下面几点要注意：
+
+- 发行版自带的 bcftools 往往太旧（需要 1.25）。用 conda（`bioconda::bcftools=1.25`，samtools、htslib 同理）、
+  Linux 上的 Homebrew，或从 htslib.org 的源码编译。bgzip 和 tabix 属于 htslib。
+- Node.js 需要 22.22 或更新，旧的发行版要用 NodeSource 或 nvm。
+- Java：`apt install openjdk-21-jre-headless` 之类即可，或用 `GENOMEMO_JAVA` 指定。
+- PLINK 2：从 cog-genomics.org 下载，或 conda 的 `bioconda::plink2`。
+- 在容器里，内存和 CPU 的自动取值看到的是宿主机，请显式设置 `GENOMEMO_DUCKDB_MEMORY` 和 `GENOMEMO_DUCKDB_THREADS`。
+- 截图和提问页的浏览器测试需要 Chrome 或 Chromium（`CHROME_PATH`）以及中文字体。
+
+如果你在 Linux 上跑通了或遇到问题，欢迎反馈。
+
+## 数据来源与许可
+
+这个仓库不包含任何数据，每个数据源由你自己从原始发布方下载，各有各的条款，见 [DATA_SOURCES.md](DATA_SOURCES.md)。
+其中要特别注意：WBBC 的数据没有授予再分发许可，由它算出的数字不要公开；用药页面上 DPWG 和 FDA 的指南文字来自
+PharmGKB/ClinPGx（CC BY-SA 4.0），公开含有这些文字的截图时要署名并以相同方式共享。
+
+This tool includes data from the gnomAD v4.1 release.
+
+## 目录
+
+```
+src/genomemo/   代码
+panels/            人工整理的面板：性状位点、通俗说明用语（不含任何基因型）
+web/               前端（Vite + React）
+tests/             测试（只用合成数据）
+data/              原始数据、参考数据、数据湖、笔记、聊天记录（不进 git）
+CLAUDE.md          项目约定：数据规范、每张表的含义、回答问题时的措辞规则
+ROADMAP.md         路线图
+CONTRIBUTING.md    参与贡献前必读的规则
+LICENSE, NOTICE    Apache-2.0 许可；用药说明一节另按 CC BY-SA 4.0
+DATA_SOURCES.md    数据来源与使用条款
+```

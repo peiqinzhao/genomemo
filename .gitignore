@@ -1,0 +1,27 @@
+# Everything personal or large lives under data/ and must never be committed:
+# raw genomes, reference files, the Parquet lake, and the notebook of findings.
+data/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Frontend
+web/node_modules/
+web/dist/
+
+# macOS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Logs and local-only files: may hold absolute paths, account details or credentials
+*.log
+.env
+.env.*
+CLAUDE.local.md
+.claude/settings.local.json

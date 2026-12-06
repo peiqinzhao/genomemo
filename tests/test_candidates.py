@@ -1,0 +1,417 @@
+"""Rare predicted-damaging variant leads (genomemo.candidates), on synthetic rows and a synthetic lake."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import shutil
+
+import duckdb
+import pytest
+import synthetic_lake
+
+from genomemo import candidates
+from genomemo.candidates import classify, evaluate, exclusion, phase_relation
+
+
+def row(**over):
+    """One allele-gene row as `gather` returns it: a trusted het stop-gain on the canonical transcript of
+    a dominant gene where loss of one copy is an established cause, absent from every population table."""
+    base = {
+        "chrom": "chr1", "pos": 1000, "ref": "C", "alt": "T", "vtype": "snv", "gene": "GENE1", "gene_id": "ENSG1", "rsid": None,
+        "zygosity": "het", "gt": "0/1", "phased": False, "ps": None, "dp": 30, "gq": 99, "vaf": 0.5, "filter": "PASS", "in_callable": True,
+        "any_lof": True, "lof_on_canonical": True, "n_tx_lof": 2, "n_coding_tx_spanning": 2, "lof_transcripts": ["T1", "T2"],
+        "any_missense": False, "consequence_canonical": "stop_gained",
+        "lof_or_mis": {"transcript_id": "T1", "consequence": "stop_gained", "aa_change": "10Q>10*", "exon_rank": 2,
+                    "n_exons": 10, "nmd_escape": None, "protein_pos": 10, "protein_length": 500, "is_main": True},
+        "mis_row": None, "am_score": None, "am_transcript_matched": False,
+        "af_gnomad": None, "af_gnomad_eas": None, "an_gnomad_eas": None, "af_wbbc": None, "nhomalt_gnomad": None,
+        "gnomad_filter_exomes": None, "gnomad_filter_genomes": None,
+        "clinvar_sig": None, "clinvar_stars": None, "clinvar_review_status": None, "clinvar_variation_id": None,
+        "clinvar_conditions": None, "clinvar_clnsigconf": None, "clinvar_is_plp": False, "clinvar_conflicting_with_plp": False,
+        "moi_set": ["AD"], "in_acmg_sf": False, "hi_score": 3, "ts_score": None, "loeuf": 0.2, "pli": 1.0, "mis_z": 1.0,
+        "diseases": ["Synthetic syndrome"],
+    }  # fmt: skip
+    return {**base, **over}
+
+
+def missense(**over):
+    mis = {"transcript_id": "T1", "consequence": "missense", "aa_change": "10A>10V", "exon_rank": 2, "n_exons": 10,
+           "nmd_escape": None, "protein_pos": 10, "protein_length": 500, "is_main": True}  # fmt: skip
+    return row(**{"any_lof": False, "lof_on_canonical": False, "n_tx_lof": 0, "lof_transcripts": [], "any_missense": True,
+                  "lof_or_mis": mis, "mis_row": mis, "am_score": 0.95, "am_transcript_matched": True, **over})  # fmt: skip
+
+
+def hit(**over):
+    return {"chrom": "chr1", "pos": 2000, "ref": "G", "alt": "A", "zygosity": "het", "gt": "0/1", "phased": False,
+            "ps": None, "source": "candidate", **over}  # fmt: skip
+
+
+def tier(others=(), **over):
+    c = classify(row(**over), list(others))
+    return (c["tier"], c["pattern"]) if c else None
+
+
+# --------------------------------------------------------------------------- mechanism in dominant genes
+
+
+def test_dominant_lof_needs_an_established_mechanism_for_lead():
+    assert tier() == ("lead", "dominant")
+    assert "lof_mechanism_established" in classify(row(), [])["reasons"]
+    assert tier(hi_score=2) == ("look", "dominant")
+    assert tier(hi_score=40) == ("weak", "dominant")  # dosage sensitivity unlikely
+    assert tier(hi_score=30) == ("weak", "dominant")  # one copy is not enough
+
+
+def test_constraint_supports_but_never_establishes_the_mechanism():
+    assert tier(hi_score=None, loeuf=0.3) == ("look", "dominant")
+    assert tier(hi_score=None, loeuf=0.8) == ("weak", "dominant")
+    assert tier(hi_score=None, loeuf=None) == ("weak", "dominant")
+    c = classify(row(hi_score=0, loeuf=0.3), [])
+    assert c["tier"] == "look" and "clingen_hi_little_or_no_evidence:hi=0" in c["reasons"]
+
+
+def test_dominant_missense_is_at_most_look():
+    c = classify(missense(mis_z=4.0), [])
+    assert (c["tier"], c["kind"]) == ("look", "missense")
+    assert "missense_constrained_gene:mis_z=4.0" in c["reasons"]
+
+
+# --------------------------------------------------------------------------- frequency by inheritance
+
+
+def test_frequency_cut_off_depends_on_the_pattern():
+    assert tier(af_gnomad=2e-4) is None  # too common for a dominant condition
+    assert tier(moi_set=["AR"], af_wbbc=0.008) == ("carrier", "carrier")
+    assert tier(moi_set=["AR"], af_wbbc=0.02) is None
+    # East Asian frequency from too few chromosomes is not used by the SQL; here it is already filtered
+    assert tier(moi_set=["AR"], af_gnomad_eas=0.009, af_gnomad=1e-5) == ("carrier", "carrier")
+
+
+def test_gene_with_dominant_and_recessive_conditions():
+    assert tier(moi_set=["AD", "AR"]) == ("look", "dominant_or_carrier")
+    c = classify(row(moi_set=["AD", "AR"], hi_score=30), [])
+    assert (c["tier"], c["pattern"]) == ("carrier", "dominant_or_carrier")
+    assert "dominant_reading_not_supported" in c["reasons"]
+    c = classify(row(moi_set=["AD", "AR"], af_gnomad=5e-4), [])
+    assert (c["tier"], c["pattern"]) == ("carrier", "carrier")
+    assert "too_common_for_dominant_reading" in c["reasons"]
+    assert tier(moi_set=["AD", "AR"], zygosity="hom", gt="1/1", vaf=1.0, af_gnomad=5e-4) == ("lead", "biallelic")
+
+
+# --------------------------------------------------------------------------- zygosity, second hits and phase
+
+
+def test_x_linked_and_semidominant_patterns():
+    x = {"chrom": "chrX", "moi_set": ["XL"]}
+    assert tier(**x, zygosity="hemi", gt="1", vaf=1.0) == ("lead", "hemizygous")
+    assert tier(**x) == ("look", "x_linked_het")
+    assert tier(**x, af_gnomad=5e-4) is None  # X-linked readings use the dominant cut-off
+    assert tier(moi_set=["XL"]) == ("lead", "dominant")  # XL gene annotated off chrX: read as dominant
+    assert tier(moi_set=["SD"], hi_score=None, loeuf=None) == ("look", "semidominant")
+    assert tier(moi_set=["SD"], zygosity="hom", gt="1/1", vaf=1.0, af_wbbc=0.005) == ("lead", "biallelic")
+    assert tier(moi_set=["SD"], af_wbbc=0.005) is None
+
+
+def test_recessive_gene_single_het_is_carrier_and_hom_is_lead():
+    assert tier(moi_set=["AR"]) == ("carrier", "carrier")
+    assert tier(moi_set=["AR"], zygosity="hom", gt="1/1", vaf=1.0) == ("lead", "biallelic")
+    hom_mis = classify(missense(moi_set=["AR"], zygosity="hom", gt="1/1", vaf=1.0), [])
+    assert (hom_mis["tier"], hom_mis["pattern"]) == ("look", "biallelic")
+
+
+def test_two_hets_are_never_called_compound_heterozygous_without_phase():
+    c = classify(row(moi_set=["AR"]), [hit()])
+    assert (c["tier"], c["pattern"], c["phase"]) == ("look", "two_hits_phase_unknown", "unknown")
+    assert "second_hit:chr1:2000 G>A" in c["reasons"] and c["n_hits_in_gene"] == 2
+    c = classify(row(moi_set=["AR"]), [hit(source="clinvar_plp")])
+    assert "second_hit_is_clinvar_plp" in c["reasons"]
+
+
+def test_phase_from_the_vcf_decides_trans_or_cis():
+    me = {"moi_set": ["AR"], "phased": True, "gt": "0|1"}
+    assert tier([hit(phased=True, gt="1|0")], **me) == ("lead", "biallelic")
+    assert tier([hit(phased=True, gt="0|1")], **me) == ("carrier", "carrier")
+    # different phase sets cannot be compared
+    assert tier([hit(phased=True, gt="1|0", ps=7)], **{**me, "ps": 9}) == ("look", "two_hits_phase_unknown")
+    # one unphased genotype: unknown
+    assert tier([hit(gt="0/1")], **me) == ("look", "two_hits_phase_unknown")
+
+
+def test_two_alt_alleles_at_one_site_are_in_trans():
+    a = {"chrom": "chr1", "pos": 5, "zygosity": "het_alt", "gt": "1/.", "phased": False, "ps": None}
+    b = {**a, "gt": "./1"}
+    assert phase_relation(a, b) == "trans"
+    assert phase_relation({**a, "zygosity": "het"}, b) == "unknown"
+
+
+# --------------------------------------------------------------------------- loss-of-function caveats
+
+
+def test_nmd_escape_and_late_truncation_demote_one_level():
+    lof = row()["lof_or_mis"]
+    c = classify(row(lof_or_mis={**lof, "nmd_escape": "last_exon"}), [])
+    assert c["tier"] == "look" and "nmd_escape:last_exon" in c["reasons"]
+    c = classify(row(lof_or_mis={**lof, "protein_pos": 490}), [])
+    assert c["tier"] == "look" and "late_truncation:98%" in c["reasons"]
+    both = classify(row(lof_or_mis={**lof, "nmd_escape": "last_exon", "protein_pos": 490}), [])
+    assert both["tier"] == "look"  # one caveat class, one demotion
+
+
+def test_lof_only_on_a_minor_transcript_is_demoted():
+    c = classify(row(lof_on_canonical=False, n_tx_lof=1, n_coding_tx_spanning=8), [])
+    assert c["tier"] == "look" and "lof_non_canonical_only:1/8" in c["reasons"]
+    lof = row()["lof_or_mis"]
+    c = classify(row(lof_on_canonical=False, lof_or_mis={**lof, "nmd_escape": "last_exon"}), [])
+    assert c["tier"] == "weak"
+
+
+def test_lof_on_a_minor_transcript_with_a_pathogenic_missense_reads_as_missense():
+    mis = missense()["mis_row"]
+    c = classify(row(lof_on_canonical=False, any_missense=True, am_score=0.9, am_transcript_matched=True, mis_row=mis),
+                 [])  # fmt: skip
+    assert c["kind"] == "missense" and c["consequence"] == "missense"
+
+
+def test_start_lost_is_demoted():
+    lof = row()["lof_or_mis"]
+    c = classify(row(lof_or_mis={**lof, "consequence": "start_lost", "aa_change": "1M>1?"}), [])
+    assert c["tier"] == "look" and "start_lost" in c["reasons"]
+
+
+def test_carrier_with_any_caveat_becomes_weak():
+    lof = row()["lof_or_mis"]
+    assert tier(moi_set=["AR"], lof_or_mis={**lof, "nmd_escape": "last_exon"}) == ("weak", "carrier")
+
+
+def test_population_evidence_against_demotes():
+    hom = {"moi_set": ["AR"], "zygosity": "hom", "gt": "1/1", "vaf": 1.0, "af_gnomad": 0.001}
+    c = classify(row(**hom, nhomalt_gnomad=4.0), [])
+    assert c["tier"] == "look" and "gnomad_homozygotes:4" in c["reasons"]
+    c = classify(row(gnomad_filter_exomes="AC0;AS_VQSR", gnomad_filter_genomes=None), [])
+    assert c["tier"] == "look" and "gnomad_site_filtered:AC0;AS_VQSR" in c["reasons"]
+    assert tier(gnomad_filter_exomes="AC0", gnomad_filter_genomes="PASS") == ("lead", "dominant")
+    assert tier(gene="PMS2") == ("look", "dominant")  # near-identical pseudogene
+
+
+# --------------------------------------------------------------------------- quality
+
+
+@pytest.mark.parametrize("bad", [{"gq": 12}, {"dp": 5}, {"filter": "LowQual"}, {"in_callable": False},
+                                 {"vaf": 0.15}, {"zygosity": "hom", "gt": "1/1", "vaf": 0.6}])  # fmt: skip
+def test_low_quality_calls_go_to_check(bad):
+    c = classify(row(**bad), [])
+    assert c["tier"] == "check" and c["trusted_call"] is False
+
+
+# --------------------------------------------------------------------------- ClinVar and gene filters
+
+
+def test_what_the_screen_lists_or_clinvar_calls_benign_is_not_a_candidate():
+    assert exclusion(row(clinvar_is_plp=True, clinvar_sig="P", clinvar_stars=2)) == "in_clinical_screen"
+    assert exclusion(row(clinvar_conflicting_with_plp=True, clinvar_sig="conflicting")) == "in_clinical_screen"
+    assert exclusion(row(clinvar_sig="risk", clinvar_stars=0)) == "in_clinical_screen"
+    assert exclusion(row(clinvar_sig="LB", clinvar_stars=1)) == "clinvar_benign"
+    assert exclusion(row(moi_set=[])) == "no_disease_gene" and exclusion(row(moi_set=None)) == "no_disease_gene"
+    assert exclusion(row(clinvar_sig="VUS", clinvar_stars=1)) is None
+    c = classify(row(clinvar_sig="B", clinvar_stars=0), [])
+    assert c["tier"] == "look" and "clinvar_benign_no_criteria" in c["reasons"]
+    assert "clinvar_vus" in classify(row(clinvar_sig="VUS"), [])["reasons"]
+
+
+def test_evaluate_counts_exclusions_and_pairs_hits_within_a_gene():
+    rows = [
+        row(moi_set=["AR"], gene="GR", pos=10),
+        row(moi_set=["AR"], gene="GR", pos=20),
+        row(moi_set=["AR"], gene="GR", pos=30, af_wbbc=0.03),  # too common, not a second hit either
+        row(gene="GX", moi_set=None),
+        row(gene="GP", clinvar_is_plp=True, clinvar_sig="P"),
+        row(gene="GD", pos=40, af_gnomad=5e-4),
+    ]
+    out, excluded = evaluate(rows, [{"chrom": "chr9", "pos": 1, "ref": "A", "alt": "T", "gene": "GS", "zygosity": "het",
+                                     "gt": "0/1", "phased": False, "ps": None}])  # fmt: skip
+    assert excluded == {"no_disease_gene": 1, "in_clinical_screen": 1, "too_common": 2}
+    assert [(c["pos"], c["pattern"], c["n_hits_in_gene"]) for c in out] == [
+        (10, "two_hits_phase_unknown", 2), (20, "two_hits_phase_unknown", 2)]
+
+
+def test_screen_plp_counts_as_a_second_hit():
+    out, _ = evaluate([row(moi_set=["AR"], gene="GS")], [hit(gene="GS", pos=99)])
+    (c,) = out
+    assert c["pattern"] == "two_hits_phase_unknown" and "second_hit_is_clinvar_plp" in c["reasons"]
+
+
+# --------------------------------------------------------------------------- end to end on a synthetic lake
+
+
+def _copy(con, lake, table, sql, per_sample=False):
+    if per_sample:
+        con.execute(f"COPY ({sql}) TO '{lake / table}' (FORMAT parquet, PARTITION_BY (sample))")
+    else:
+        (lake / table).mkdir(parents=True, exist_ok=True)
+        con.execute(f"COPY ({sql}) TO '{lake / table / 'part.parquet'}' (FORMAT parquet)")
+
+
+@pytest.fixture
+def lake(tmp_path, monkeypatch):
+    root = synthetic_lake.use(synthetic_lake.build(tmp_path / "data"), monkeypatch)
+    monkeypatch.setattr(candidates, "LAKE", root / "lake")
+    lk = root / "lake"
+    con = duckdb.connect()
+    # S1 also carries: a stop-gain in a haploinsufficient dominant gene (lead), a stop-gain in a gene with
+    # no disease (counted only), a missense AlphaMissense calls pathogenic in a recessive gene.
+    con.execute(f"""
+        CREATE TABLE allc AS
+        SELECT * EXCLUDE (sample), sample FROM read_parquet('{lk}/calls/*/*.parquet', hive_partitioning=true)
+        UNION ALL BY NAME
+        SELECT * FROM (VALUES
+          ('chr1', 600, 'C', 'T', 'snv', '0/1', 'het', 1::TINYINT, false, NULL::BIGINT, 50.0::FLOAT, 'PASS', 30, 99, 15, 15, 0.5::FLOAT, NULL, true, 'S1'),
+          ('chr1', 700, 'G', 'A', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1'),
+          ('chr1', 800, 'A', 'C', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1')
+        ) t(chrom, pos, ref, alt, vtype, gt, zygosity, dosage, phased, ps, qual, filter, dp, gq, ad_ref, ad_alt, vaf, vcf_id, in_callable, sample)
+        """)  # fmt: skip
+    shutil.rmtree(lk / "calls")
+    con.execute(f"COPY (SELECT * FROM allc) TO '{lk / 'calls'}' (FORMAT parquet, PARTITION_BY (sample))")
+    _copy(con, lk, "csq_all", """
+        SELECT * FROM (VALUES
+          ('chr1', 600, 'C', 'T', 'GENEH', 'ENSGH', 'TH1', 'protein_coding', '+', 'stop_gained', 'HIGH', '10Q>10*', NULL,
+           true, true, false, true, false, 1::TINYINT, 2, 10, NULL, 10, 500, 1),
+          ('chr1', 700, 'G', 'A', 'GENEN', 'ENSGN', 'TN1', 'protein_coding', '+', 'stop_gained', 'HIGH', '5R>5*', NULL,
+           true, true, false, true, false, 1, 1, 3, NULL, 5, 100, 1),
+          ('chr1', 800, 'A', 'C', 'GENEA', 'ENSGSYN1', 'ENSTSYN1', 'protein_coding', '+', 'missense', 'MODERATE', '7K>7T', NULL,
+           true, true, false, true, false, 1, 3, 4, NULL, 7, 300, 1)
+        ) t(chrom, pos, ref, alt, gene, gene_id, transcript_id, biotype, strand, consequence, impact, aa_change, dna_change,
+            is_canonical, is_mane_select, is_mane_plus_clinical, is_basic, is_readthrough, tsl, exon_rank, n_exons,
+            nmd_escape, protein_pos, protein_length, n_coding_tx_spanning)
+        """)  # fmt: skip
+    _copy(con, lk, "alphamissense", """
+        SELECT 'chr1' AS chrom, 800 AS pos, 'A' AS ref, 'C' AS alt, 'ENSTSYN1' AS transcript_id, 'P0' AS uniprot_id,
+               'K7T' AS protein_variant, 0.91::FLOAT AS am_pathogenicity, 'likely_pathogenic' AS am_class
+        """)  # fmt: skip
+    _copy(con, lk, "gene_dosage", "SELECT 'GENEH' AS gene, 3 AS hi_score, 0 AS ts_score")
+    _copy(con, lk, "gene_constraint", "SELECT 'ENSGH' AS gene_id, 0.1 AS loeuf, 1.0 AS pli, 3.0 AS mis_z")
+    # GENEH: dominant disease gene (GENEA, recessive, is already in the synthetic gene_moi)
+    shutil.rmtree(lk / "gene_moi")
+    _copy(con, lk, "gene_moi", """
+        SELECT * FROM (VALUES ('GENEA', ['AR'], 1, false, []::VARCHAR[], []::VARCHAR[], NULL::VARCHAR),
+                              ('GENEH', ['AD'], 1, false, []::VARCHAR[], []::VARCHAR[], NULL::VARCHAR))
+        t(gene, moi_set, n_diseases, in_acmg_sf, acmg_inheritance, acmg_rules, acmg_conditions)
+        """)  # fmt: skip
+    con.close()
+    return root
+
+
+def test_run_on_a_synthetic_lake(lake):
+    out = candidates.run_candidates("S1")
+    assert out["by_tier"]["lead"] == 1 and out["by_tier"]["look"] == 1
+    assert out["excluded"]["no_disease_gene"] == 1
+    con = duckdb.connect()
+    rows = con.execute(f"""SELECT gene, tier, pattern, kind, reasons FROM read_parquet('{lake}/lake/candidates/*/*.parquet')
+                           ORDER BY gene""").fetchall()  # fmt: skip
+    by_gene = {r[0]: r for r in rows}
+    assert by_gene["GENEH"][1:4] == ("lead", "dominant", "lof")
+    # GENEA: the screen already holds a P/LP het (chr1:100) for S1, so the missense is a possible second hit
+    assert by_gene["GENEA"][1:4] == ("look", "two_hits_phase_unknown", "missense")
+    assert "second_hit_is_clinvar_plp" in by_gene["GENEA"][4]
+    meta = json.loads((lake / "lake" / "_meta" / "candidates_S1.json").read_text())
+    assert meta["details"]["gene_set_coverage"]["disease_genes"]["n_genes"] == 2
+    assert meta["details"]["n_lof_alleles_any_transcript"] == 2
+
+
+def test_tool_and_api_read_the_run(lake):
+    from fastapi.testclient import TestClient
+
+    from genomemo import api, tools
+
+    before = tools.call_tool("rare_candidates", {"sample": "S1"})
+    assert before["available"] is False and "genomemo candidates run S1" in before["reason"]
+    web = TestClient(api.app, base_url="http://127.0.0.1:8765")
+    assert web.get("/api/samples/S1/candidates").json() == {"rows": [], "available": False, "run": None}
+
+    candidates.run_candidates("S1")
+    out = tools.call_tool("rare_candidates", {"sample": "S1"})
+    assert out["counts_by_tier"] == {"lead": 1, "look": 1, "carrier": 0, "check": 0, "weak": 0}
+    assert [r["gene"] for r in out["rows"]] == ["GENEH", "GENEA"] and out["rows"][0]["tier"] == "lead"
+    assert out["run"]["gene_set_coverage"]["disease_genes"]["n_genes"] == 2
+    assert any("not diagnoses" in n for n in out["notes"])
+    assert tools.call_tool("rare_candidates", {"sample": "S1", "gene": "genea"})["total"] == 1
+    paged = tools.call_tool("rare_candidates", {"sample": "S1", "limit": 1})
+    assert paged["truncated"] is True and len(paged["rows"]) == 1
+
+    got = web.get("/api/samples/S1/candidates").json()
+    assert got["available"] is True and [r["gene"] for r in got["rows"]] == ["GENEH", "GENEA"]
+    assert got["run"]["by_tier"]["lead"] == 1 and got["run"]["version"] == "candidates v1"
+    assert [r["gene"] for r in web.get("/api/samples/S1/candidates?tier=look").json()["rows"]] == ["GENEA"]
+    assert web.get("/api/samples/S9/candidates").status_code == 404
+
+
+def test_missing_inputs_are_named(tmp_path, monkeypatch):
+    root = synthetic_lake.use(synthetic_lake.build(tmp_path / "data"), monkeypatch)
+    with pytest.raises(RuntimeError, match="csq_all"):
+        candidates.run_candidates("S1")
+    assert not (root / "lake" / "candidates").exists()
+
+
+# --------------------------------------------------------------------------- csq_all on a synthetic GFF
+
+
+GFF = """\
+chr1\tt\tgene\t1000\t5000\t.\t+\t.\tID=gene:G1;Name=GENEP;biotype=protein_coding
+chr1\tt\tmRNA\t1000\t5000\t.\t+\t.\tID=transcript:T1;Parent=gene:G1;biotype=protein_coding;tag=gencode_basic,Ensembl_canonical,MANE_Select;transcript_support_level=1
+chr1\tt\texon\t1000\t1100\t.\t+\t.\tParent=transcript:T1;rank=1
+chr1\tt\texon\t2000\t2100\t.\t+\t.\tParent=transcript:T1;rank=2
+chr1\tt\texon\t3000\t3100\t.\t+\t.\tParent=transcript:T1;rank=3
+chr1\tt\texon\t4000\t5000\t.\t+\t.\tParent=transcript:T1;rank=4
+chr1\tt\tCDS\t1050\t1100\t.\t+\t0\tParent=transcript:T1
+chr1\tt\tCDS\t2000\t2100\t.\t+\t0\tParent=transcript:T1
+chr1\tt\tCDS\t3000\t3100\t.\t+\t0\tParent=transcript:T1
+chr1\tt\tCDS\t4000\t4100\t.\t+\t0\tParent=transcript:T1
+chr1\tt\tmRNA\t1000\t5000\t.\t+\t.\tID=transcript:T2;Parent=gene:G1;biotype=protein_coding;tag=gencode_basic
+chr1\tt\texon\t1000\t1100\t.\t+\t.\tParent=transcript:T2;rank=1
+chr1\tt\texon\t3000\t3100\t.\t+\t.\tParent=transcript:T2;rank=2
+chr1\tt\texon\t4000\t5000\t.\t+\t.\tParent=transcript:T2;rank=3
+chr1\tt\tgene\t10000\t15000\t.\t-\t.\tID=gene:G2;Name=GENEM;biotype=protein_coding
+chr1\tt\tmRNA\t10000\t15000\t.\t-\t.\tID=transcript:T3;Parent=gene:G2;biotype=protein_coding;tag=gencode_basic,Ensembl_canonical
+chr1\tt\texon\t14000\t15000\t.\t-\t.\tParent=transcript:T3;rank=1
+chr1\tt\texon\t12000\t12100\t.\t-\t.\tParent=transcript:T3;rank=2
+chr1\tt\texon\t10000\t10100\t.\t-\t.\tParent=transcript:T3;rank=3
+"""
+BCSQ = """\
+chr1\t500\tA\tG\tnon_coding|LNC1||lncRNA
+chr1\t2050\tC\tT\tmissense|GENEP|T1|protein_coding|+|20A>20V|2050C>T,intron|GENEP||protein_coding
+chr1\t3010\tC\tT\tstop_gained|GENEP|T1|protein_coding|+|60Q>60*|3010C>T,stop_gained|GENEP|T2|protein_coding|+|30Q>30*|3010C>T
+chr1\t3080\tC\tT\tstop_gained|GENEP|T1|protein_coding|+|80Q>80*|3080C>T,stop_gained|GENEP|T2|protein_coding|+|50Q>50*|3080C>T
+chr1\t4050\tC\tT\tstop_gained|GENEP|T1|protein_coding|+|100Q>100*|4050C>T,stop_gained|GENEP|T2|protein_coding|+|70Q>70*|4050C>T
+chr1\t12010\tG\tA\tstop_gained|GENEM|T3|protein_coding|-|50R>50*|12010G>A
+chr1\t12090\tG\tA\tstop_gained|GENEM|T3|protein_coding|-|20R>20*|12090G>A
+"""
+
+
+def test_csq_all_table_flags_transcripts_and_nmd_escape(tmp_path, monkeypatch):
+    from genomemo import db
+    from genomemo.ingest import csq_all
+
+    gff = tmp_path / "all.gff3.gz"
+    with gzip.open(gff, "wt") as f:
+        f.write(GFF)
+    tsv = tmp_path / "bcsq.tsv"
+    tsv.write_text(BCSQ)
+    monkeypatch.setattr(csq_all, "ALL_GFF", gff)
+    monkeypatch.setattr(csq_all, "LAKE", tmp_path / "lake")
+    monkeypatch.setattr(db, "META_DIR", tmp_path / "lake" / "_meta")
+    monkeypatch.setattr(csq_all, "latest_gff", lambda: (gff, "synthetic"))
+    stats = csq_all.build_table(tsv, 7)
+    assert stats["n_rows"] == 9 and stats["by_impact"] == {"HIGH": 8, "MODERATE": 1}  # MODIFIER rows dropped
+    con = duckdb.connect()
+    got = {(r[0], r[1]): r[2:] for r in con.execute(f"""
+        SELECT pos, transcript_id, is_canonical, is_mane_select, exon_rank, n_exons, nmd_escape, protein_length,
+               n_coding_tx_spanning, tsl
+        FROM read_parquet('{tmp_path}/lake/csq_all/csq_all.parquet')""").fetchall()}  # fmt: skip
+    assert got[(2050, "T1")] == (True, True, 2, 4, None, 117, 2, 1)  # missense: no NMD field; CDS 354 bp
+    assert got[(3010, "T1")][4] is None  # penultimate exon but 90 bp from the junction
+    assert got[(3080, "T1")][2:5] == (3, 4, "penultimate_exon_last_50bp")
+    assert got[(3080, "T2")][2:5] == (2, 3, "penultimate_exon_last_50bp")
+    assert got[(4050, "T1")][4] == "last_exon" and got[(4050, "T2")][0] is False
+    # minus strand: rank 2 of 3, the exon's 3' end is its lowest coordinate
+    assert got[(12010, "T3")][2:5] == (2, 3, "penultimate_exon_last_50bp")
+    assert got[(12090, "T3")][4] is None

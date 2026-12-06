@@ -1,0 +1,13 @@
+genomemo
+Copyright 2026 The genomemo contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The `pgx_genes` section of panels/plain_language.yaml summarises guideline content from CPIC
+(CC0) and from the PharmGKB/ClinPGx annotations of DPWG guidelines and FDA drug labels
+(CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/). These are this project's own
+Chinese summaries, not translations, and PharmGKB does not endorse them. To the extent that
+section is an adaptation of PharmGKB content, it is offered under CC BY-SA 4.0.
+
+This repository contains no genomic data and no third-party database. Every data source is
+downloaded by the user from its publisher and stays under its own terms: see DATA_SOURCES.md.

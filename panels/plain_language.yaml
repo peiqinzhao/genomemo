@@ -1,0 +1,621 @@
+# panels/plain_language.yaml: plain-Chinese wording for the report page (genomemo.report).
+#
+# Sample-independent: explains words, genes and drugs; never anyone's genotype.
+#
+# Sections
+#   glossary      the jargon the UI uses. Keys are referenced from report text as [[key|shown text]]
+#                 and by the <Term> component in the web UI. One or two plain sentences each.
+#   pgx_genes     every gene PharmCAT 3.4 reports: what it does, which kinds of drugs it matters
+#                 for, and what each phenotype means in practice. Genes reported by genotype alone
+#                 (no phenotype) use `genotypes`, keyed by how many non-reference copies were found.
+#                 `population` quotes allele frequencies from gnomAD v4.1 (East Asian) and WBBC
+#                 (Chinese), as held in this project's `freq` table (public data).
+#   phenotype_generic  fallback wording when a gene has no specific text for a phenotype.
+#   drugs         INN (as PharmCAT spells it, lower case) -> Chinese generic name. A drug is left
+#                 out rather than guessed; the UI then shows the English name. Combination
+#                 products ("a / b", "a and b") are translated part by part when every part is here.
+#
+# Sources. Written for this project from the CPIC guideline pages (cpicpgx.org/guidelines), the
+# DPWG guideline summaries and FDA label annotations as served by ClinPGx (PharmGKB), the
+# recommendation text PharmCAT 3.4 returns, and standard Chinese generic names (中国药品通用名称 /
+# 中国药典 usage). Nothing was copied from OwnGenome, SNPedia or other genome apps.
+#
+# Checked 2026-12-05 against: the CPIC statin guideline PDF (files.cpicpgx.org, Clin Pharmacol
+# Ther 2022;111:1007), the CPIC HLA/carbamazepine 2017 PDF and HLA-B*58:01 frequency supplement
+# (allopurinol 2015), and the CPIC / DPWG / FDA recommendation text in PharmCAT 3.4.0
+# (org/pharmgkb/pharmcat/reporter/prescribing_guidance.json, ClinPGx data). `population` numbers
+# re-checked against this project's `freq` table (gnomAD v4.1 East Asian, WBBC).
+# Chinese drug names checked against NMPA 化学仿制药参比制剂目录 (which pairs 通用名 with the
+# English name) and 2020 年版《中国药典》二部目录; the per-name source is in a comment below.
+# Re-audited 2026-12-05: every phenotype / genotype sentence in `pgx_genes` was compared with all
+# CPIC, DPWG and FDA rows for that gene in PharmCAT 3.4.0's prescribing_guidance.json. Where the
+# sources disagree, the sentence names each one. Rule: never state the mildest position as "the
+# guideline", never drop a contraindication or a "choose another drug" to a "tell your doctor".
+#
+# Attribution. The `pgx_genes` sentences summarise guideline content: CPIC guidelines (CPIC®,
+# CC0; subject to updates, current version at ClinPGx) and DPWG guideline and FDA label
+# annotations from PharmGKB/ClinPGx (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).
+# They are this project's own Chinese summaries, not translations, and PharmGKB does not endorse
+# them. To the extent they count as adaptations of PharmGKB content, the `pgx_genes` section is
+# offered under CC BY-SA 4.0. See DATA_SOURCES.md.
+#
+# The guideline recommendation itself is always quoted in English by the report; the sentences
+# here explain, they do not replace it.
+
+version: "2026.12.05"
+
+glossary:
+  variant:
+    term: 变异
+    text: DNA 序列上与参考序列不同的地方。每个人都有几百万个变异，绝大多数是无害的个体差异。
+  reference:
+    term: 参考序列
+    text: 用来比对的一份标准人类 DNA 序列（GRCh38）。它只是一个坐标系：参考序列上的碱基不一定是“正常”或最常见的那种。
+  allele:
+    term: 等位基因
+    text: 同一个位置上可能出现的不同版本。除性染色体和线粒体 DNA 外，每个位置都有两份，一份来自父亲，一份来自母亲。
+  genotype:
+    term: 基因型
+    text: 你在某个位置上两份拷贝各是什么版本，例如“两份都是参考型”或“一份带有变异”。
+  het:
+    term: 杂合
+    text: 两份拷贝中只有一份带有这个变异，另一份是参考序列。
+  hom:
+    term: 纯合
+    text: 两份拷贝都带有同一个变异。
+  hemi:
+    term: 半合子
+    text: 这个区域只有一份拷贝（例如男性的 X 染色体），这一份带有变异。
+  carrier:
+    term: 携带者
+    text: 带有一份隐性遗传病的致病变异。本人通常不受影响；如果伴侣也携带同一基因的致病变异，每个孩子有 1/4 的概率患病。
+  dominant:
+    term: 显性遗传
+    text: 一份致病变异就可能发病。是否发病、何时发病和轻重因病而异。
+  recessive:
+    term: 隐性遗传
+    text: 两份拷贝都有致病变异才会发病；只有一份时是携带者，通常不受影响。
+  semidominant:
+    term: 半显性
+    text: 一份致病变异可能表现为较轻的形式，两份则为完整的形式。
+  pathogenic:
+    term: 致病 / 可能致病
+    text: ClinVar 中实验室或专家组根据证据给出的分类。“致病”表示证据充分，“可能致病”表示证据较强但还不完全确定。
+  vus:
+    term: 意义不明
+    text: 现有证据不足以判断这个变异是否致病。这类变异不应被当作诊断依据。
+  clinvar:
+    term: ClinVar
+    text: 美国国立卫生研究院维护的公开数据库，汇集世界各地实验室对变异临床意义的判断。这份报告只能解读 ClinVar 已经收录的变异。
+  stars:
+    term: 星级
+    # Star mapping per ClinVar review_status: 1 star = single submitter with criteria, or several
+    # submitters whose classifications conflict (see the `clinvar` table's review_status values)
+    text: ClinVar 用 0 到 4 颗星表示一条分类的审核程度：0 星没有说明依据，1 星只有一个提交者（或多个提交者意见不一致），2 星为多个提交者意见一致，3 星为专家组审核，4 星为实践指南。
+  frequency:
+    term: 人群频率
+    text: 某个变异在人群中出现的比例。在人群中常见的变异，一般不会导致严重的单基因病。这里优先看东亚人群和中国人群的数据。
+  callable:
+    term: 可评估区域
+    text: 测序质量足够、可以下结论的基因组区域。在区域内“没有发现变异”可以读作与参考序列相同；区域之外只能说“不知道”。
+  penetrance:
+    term: 外显率
+    text: 携带致病变异的人中，真正发病的比例。外显率低表示很多携带者终生不发病。
+  phase:
+    term: 相位
+    text: 两个变异是在同一份拷贝上，还是分别在两份拷贝上。短读长测序通常不能直接判断，这会影响某些结论。
+  biallelic:
+    term: 两份拷贝都受影响
+    text: 一个基因的两份拷贝都带有致病变异，这是隐性遗传病发病的条件。
+  pgx:
+    term: 药物基因组学
+    text: 研究基因如何影响药物效果和副作用的学科。结论用于帮助医生选药和定剂量。
+  metabolizer:
+    term: 代谢型
+    text: 由药物代谢基因推断出的酶活性水平：正常、中间（偏低）、慢（很低或没有）、快或超快（偏高）。它影响药物在体内停留多久、浓度多高。
+  diplotype:
+    term: 双倍型
+    text: 药物基因常用 *1、*3 这样的“星号”名称标记不同版本的基因，两份拷贝的组合（例如 *1/*3）叫双倍型。*1 通常指没有发现已知功能变异的版本。
+  guideline:
+    term: 用药指南
+    # CPIC is an international consortium (PharmGKB + PGRN), not a US government body: cpicpgx.org/about
+    text: CPIC（临床药物基因组学实施联盟）和 DPWG（荷兰药物基因组学工作组）根据证据发布的按基因型用药建议；美国 FDA 的药品说明书中也有相关内容。
+  default_phenotype:
+    term: 默认结果
+    text: 某些基因在没有发现已知变异时，PharmCAT 会打印一个固定的结果（例如 CFTR “ivacaftor non-responsive”），它不是一项发现。
+  incomplete:
+    term: 部分位点缺失
+    text: 判定这个基因所需的位点中，有一部分不在可评估区域内。如果那里有变异，结论可能改变。
+  cnv:
+    term: 拷贝数与结构变异
+    text: 大片段 DNA 的缺失、重复或倒位，例如整个基因少了一份或多了一份。这份数据（小变异列表）看不到它们。
+  hla:
+    term: HLA 分型
+    text: 免疫系统的“身份标签”基因。某些 HLA 类型与严重的药物过敏反应有关，需要专门工具从原始测序数据判定。
+  repeat:
+    term: 重复扩增
+    text: 一小段 DNA 重复次数异常增多导致的疾病，例如亨廷顿病、脆性 X 综合征。这份数据无法反映重复次数。
+  pseudogene:
+    term: 假基因
+    text: 与真基因非常相似但没有功能的 DNA 片段。短读长测序难以区分两者，这些基因上的结果不可靠或缺失。
+  mito:
+    term: 线粒体 DNA
+    text: 细胞里线粒体自带的一小段 DNA，只从母亲遗传。它的分析需要专门的流程。
+  lof:
+    term: 可能使基因失效的变异
+    text: 让蛋白质提前终止、打乱遗传密码（移码）或破坏剪接位点的变异，通常会让这一份基因失去功能。它是否致病，还要看这个基因少一份正常拷贝会不会致病。
+  alphamissense:
+    term: AlphaMissense
+    text: Google DeepMind 发布的计算机模型，为每一种单个氨基酸的替换打出 0 到 1 的“可能有害”分数。它是辅助证据，单凭它不能判定一个变异致病。
+  acmg_sf:
+    term: ACMG 主动报告基因
+    text: 美国医学遗传学与基因组学学会（ACMG）列出的一组基因（v3.3 共 84 个）。它们的致病变异有明确的预防或治疗手段，建议测序时主动告知。
+  risk_factor:
+    term: 风险因子
+    text: 与某种疾病的风险升高相关的常见变异。单个风险因子的影响通常很小，不等于会患病。
+  odds_ratio:
+    term: 比值比（OR）
+    text: 研究中衡量风险大小的数字。OR 1.2 大致表示携带者患病的几率比不携带者高约 20%，并不是说患病的概率是 20%。
+  confidence_solid:
+    term: 确定
+    text: 基因型是直接测到的（或在可评估区域内确认与参考序列相同），而且解读的证据强。
+  confidence_fairly:
+    term: 比较确定
+    text: 基因型或解读中有一项不够直接，例如由多个位点推断出的类型，或证据强度中等。读作“很可能”。
+  confidence_hint:
+    term: 仅是线索
+    text: 证据有限，或者依赖推定（相位推定、位点缺失）。只能当作一种可能性，不宜据此做决定。
+  confidence_unknown:
+    term: 无法判断
+    text: 数据缺失或这类检查做不到，所以不知道。这不是“正常”，也不是“没有”。
+
+phenotype_generic:
+  Normal Metabolizer: 酶活性正常，药物按常规速度代谢。
+  Intermediate Metabolizer: 酶活性比常见水平低，相关药物在体内清除得慢一些。
+  Likely Intermediate Metabolizer: 酶活性可能偏低。
+  Poor Metabolizer: 酶活性很低或基本没有，相关药物在体内清除得很慢（或无法被激活）。
+  Likely Poor Metabolizer: 酶活性可能很低。
+  Rapid Metabolizer: 酶活性比常见水平高，相关药物清除得快一些。
+  Ultrarapid Metabolizer: 酶活性很高，相关药物清除得很快（或被激活得很快）。
+  Normal Function: 这个蛋白的功能正常。
+  Increased Function: 这个蛋白的功能比常见水平高。
+  Decreased Function: 这个蛋白的功能比常见水平低。
+  Possible Decreased Function: 这个蛋白的功能可能偏低。
+  Poor Function: 这个蛋白的功能很低。
+  Indeterminate: 无法从现有位点确定活性水平。
+
+pgx_genes:
+  ABCG2:
+    # CPIC statins 2022 Table 3 (rosuvastatin by ABCG2) + DPWG allopurinol (1.25x / 1.4x dose)
+    what: 一个“外排泵”：把尿酸排到肠道和尿里，也影响一些药物（例如瑞舒伐他汀）被吸收和排出的多少。
+    drugs: 瑞舒伐他汀；别嘌醇的剂量
+    phenotypes:
+      Normal Function: 转运功能正常：瑞舒伐他汀按常规起始剂量；别嘌醇，指南对这种类型没有特别建议。
+      Decreased Function: 转运功能偏低：瑞舒伐他汀在体内的量比一般人多，降脂效果可能更强一些；指南认为肌肉副作用的风险尚不清楚，起始剂量仍按常规。别嘌醇则要用到比常规稍高的剂量，才能把尿酸降到目标。
+      Poor Function: 转运功能明显偏低：瑞舒伐他汀在体内的量明显偏多，指南建议起始剂量不超过 20 mg，需要更高剂量时换药或加用非他汀类降脂药；如果 SLCO1B1 的转运功能也偏低，起始剂量的上限降到 10 mg。别嘌醇则要用到常规剂量的 1.4 倍（荷兰指南 DPWG），才能把尿酸降到目标。
+    population: 功能降低的 Q141K（rs2231142 T）在东亚人中频率约 28–30%，比欧洲人高得多。
+  CACNA1S:
+    what: 肌肉细胞中的一个钙通道。少数罕见变异会让人在使用某些吸入麻醉药或琥珀胆碱时发生恶性高热，这是一种危险的麻醉反应。
+    drugs: 吸入麻醉药（七氟烷、地氟烷等）和琥珀胆碱
+    phenotypes:
+      Uncertain Susceptibility: 在检测的位点中没有发现已知的恶性高热易感变异。这是默认结果，不能排除未检测的变异。
+      Malignant Hyperthermia Susceptibility: 带有已知的恶性高热易感变异：任何手术麻醉前都要告诉麻醉医生，指南建议避免强效吸入麻醉药和琥珀胆碱。
+  CFTR:
+    # ivacaftor has no official Chinese generic name (not in the NMPA catalogue, 中国药典 or NRDL),
+    # so it is written in English here, as the drug table does.
+    what: 与囊性纤维化有关的氯离子通道基因。药物 ivacaftor（一种治疗囊性纤维化的药，国内尚无中文通用名）只对带有特定 CFTR 变异的囊性纤维化患者有效。
+    drugs: ivacaftor（只用于囊性纤维化患者）
+    phenotypes:
+      ivacaftor non-responsive in CF patients: 没有发现让 ivacaftor 适用的 CFTR 变异。这是 PharmCAT 的默认结果，不是一项发现，也不说明你是否为囊性纤维化携带者。
+      ivacaftor responsive in CF patients: 带有让 ivacaftor 适用的 CFTR 变异（只对囊性纤维化患者有意义）。
+  CYP2B6:
+    # CPIC efavirenz (2019) and CPIC sertraline/SSRI recommendations, via PharmCAT 3.4.0
+    what: 肝脏中的代谢酶，参与抗艾滋病毒药依非韦伦和抗抑郁药舍曲林等药物的代谢。
+    drugs: 依非韦伦、舍曲林
+    phenotypes:
+      Normal Metabolizer: 酶活性正常。
+      Intermediate Metabolizer: 酶活性偏低：依非韦伦在体内的量比一般人高，头晕、睡不好等神经系统副作用更容易出现，美国 CPIC 指南建议考虑把起始剂量从 600 mg 降到 400 mg；荷兰指南（DPWG）则建议先按常规剂量用，出现副作用时测血药浓度，需要时再减量。舍曲林可以按常规剂量开始，加量慢一些，维持剂量也低一些。
+      Poor Metabolizer: 酶活性很低：依非韦伦在体内的量明显偏高，头晕、失眠等副作用明显更常见，也更容易因此停药。美国 CPIC 指南建议考虑用 400 mg 或 200 mg 的较低起始剂量；美国 FDA 的说明书还提示心电图 QT 间期延长的风险升高。用舍曲林时，CPIC 建议起始剂量低一些、加量慢一些、维持剂量比常规低约四分之一，或者换用不主要靠这个酶代谢的抗抑郁药。
+      Rapid Metabolizer: 酶活性偏高：依非韦伦的浓度略低于一般人，指南仍建议按常规剂量使用。
+      Ultrarapid Metabolizer: 酶活性很高：依非韦伦的浓度略低于一般人，指南仍建议按常规剂量使用。
+  CYP2C19:
+    what: 肝脏中的代谢酶。抗血小板药氯吡格雷要靠它才能变成有效成分；它也负责清除奥美拉唑等抑酸药、西酞普兰等抗抑郁药和抗真菌药伏立康唑。
+    drugs: 氯吡格雷、质子泵抑制剂（奥美拉唑等）、部分抗抑郁药、伏立康唑
+    phenotypes:
+      Normal Metabolizer: 酶活性正常。
+      Intermediate Metabolizer: 酶活性偏低：氯吡格雷要靠这个酶才能变成有效成分，所以激活得少，抗血小板效果可能不足。放过心脏支架或得过急性冠脉综合征（心肌梗死或不稳定型心绞痛）的人，美国 CPIC 指南（强推荐）建议尽量不用常规剂量（75 mg）的氯吡格雷，改用 prasugrel 或 ticagrelor；得过脑梗或短暂性脑缺血发作（TIA）的人，CPIC 建议考虑换用同类的其他药。荷兰指南（DPWG）对支架、脑梗和 TIA 建议换药或把剂量加倍到每天 150 mg，其他用途不需要调整。美国 FDA 的说明书提示考虑换用其他同类抗血小板药。另外，部分抗抑郁药和抑酸药在体内的浓度会偏高。
+      Poor Metabolizer: 酶基本没有活性：氯吡格雷几乎不能被激活，指南建议换用其他抗血小板药；抑酸药和部分抗抑郁药浓度会明显偏高；伏立康唑浓度过高，指南建议首选其他抗真菌药。
+      Rapid Metabolizer: 酶活性偏高，相关药物清除得快一些。抑酸药按常规剂量开始，治疗幽门螺杆菌感染或糜烂性食管炎时指南建议考虑加量。西酞普兰和艾司西酞普兰按常规剂量开始，效果不够时考虑加量或换药；阿米替林等三环类抗抑郁药，美国 CPIC 指南建议考虑换药。伏立康唑浓度容易偏低，指南建议首选其他抗真菌药。
+      Ultrarapid Metabolizer: 酶活性很高，相关药物清除得很快。抑酸药按常规剂量可能效果不够，指南建议加量（美国 CPIC 指南建议起始剂量加倍）。抗抑郁药西酞普兰和艾司西酞普兰，CPIC（强推荐）建议考虑换用不主要靠这个酶代谢的药；荷兰指南（DPWG）建议避免使用艾司西酞普兰，对西酞普兰则认为不需要调整。阿米替林等三环类抗抑郁药，CPIC 也建议考虑换药。伏立康唑浓度容易偏低，指南建议首选其他抗真菌药。
+      Likely Intermediate Metabolizer: 酶活性可能偏低。指南对这种结果的建议与“酶活性偏低”相同：氯吡格雷激活得少，放过心脏支架或得过急性冠脉综合征（心肌梗死或不稳定型心绞痛）的人，美国 CPIC 指南（强推荐）建议尽量不用常规剂量（75 mg）的氯吡格雷，改用 prasugrel 或 ticagrelor；得过脑梗或短暂性脑缺血发作（TIA）的人，CPIC 建议考虑换用同类的其他药。荷兰指南（DPWG）对支架、脑梗和 TIA 建议换药或把剂量加倍到每天 150 mg，其他用途不需要调整。美国 FDA 的说明书提示考虑换用其他同类抗血小板药。
+      Likely Poor Metabolizer: 酶活性可能很低。指南对这种结果的建议与“酶基本没有活性”相同：氯吡格雷几乎不能被激活，美国 CPIC 指南和荷兰指南（DPWG）都建议放过心脏支架、得过急性冠脉综合征（心肌梗死或不稳定型心绞痛）、脑梗或 TIA 的人尽量避免使用它，改用其他抗血小板药；美国 FDA 的说明书也提示考虑换药。
+    population: 功能丧失的 *2 在东亚人中频率约 30%，*3 约 5–9%；东亚人中慢代谢型约占七分之一，比欧洲人常见得多。
+  CYP2C9:
+    # Drugs with a CPIC/DPWG/FDA entry in PharmCAT 3.4.0: warfarin, phenytoin/fosphenytoin, NSAIDs
+    # (celecoxib, flurbiprofen, ibuprofen, lornoxicam, meloxicam, piroxicam, tenoxicam), nateglinide,
+    # fluvastatin, siponimod. Sulfonylureas are not among them, so they are no longer named here.
+    what: 肝脏中的代谢酶，负责清除华法林、苯妥英、多种止痛消炎药（塞来昔布、布洛芬、美洛昔康等），也参与降糖药那格列奈的代谢。
+    drugs: 华法林、苯妥英、非甾体抗炎药、那格列奈
+    phenotypes:
+      Normal Metabolizer: 酶活性正常。
+      Intermediate Metabolizer: 酶活性偏低：相关药物在体内停留更久，副作用风险升高。偏低分两档，建议不一样。轻度偏低（活性分 1.5，例如 *1/*2）时，止痛消炎药和苯妥英按常规剂量开始。明显偏低（活性分 1.0，例如 *1/*3）时，美国 CPIC 指南建议布洛芬、塞来昔布等止痛消炎药从最低剂量开始，美洛昔康用最低起始剂量的一半，吡罗昔康和 tenoxicam 换用不经这个酶代谢的药，苯妥英的维持剂量减少约四分之一。用华法林时，荷兰指南（DPWG）对两档都建议起始剂量用常规的 65%。
+      Poor Metabolizer: 酶活性很低：相关药物浓度会明显偏高，指南对多种药物建议明显减量或换药。
+    population: 功能降低的 *3 在东亚人中频率约 3–5%；欧洲人常见的 *2 在东亚人中几乎没有。
+  CYP2D6:
+    what: 肝脏中的代谢酶，参与约四分之一常用药的代谢。止痛药可待因和曲马多要靠它才能起效；它也影响他莫昔芬、多种抗抑郁药和抗精神病药、美托洛尔、昂丹司琼等。
+    drugs: 可待因、曲马多、他莫昔芬、多种抗抑郁和抗精神病药、部分心血管药
+    phenotypes:
+      # CPIC codeine: IM = label dosing, switch to a non-tramadol opioid if it does not work;
+      # PM = avoid codeine/tramadol. CPIC tamoxifen PM: consider an aromatase inhibitor instead.
+      Normal Metabolizer: 酶活性正常。
+      Intermediate Metabolizer: 酶活性偏低：可待因、曲马多可以按常规剂量用，但止痛效果可能不够；若效果不好，指南建议换用不依赖这个酶的止痛药。他莫昔芬的效果也可能不足：美国 CPIC 指南建议考虑改用芳香化酶抑制剂等其他内分泌治疗；荷兰指南（DPWG）建议换药，或测活性代谢物的浓度后把剂量提高到 1.5 到 2 倍。
+      Poor Metabolizer: 酶基本没有活性：可待因、曲马多几乎无效，指南建议换用其他止痛药；他莫昔芬效果可能不足，指南建议考虑芳香化酶抑制剂等其他内分泌治疗；其他相关药物浓度偏高。
+      Ultrarapid Metabolizer: 酶活性很高：可待因、曲马多会过快转化成强效成分，有中毒风险，指南建议避免。
+    if_not_called: 需要用到可待因、曲马多、他莫昔芬或某些抗抑郁、抗精神病药时，可以请医生考虑做 CYP2D6 临床检测。
+  CYP3A4:
+    # DPWG quetiapine is the only CYP3A4 recommendation PharmCAT 3.4.0 carries: IM = no action
+    # (about 20% higher level, clinical meaning unknown); PM = 3.2x higher level.
+    what: 肝脏和肠道中代谢药物最多的酶之一。这份报告里，它只用于抗精神病药喹硫平。
+    drugs: 喹硫平
+    phenotypes:
+      Normal Metabolizer: 酶活性正常。
+      Intermediate Metabolizer: 酶活性偏低：喹硫平在体内的量约高两成，指南认为这点差别的临床意义不清楚，不需要因此调整用药。
+      Poor Metabolizer: 酶活性很低：喹硫平在体内的量约为一般人的三倍。指南建议用于抑郁时改用其他药，用于其他适应症时剂量降到常规的三成左右。
+  CYP3A5:
+    what: 与 CYP3A4 相似的代谢酶，但很多人体内基本不表达。它主要影响器官移植后的抗排斥药他克莫司的剂量。
+    drugs: 他克莫司
+    phenotypes:
+      Poor Metabolizer: 体内基本不表达 CYP3A5。这是东亚人和欧洲人中最常见的类型，他克莫司的常规起始剂量就是按这种类型制定的，所以指南建议按常规剂量开始并监测血药浓度。
+      Intermediate Metabolizer: 表达一部分 CYP3A5：他克莫司清除较快，常规剂量可能达不到目标浓度，指南建议把起始剂量提高到常规的 1.5 到 2 倍（总量不超过每天 0.3 mg/kg），并监测血药浓度。
+      Possible Intermediate Metabolizer: 可能表达一部分 CYP3A5。指南对这种结果的建议与“表达一部分”相同：他克莫司清除较快，指南建议把起始剂量提高到常规的 1.5 到 2 倍（总量不超过每天 0.3 mg/kg），并监测血药浓度。
+      Normal Metabolizer: 表达 CYP3A5：他克莫司清除较快，指南建议把起始剂量提高到常规的 1.5 到 2 倍（总量不超过每天 0.3 mg/kg），并监测血药浓度。
+    population: 不表达型 *3 在东亚人中频率约 70–74%，约一半的东亚人两份都是 *3。
+  CYP4F2:
+    what: 参与维生素 K 代谢的酶，对华法林的剂量有小幅影响。
+    drugs: 华法林
+    # The report counts non-reference copies, and PharmCAT defines 20 CYP4F2 alleles, so the text
+    # must not claim the copies are *3; only *3 (rs2108622) is used by the warfarin dose algorithms.
+    genotypes:
+      0: 没有发现 CYP4F2 的变异型：不需要因为这个基因调整华法林剂量。
+      1: 带有一份 CYP4F2 变异型：如果是常见的 *3，华法林需要的剂量可能略高一些，医生按剂量算法计算时会用到。
+      2: 带有两份 CYP4F2 变异型：如果是常见的 *3，华法林需要的剂量可能略高一些，医生按剂量算法计算时会用到。
+  DPYD:
+    # CPIC fluorouracil/capecitabine; DPWG also covers tegafur and the antifungal flucytosine
+    what: 分解氟尿嘧啶类化疗药（氟尿嘧啶、卡培他滨、替加氟）的关键酶，也参与抗真菌药氟胞嘧啶的代谢。活性低的人用常规剂量时，可能出现严重甚至危及生命的毒性。
+    drugs: 氟尿嘧啶类化疗药、氟胞嘧啶
+    phenotypes:
+      Normal Metabolizer: 在检测的位点中酶活性正常。
+      Intermediate Metabolizer: 酶活性偏低：用常规剂量的氟尿嘧啶类药物时严重毒性风险升高，指南建议起始剂量减半，再按耐受情况调整。
+      Poor Metabolizer: 酶活性很低或没有：指南建议避免使用氟尿嘧啶类药物；荷兰指南（DPWG）还建议避免使用抗真菌药氟胞嘧啶。
+  F2:
+    # FDA labels of avatrombopag and lusutrombopag name Prothrombin 20210A as a thrombotic risk factor
+    what: 凝血酶原基因。G20210A 变异会增加静脉血栓风险，含雌激素的避孕药或激素治疗、以及某些升血小板药会进一步增加这一风险。
+    drugs: 升血小板药（阿伐曲泊帕、芦曲泊帕）
+    genotypes:
+      0: 没有发现凝血酶原 G20210A。
+      1: 带有一份凝血酶原 G20210A：静脉血栓风险升高。阿伐曲泊帕、芦曲泊帕这两种升血小板药的说明书要求用药前把这个血栓风险考虑进去。含雌激素的避孕药或激素治疗也会增加血栓风险，用之前同样应告诉医生（这一点是一般的医学知识，本报告的用药数据库里没有针对这个基因的条目）。
+      2: 带有两份凝血酶原 G20210A：静脉血栓风险明显升高。阿伐曲泊帕、芦曲泊帕这两种升血小板药的说明书要求用药前把这个血栓风险考虑进去。含雌激素的避孕药或激素治疗也会增加血栓风险，用之前同样应告诉医生（这一点是一般的医学知识，本报告的用药数据库里没有针对这个基因的条目）。
+    population: G20210A 在东亚人中极为罕见。
+  F5:
+    # FDA labels: combined hormonal contraceptives (inherited hypercoagulopathy = contraindication),
+    # avatrombopag, eltrombopag, lusutrombopag name Factor V Leiden as a thrombotic risk factor
+    what: 凝血因子 V 基因。Factor V Leiden 变异会增加静脉血栓风险，含雌激素的药物和某些升血小板药会进一步增加这一风险。
+    drugs: 含雌激素的药物（避孕药、激素治疗）、升血小板药（阿伐曲泊帕、艾曲泊帕、芦曲泊帕）
+    genotypes:
+      0: 没有发现 Factor V Leiden。
+      1: 带有一份 Factor V Leiden：静脉血栓风险升高。美国 FDA 的说明书把“遗传性高凝状态”（Factor V Leiden 属于这一类）列为两种含雌激素药物的禁忌，也就是不应使用：炔雌醇/诺孕曲明避孕贴片，以及瑞卢戈利/雌二醇/醋酸炔诺酮复方。三种升血小板药（阿伐曲泊帕、艾曲泊帕、芦曲泊帕）的说明书要求用药前把这个血栓风险考虑进去。用这些药之前一定要告诉医生你带有这个变异。
+      2: 带有两份 Factor V Leiden：静脉血栓风险明显升高。美国 FDA 的说明书把“遗传性高凝状态”（Factor V Leiden 属于这一类）列为两种含雌激素药物的禁忌，也就是不应使用：炔雌醇/诺孕曲明避孕贴片，以及瑞卢戈利/雌二醇/醋酸炔诺酮复方。三种升血小板药（阿伐曲泊帕、艾曲泊帕、芦曲泊帕）的说明书要求用药前把这个血栓风险考虑进去。用这些药之前一定要告诉医生你带有这个变异。
+    population: Factor V Leiden 在东亚人中极为罕见。
+  G6PD:
+    what: 红细胞里保护细胞免受氧化损伤的酶。缺乏的人（在中国常被称为“蚕豆病”）吃蚕豆或用某些药物后可能发生溶血（红细胞被破坏），但并不是每个缺乏的人都会发作。基因在 X 染色体上，男性只有一份。
+    # tafenoquine and rasburicase have no official Chinese generic name, so they stay in English
+    drugs: 伯氨喹、氨苯砜、亚甲蓝、呋喃妥因、氯喹、部分磺胺类和降糖药，以及 tafenoquine（抗疟药）、rasburicase（降尿酸药）等
+    phenotypes:
+      Normal: 酶活性正常。
+      Deficient: G6PD 缺乏：一些药物会诱发溶血。指南建议避免其中多数（如氨苯砜、亚甲蓝、rasburicase；伯氨喹在治疗疟疾时有专门的用法）；个别药物（如呋喃妥因）可以按常规剂量谨慎使用，同时监测有没有贫血。用药前一定告诉医生。
+      Indeterminate: 无法从检测的位点确定 G6PD 活性。指南要求直接测酶活性，再按测得的结果用药。
+      Variable: 酶活性可能正常也可能偏低（常见于女性杂合），需要做酶活性检测才能确定。
+      Deficient with CNSHA: 严重的 G6PD 缺乏，伴慢性溶血：需要在医生指导下严格避免相关药物。
+    # CPIC G6PD: for Variable (and Indeterminate) the guideline requires measuring enzyme activity;
+    # genotype does not replace the enzyme test. Southern-China prevalence: well documented.
+    if_not_called: G6PD 缺乏在中国南方较常见（广东、广西、海南、云南等地更多）。基因检测不能代替酶活性检测：需要用伯氨喹、氨苯砜、亚甲蓝、呋喃妥因等药，或 tafenoquine、rasburicase 之前，先做一次 G6PD 酶活性检测（常规血液检查）最可靠。
+  HLA-A:
+    what: 免疫系统的“身份标签”基因之一。HLA-A*31:01 与卡马西平引起的严重皮肤过敏反应有关。
+    drugs: 卡马西平
+    if_not_called: 需要用卡马西平时，可以请医生考虑与 HLA-B 一起检测。
+  HLA-B:
+    # CPIC: *15:02 -> do not start carbamazepine / oxcarbazepine / phenytoin (strong); *58:01 ->
+    # allopurinol contraindicated; *57:01 -> abacavir not recommended. DPWG also links *15:02 to
+    # lamotrigine (avoid if an alternative exists) and *57:01 to flucloxacillin liver injury.
+    what: 免疫系统的“身份标签”基因之一。HLA-B*15:02 与卡马西平、奥卡西平引起的严重皮肤反应（Stevens-Johnson 综合征）关系最密切，与苯妥英、拉莫三嗪也相关；HLA-B*58:01 与别嘌醇引起的严重皮肤反应密切相关；HLA-B*57:01 与阿巴卡韦过敏相关。
+    drugs: 卡马西平、奥卡西平、苯妥英、拉莫三嗪、别嘌醇、阿巴卡韦
+    # Frequencies: CPIC HLA/carbamazepine 2017 (HLA-B*15:02 ~6.9% of alleles in East Asians, much
+    # lower in Japan <1% and Korea <2.5%); CPIC allopurinol 2015 supplement Table S2 (HLA-B*58:01
+    # ~3-17% of alleles across Han Chinese cohorts, mostly 6-11% -> carrier rate about 12-21%).
+    if_not_called: 这两种类型在中国人中都不算少见：HLA-B*58:01 大约每 5～9 人中有 1 人携带；HLA-B*15:02 在东亚人中比欧洲人常见得多，华南更多，日本和韩国则很少。医生要开卡马西平、奥卡西平、苯妥英、拉莫三嗪或别嘌醇之前，可以请医生安排 HLA-B 检测（这是一项成熟的临床检测）。
+  IFNL3:
+    what: 干扰素 λ3 基因，影响聚乙二醇干扰素加利巴韦林治疗丙肝的效果。现在丙肝多用新型口服药，这一结果的实际意义已经很小。
+    drugs: 聚乙二醇干扰素、利巴韦林（丙肝的旧疗法）
+    genotypes:
+      0: 两份都是有利型（rs12979860 CC）：对干扰素疗法的反应较好。
+      1: 带有一份不利型：对干扰素疗法的反应可能较差。
+      2: 两份都是不利型：对干扰素疗法的反应可能较差。
+  MT-RNR1:
+    what: 线粒体核糖体 RNA 基因。m.1555A>G 等变异会让人在使用氨基糖苷类抗生素（庆大霉素、阿米卡星、链霉素等）后容易发生不可逆的耳聋。
+    drugs: 氨基糖苷类抗生素
+    phenotypes:
+      # CPIC: even at normal risk, use the shortest feasible course with monitoring
+      normal risk of aminoglycoside-induced hearing loss: 没有发现增加氨基糖苷类致聋风险的变异。指南仍建议用常规剂量、尽可能短的疗程，并定期检查听力。
+      increased risk of aminoglycoside-induced hearing loss: 带有增加氨基糖苷类致聋风险的变异：指南建议除非没有其他选择，否则避免氨基糖苷类抗生素。
+      uncertain risk of aminoglycoside-induced hearing loss: 风险不明：指南建议按常规剂量、尽可能短的疗程使用，并定期检查听力。
+    if_not_called: 需要使用氨基糖苷类抗生素（如庆大霉素、阿米卡星）时，可以先问医生是否需要做 MT-RNR1 检测；有亲属用这类药后耳聋的，更应如此。
+  NAT2:
+    what: 肝脏中的 N-乙酰转移酶，给某些药物加上一个化学基团以便排出。它影响抗结核药异烟肼、降压药肼屈嗪和柳氮磺吡啶等。
+    drugs: 肼屈嗪、异烟肼、柳氮磺吡啶等
+    # CPIC hydralazine: rapid AND intermediate get the same advice (start at >=75 mg/day, titrate to
+    # 300 mg; 50-100% higher maintenance dose than poor metabolizers). Poor: start 40-75 mg/day,
+    # caution above 200 mg/day; higher levels mean more effect and more side effects, including
+    # drug-induced lupus. FDA labels: slow acetylators get higher levels of isoniazid too.
+    phenotypes:
+      Rapid Metabolizer: 快乙酰化型：相关药物清除较快。用肼屈嗪时常规剂量可能效果不够，指南建议从较高的起始剂量开始，维持剂量也比慢乙酰化型高出一半到一倍。
+      Intermediate Metabolizer: 中间型：清除速度居中，但仍比慢乙酰化型快。用肼屈嗪时，指南给出的建议与快乙酰化型相同：从较高的起始剂量开始，再按血压调整。
+      Poor Metabolizer: 慢乙酰化型：相关药物清除慢，体内浓度偏高，效果可能更强，副作用也更容易出现。用肼屈嗪时指南建议从较低剂量开始、谨慎加量（高剂量时药物性狼疮等反应的风险上升）；用异烟肼时血药浓度偏高，副作用风险也偏高。
+  NUDT15:
+    what: 帮助清除硫嘌呤类药物（硫唑嘌呤、巯嘌呤、硫鸟嘌呤）活性产物的酶。这类药用于白血病、炎症性肠病、自身免疫病和器官移植。活性低的人用常规剂量时，容易出现严重的骨髓抑制（白细胞急剧下降）。
+    drugs: 硫唑嘌呤、巯嘌呤、硫鸟嘌呤
+    phenotypes:
+      # CPIC thiopurines: intermediate -> 30-80% of the standard starting dose; poor -> azathioprine:
+      # consider a non-thiopurine drug; mercaptopurine for malignancy: 1/10 of the dose, 3 days a week.
+      Normal Metabolizer: 酶活性正常。
+      Intermediate Metabolizer: 酶活性偏低：用常规剂量时骨髓抑制风险升高，指南建议起始剂量降到常规的三到八成，并监测血常规。如果 NUDT15 和 TPMT 两个基因都偏低，要减得更多：美国 CPIC 指南给出的是常规剂量的两成到五成，荷兰指南（DPWG）和美国 FDA 的说明书也都说这种情况需要更大幅度的减量。
+      Possible Intermediate Metabolizer: 酶活性可能偏低：指南对这种结果的建议与“酶活性偏低”相同，起始剂量降到常规的三到八成，并监测血常规。
+      Poor Metabolizer: 酶基本没有活性：用常规剂量会有很高的严重骨髓抑制风险。指南建议换用非硫嘌呤类的药物；必须使用时，剂量要大幅降低（约为常规的十分之一，并改为每周三次）并密切监测血常规。
+    population: 无功能的 R139C（rs116855232 T）在东亚人中频率约 10–12%，约五分之一的东亚人至少带有一份，远比欧洲人常见。
+  RYR1:
+    what: 骨骼肌里的钙释放通道。某些罕见变异会让人在使用吸入麻醉药或琥珀胆碱时发生恶性高热，这是一种危险的麻醉反应。
+    drugs: 吸入麻醉药（七氟烷、地氟烷等）和琥珀胆碱
+    phenotypes:
+      Uncertain Susceptibility: 在检测的位点中没有发现已知的恶性高热易感变异。这是默认结果，不能排除未检测的变异。
+      Malignant Hyperthermia Susceptibility: 带有已知的恶性高热易感变异：任何手术麻醉前都要告诉麻醉医生，指南建议避免强效吸入麻醉药和琥珀胆碱。
+  SLCO1B1:
+    what: 肝细胞上把他汀类降脂药从血液运进肝脏的转运蛋白。功能下降时，他汀（尤其是辛伐他汀）在血液里的浓度升高，肌肉疼痛和肌病的风险升高。
+    drugs: 他汀类降脂药
+    # CPIC statins 2022 Table 2: decreased and possible decreased function get the same advice;
+    # simvastatin -> alternative statin (or <20 mg/day), pitavastatin <=2 mg, pravastatin and
+    # rosuvastatin at the desired dose with awareness above 40 / 20 mg. Poor function: simvastatin
+    # and lovastatin -> alternative statin; pitavastatin <=1 mg, pravastatin <=40 mg, rosuvastatin <=20 mg.
+    phenotypes:
+      Normal Function: 转运功能正常，他汀按常规使用。
+      Increased Function: 转运功能偏高：他汀按常规使用。
+      Decreased Function: 转运功能偏低：他汀（尤其是辛伐他汀、洛伐他汀）在血里的量偏多，肌肉疼痛和肌病的风险升高。指南建议辛伐他汀和洛伐他汀换用其他他汀，一定要用时把剂量限制在每天 20 mg 以内；阿托伐他汀起始剂量不超过 40 mg，匹伐他汀不超过 2 mg；普伐他汀和瑞舒伐他汀按常规起始剂量。
+      Possible Decreased Function: 转运功能可能偏低：指南给出的建议与“转运功能偏低”相同——辛伐他汀、洛伐他汀换药或限制剂量，阿托伐他汀、匹伐他汀限制起始剂量。
+      Poor Function: 转运功能很低：他汀相关肌肉副作用的风险明显升高。指南建议辛伐他汀、洛伐他汀换用其他他汀，其余他汀限制起始剂量（例如瑞舒伐他汀不超过 20 mg）。
+    population: 功能降低相关的 rs4149056 C 在东亚人中频率约 11–14%。
+  TPMT:
+    what: 分解硫嘌呤类药物的酶，与 NUDT15 一起决定这类药的安全剂量。
+    drugs: 硫唑嘌呤、巯嘌呤、硫鸟嘌呤
+    # Same CPIC thiopurine guideline as NUDT15: intermediate -> 30-80% of the standard starting dose
+    phenotypes:
+      Normal Metabolizer: 酶活性正常。
+      Intermediate Metabolizer: 酶活性偏低：用常规剂量时骨髓抑制风险升高，指南建议起始剂量降到常规的三到八成，并监测血常规。如果 NUDT15 和 TPMT 两个基因都偏低，要减得更多：美国 CPIC 指南给出的是常规剂量的两成到五成，荷兰指南（DPWG）和美国 FDA 的说明书也都说这种情况需要更大幅度的减量。
+      Possible Intermediate Metabolizer: 酶活性可能偏低：指南对这种结果的建议与“酶活性偏低”相同，起始剂量降到常规的三到八成，并监测血常规。
+      Poor Metabolizer: 酶基本没有活性：指南建议换用非硫嘌呤类的药物，或在必须使用时大幅减量并密切监测血常规。
+  UGT1A1:
+    what: 肝脏中处理胆红素和部分药物（化疗药伊立替康、抗艾滋病毒药阿扎那韦等）的酶。活性偏低常见，通常只表现为胆红素略高（Gilbert 综合征，一般无害）。
+    drugs: 伊立替康、阿扎那韦等
+    phenotypes:
+      Normal Metabolizer: 酶活性正常。
+      # DPWG irinotecan: no action for intermediate metabolizers (this genotype is common and
+      # standard dosing is built around it); two reduced-function copies -> start at 70% of the dose.
+      # CPIC atazanavir: intermediate = jaundice-related discontinuation unlikely (<1 in 20);
+      # poor = 20-60% chance of jaundice leading to discontinuation.
+      # Caveat: DPWG's "no action" reasoning rests on *28 being common in Western cohorts; the
+      # allele common in East Asia is *6, which has less dosing evidence. Said in the text.
+      Intermediate Metabolizer: 酶活性中度降低：用伊立替康时，荷兰指南（DPWG）认为不需要因此调整用药；美国 FDA 的药品说明书则提示，这类人出现严重中性粒细胞减少的风险也可能升高，治疗期间和之后要密切监测血常规。用阿扎那韦时不需要因此避开这个药，因黄疸而停药的可能性不大（指南估计不到二十分之一）。
+      Poor Metabolizer: 酶活性明显降低：用伊立替康时严重中性粒细胞减少和腹泻的风险升高。荷兰指南（DPWG）建议起始剂量降到常规的七成，耐受后再按中性粒细胞计数加量；美国 FDA 的说明书建议起始剂量至少降一档，并在治疗期间和之后密切监测血常规。用阿扎那韦时两家指南不一致：美国 CPIC 指南（强推荐）认为因黄疸而停药的可能性很高（两成到六成），建议考虑换药；DPWG 只对 *28/*28 这一种组合建议尽量换药，对其他低活性组合（东亚人常见的 *6/*6 属于这一类）认为不需要调整。
+    population: 功能降低的 *6（rs4148323 A）在东亚人中频率约 16%，在欧洲人中很少见。
+  VKORC1:
+    what: 抗凝药华法林的作用靶点。常见的 -1639G>A（rs9923231）变异使这个靶点的量减少，所以带有它的人对华法林更敏感，需要的剂量更低。
+    drugs: 华法林、醋硝香豆素、苯丙香豆素
+    genotypes:
+      0: 两份都是 -1639G 型：华法林通常需要较高的剂量。
+      1: 带有一份 -1639A 型：对华法林的敏感性比 GG 型略高，但差别不大。美国 FDA 说明书的剂量表里，这种类型和 GG 型的预期维持剂量相同（CYP2C9 正常时都是每天 5–7 mg）；荷兰指南（DPWG）认为不需要因此调整。
+      2: 两份都是 -1639A 型：对华法林敏感，通常需要更低的剂量。这是中国人中最常见的类型。
+    population: -1639A（rs9923231 T）在东亚人中频率约 89–91%，约八成的中国人两份都是 A。
+
+drugs:
+  # Checked 2026-12-05 and deliberately left out (no official Chinese generic name found in the
+  # NMPA reference-drug catalogue, 中国药典 2015/2020, the NRDL, or an approved Chinese insert;
+  # the report shows the English name instead). Do not add them back from memory:
+  #   amoxapine, cevimeline, darifenacin, desipramine, dibekacin, ivacaftor, lesinurad,
+  #   nortriptyline, pegloticase, pimozide, protriptyline, rasburicase, tafenoquine, tenoxicam,
+  #   tolazamide, toluidine blue, trimipramine, zuclopenthixol, deuruxolitinib, seladelpar,
+  #   valbenazine, viloxazine, moviprep (a brand-name combination, no 通用名).
+  # amifampridine / amifampridine phosphate: the only pairing found is 参比制剂目录 第六十批
+  #   「磷酸二氨基吡啶片 Amifampridine phosphate tablets」, a chemical-style name with no Chinese
+  #   approval behind it, so it is not used.
+  # flecainide: NMPA documents disagree (参比制剂目录 第五十四批「醋酸氟卡胺片」vs the amiodarone
+  #   label text「氟卡尼」), so no name is used here.
+  abacavir: 阿巴卡韦
+  abrocitinib: 阿布昔替尼
+  acenocoumarol: 醋硝香豆素
+  acetaminophen: 对乙酰氨基酚
+  allopurinol: 别嘌醇
+  amikacin: 阿米卡星
+  amitriptyline: 阿米替林
+  amphetamine: 苯丙胺                 # 精神药品品种目录 2013「苯丙胺 Amfetamine」
+  aripiprazole: 阿立哌唑
+  aripiprazole lauroxil: 月桂酰阿立哌唑  # NMPA 参比制剂目录 第三十批「月桂酰阿立哌唑注射液 Aripiprazole Lauroxil …」
+  articaine: 阿替卡因                  # NMPA 参比制剂目录 第二十三批「阿替卡因肾上腺素注射液」
+  # 中国药典 2020 二部: 维生素C, 维生素C钠 (not 抗坏血酸 / 抗坏血酸钠, which are the chemical names)
+  ascorbic acid (vitamin c), combinations: 维生素 C 复方制剂
+  ascorbic acid (vitamin c), plain: 维生素 C
+  atazanavir: 阿扎那韦
+  atomoxetine: 托莫西汀
+  atorvastatin: 阿托伐他汀
+  avatrombopag: 阿伐曲泊帕
+  azathioprine: 硫唑嘌呤
+  belinostat: 贝林司他             # NMPA 参比制剂目录 第六十二批「注射用贝林司他 Belinostat For Injection」
+  belzutifan: 贝组替凡            # 国家医保药品目录 2026「贝组替凡片」（NMPA 2024 年批准）
+  brexpiprazole: 布瑞哌唑        # NMPA 参比制剂目录 第五十五批「布瑞哌唑片 Brexpiprazole Tablets/Rexulti」
+  brivaracetam: 布立西坦         # NMPA 参比制剂目录 第二十五批「布立西坦注射液 Brivaracetam Solution for Injection」
+  bupivacaine: 布比卡因
+  bupropion hydrochloride: 盐酸安非他酮
+  caffeine: 咖啡因
+  capecitabine: 卡培他滨
+  carbamazepine: 卡马西平
+  carisoprodol: 卡立普多               # 精神药品/海关目录 2025「卡立普多 Carisoprodol」
+  carvedilol: 卡维地洛
+  celecoxib: 塞来昔布
+  chloroquine: 氯喹
+  chlorpropamide: 氯磺丙脲
+  citalopram: 西酞普兰
+  clobazam: 氯巴占
+  clomipramine: 氯米帕明
+  clopidogrel: 氯吡格雷
+  clozapine: 氯氮平
+  codeine: 可待因
+  dabrafenib: 达拉非尼
+  dapsone: 氨苯砜
+  desflurane: 地氟烷                  # 国家医保药品目录 2025/2026「地氟烷」；参比制剂目录 第二十四批
+  deutetrabenazine: 氘丁苯那嗪          # NMPA 参比制剂目录 第五十九批「氘丁苯那嗪片 Deutetrabenazine Tablets」
+  dexlansoprazole: 右兰索拉唑           # 国家医保药品目录 2025/2026「注射用右兰索拉唑」
+  dextromethorphan: 右美沙芬
+  dextromethorphan hydrobromide: 氢溴酸右美沙芬
+  diazepam: 地西泮
+  dihydrocodeine: 双氢可待因
+  dolutegravir: 多替拉韦
+  donepezil: 多奈哌齐
+  doxepin: 多塞平
+  dronabinol: 屈大麻酚                 # 精神药品品种目录 2013「屈大麻酚 Dronabinol」
+  efavirenz: 依非韦伦
+  elagolix: 噁拉戈利              # NMPA 参比制剂目录 第二十七批「噁拉戈利片 Elagolix Tablets/Orilissa」
+  # 2020 年参比制剂目录（第二十六批）用的是「依利格鲁司他」，医保目录和获批产品用「艾格司他」，从后者
+  eliglustat: 艾格司他            # 国家医保药品目录 2024/2025/2026「酒石酸艾格司他胶囊」
+  eltrombopag: 艾曲泊帕
+  enflurane: 恩氟烷
+  epinephrine: 肾上腺素
+  erdafitinib: 厄达替尼                # 获批中文说明书「通用名称：厄达替尼片 / Erdafitinib Tablets」（2025）
+  escitalopram: 艾司西酞普兰
+  esomeprazole: 艾司奥美拉唑      # 中国药典 2020 二部「艾司奥美拉唑镁肠溶片」；NMPA 参比制剂目录 第十批
+  estradiol: 雌二醇
+  ethinyl estradiol: 炔雌醇
+  fesoterodine: 非索罗定               # 参比制剂目录 第二十四批「富马酸非索罗定缓释片」，仅见于两份独立第三方转载
+  flibanserin: 氟班色林                # NMPA 参比制剂目录 第七十六批「氟班色林片 Flibanserin Tablets」
+  flucloxacillin: 氟氯西林
+  flucytosine: 氟胞嘧啶
+  fluorouracil: 氟尿嘧啶
+  fluoxetine: 氟西汀
+  flurbiprofen: 氟比洛芬
+  flutamide: 氟他胺
+  fluvastatin: 氟伐他汀
+  fluvoxamine: 氟伏沙明
+  fosphenytoin: 磷苯妥英               # NMPA 参比制剂目录 第二十九批「磷苯妥英钠注射液」；医保目录 2025
+  galantamine: 加兰他敏
+  gefitinib: 吉非替尼
+  gentamicin: 庆大霉素
+  glimepiride: 格列美脲
+  glipizide: 格列吡嗪
+  glyburide: 格列本脲
+  haloperidol: 氟哌啶醇
+  halothane: 氟烷
+  hydralazine: 肼屈嗪
+  hydrocodone: 氢可酮
+  hydroxychloroquine: 羟氯喹
+  ibuprofen: 布洛芬
+  iloperidone: 伊潘立酮                # NMPA 参比制剂目录 第七十九批「伊潘立酮片 Iloperidone Tablets」
+  imipramine: 丙米嗪
+  irinotecan: 伊立替康
+  isoflurane: 异氟烷
+  isoniazid: 异烟肼
+  kanamycin: 卡那霉素
+  lamotrigine: 拉莫三嗪
+  lansoprazole: 兰索拉唑
+  lidocaine: 利多卡因
+  lofexidine: 洛非西定                 # 中国药典 2020 二部「盐酸洛非西定」；参比制剂目录 第十批
+  lornoxicam: 氯诺昔康
+  lovastatin: 洛伐他汀
+  lusutrombopag: 芦曲泊帕              # NMPA 参比制剂目录 第三十一批「芦曲泊帕片 Lusutrombopag Tablets」
+  mavacamten: 玛伐凯泰                 # NMPA 参比制剂目录 第七十九批「玛伐凯泰胶囊 Mavacamten capsules」
+  meclizine: 美克洛嗪                  # 中国药典 2020 二部「盐酸美克洛嗪」
+  meloxicam: 美洛昔康
+  mepivacaine: 甲哌卡因
+  mercaptopurine: 巯嘌呤
+  methoxyflurane: 甲氧氟烷             # 仅见国药监注〔2001〕187号的检索摘录；与药典的氟烷/恩氟烷/异氟烷系列一致
+  methylene blue: 亚甲蓝
+  metoclopramide: 甲氧氯普胺
+  metoprolol: 美托洛尔
+  mirabegron: 米拉贝隆
+  nalidixic acid: 萘啶酸              # 仅见国药监注〔2001〕187号的检索摘录（「萘啶酸片」）
+  nateglinide: 那格列奈
+  nebivolol: 奈必洛尔                  # NMPA 参比制剂目录 第二十三/四十六批「盐酸奈必洛尔片 Nebivolol Tablets」
+  neomycin: 新霉素
+  netilmicin: 奈替米星
+  nilotinib: 尼洛替尼
+  nitrofurantoin: 呋喃妥因
+  norelgestromin: 诺孕曲明  # NMPA 化学仿制药参比制剂目录 第七十九批「诺孕曲明炔雌醇贴片」
+  norethindrone acetate: 醋酸炔诺酮
+  olanzapine: 奥氮平
+  oliceridine: 奥赛利定                # NMPA 参比制剂目录 第四十九批；医保目录「富马酸奥赛利定注射液」
+  omeprazole: 奥美拉唑
+  ondansetron: 昂丹司琼
+  oxcarbazepine: 奥卡西平
+  oxymetazoline: 羟甲唑啉
+  pantoprazole: 泮托拉唑
+  paromomycin: 巴龙霉素
+  paroxetine: 帕罗西汀
+  pazopanib: 培唑帕尼            # NMPA 参比制剂目录 第四十四批「培唑帕尼片 Pazopanib Tablets/Votrient」
+  peginterferon alfa-2a: 聚乙二醇干扰素 α-2a # 国家医保药品目录 2025「聚乙二醇干扰素α-2a 注射剂」（官方写法无空格）
+  peginterferon alfa-2b: 聚乙二醇干扰素 α-2b
+  perphenazine: 奋乃静
+  phenprocoumon: 苯丙香豆素
+  phenytoin: 苯妥英
+  piroxicam: 吡罗昔康
+  pitavastatin: 匹伐他汀
+  pitolisant: 替洛利生                 # NMPA 参比制剂目录 第七十三批「盐酸替洛利生片 Pitolisant Hydrochloride Tablet」
+  plazomicin: 普拉左米星           # NMPA 参比制剂目录 第六十五批「普拉左米星注射液 PLAZOMICIN SULFATE Injection」
+  pravastatin: 普伐他汀
+  prilocaine: 丙胺卡因
+  primaquine: 伯氨喹
+  procainamide: 普鲁卡因胺
+  propafenone: 普罗帕酮
+  propranolol: 普萘洛尔
+  quetiapine: 喹硫平
+  quinidine: 奎尼丁
+  rabeprazole: 雷贝拉唑
+  raltegravir: 拉替拉韦
+  relugolix: 瑞卢戈利                  # NMPA 参比制剂目录 第七十三批「瑞卢戈利片 Relugolix Tablets」
+  ribavirin: 利巴韦林
+  ribostamycin: 核糖霉素
+  risperidone: 利培酮
+  ropivacaine: 罗哌卡因
+  rosuvastatin: 瑞舒伐他汀
+  sacituzumab govitecan: 戈沙妥珠单抗    # 国家医保局初审通过名单 2023/2024「注射用戈沙妥珠单抗」
+  sertraline: 舍曲林
+  sevoflurane: 七氟烷
+  simvastatin: 辛伐他汀
+  siponimod: 西尼莫德                  # NMPA 参比制剂目录 第六十二批「西尼莫德片 Siponimod Tablets」（国内上市）
+  sodium ascorbate: 维生素 C 钠   # 中国药典 2020 二部「维生素C钠」
+  sodium nitrite: 亚硝酸钠
+  streptomycin: 链霉素
+  succinylcholine: 琥珀胆碱
+  sulfamethoxazole: 磺胺甲噁唑
+  sulfasalazine: 柳氮磺吡啶
+  tacrolimus: 他克莫司
+  tamoxifen: 他莫昔芬
+  tamsulosin: 坦索罗辛
+  tegafur: 替加氟
+  tetrabenazine: 丁苯那嗪
+  tetracaine: 丁卡因
+  thioguanine: 硫鸟嘌呤
+  thioridazine: 硫利达嗪
+  tobramycin: 妥布霉素
+  tolbutamide: 甲苯磺丁脲
+  tolterodine: 托特罗定
+  tramadol: 曲马多
+  trimethoprim: 甲氧苄啶
+  tropisetron: 托烷司琼
+  venlafaxine: 文拉法辛
+  voriconazole: 伏立康唑
+  vortioxetine: 伏硫西汀               # NMPA 参比制剂目录 第二十九/四十六批；获批说明书「氢溴酸伏硫西汀片」
+  warfarin: 华法林

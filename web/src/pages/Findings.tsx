@@ -1,0 +1,418 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router";
+import { useApi } from "../api/client";
+import type { Finding, FindingsResponse } from "../api/types";
+import { ConflictBar } from "../components/clinvar";
+import { Term } from "../components/Term";
+import { Icon } from "../components/Icon";
+import {
+  AfValue,
+  Collapsible,
+  Empty,
+  ErrorState,
+  GenotypeGlyph,
+  Loading,
+  MoreList,
+  NotGenerated,
+  PageHeader,
+  Pill,
+  QualityLine,
+  SigBadge,
+  Stars,
+  VariantLinks,
+} from "../components/ui";
+import * as fmt from "../lib/format";
+import {
+  aaShort,
+  copiesText,
+  csqLabel,
+  MOI_SOURCE,
+  moiLabel,
+  moiList,
+  PATTERN,
+  reasonText,
+  sigLabel,
+  tierBasis,
+  TIERS,
+  ZYGOSITY_SHORT,
+  type TierInfo,
+} from "../lib/labels";
+import { SLink, useSample } from "../lib/sample";
+
+function matches(f: Finding, q: string): boolean {
+  if (!q) return true;
+  const hay = [f.gene, f.rsid, f.conditions, f.consequence, f.aa_change, `${f.chrom}:${f.pos}`, sigLabel(f.sig)]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .every((w) => hay.includes(w));
+}
+
+export default function Findings() {
+  const { sample, meta } = useSample();
+  const id = sample!.id;
+  const { data, error, loading, reload } = useApi<FindingsResponse>(`/api/samples/${id}/findings`);
+  const [q, setQ] = useState("");
+  const source = meta.data?.sources.find((s) => s.name === `findings_${id}`);
+
+  const byTier = useMemo(() => {
+    const m = new Map<string, Finding[]>();
+    for (const f of data?.rows ?? []) {
+      if (!matches(f, q.trim())) continue;
+      const list = m.get(f.tier) ?? [];
+      list.push(f);
+      m.set(f.tier, list);
+    }
+    return m;
+  }, [data, q]);
+
+  const totalAll = data?.rows.length ?? 0;
+  const totalShown = [...byTier.values()].reduce((a, l) => a + l.length, 0);
+  const unknownTiers = [...byTier.keys()].filter((t) => !TIERS.some((x) => x.id === t));
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="临床发现"
+        lead={
+          <>
+            这个样本携带的、在 <Term k="clinvar">ClinVar</Term> 中有记录的变异，按“对你可能意味着什么”分级。规则保守且公开，每一条都写明了它为什么在这一级。
+          </>
+        }
+      >
+        <RulesBox version={source?.version ?? null} />
+      </PageHeader>
+
+      {loading ? <Loading rows={6} /> : null}
+      {error ? <ErrorState error={error} onRetry={reload} /> : null}
+      {data && !data.available ? (
+        <NotGenerated what="临床筛查结果" command={`uv run genomemo screen -s ${id}`} onRecheck={reload} />
+      ) : null}
+
+      {data?.available ? (
+        <>
+          <nav className="tier-nav" aria-label="分级导航">
+            {TIERS.map((t) => {
+              const n = data.rows.filter((r) => r.tier === t.id).length;
+              return (
+                <a key={t.id} href={`#tier-${t.id}`} className={`tier-chip tier-${t.id} ${n ? "" : "is-zero"}`}>
+                  <Icon name={t.id} size={14} />
+                  <span>{t.short}</span>
+                  <span className="tier-chip-n">{n}</span>
+                </a>
+              );
+            })}
+          </nav>
+
+          <div className="toolbar">
+            <label className="search-field">
+              <Icon name="search" />
+              <span className="sr-only">筛选</span>
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="按基因、疾病、rsID 或位置筛选" />
+            </label>
+            {q ? (
+              <span className="muted">
+                匹配 {totalShown} / {totalAll} 条
+              </span>
+            ) : (
+              <span className="muted">共 {totalAll} 条</span>
+            )}
+          </div>
+
+          {TIERS.map((t) => (
+            <TierSection key={t.id} tier={t} rows={byTier.get(t.id) ?? []} filtering={Boolean(q.trim())} />
+          ))}
+          {unknownTiers.map((t) => (
+            <TierSection
+              key={t}
+              tier={{ id: t as TierInfo["id"], label: `其他分级：${t}`, short: t, intro: "前端尚不认识的分级。", collapsed: true }}
+              rows={byTier.get(t) ?? []}
+              filtering={Boolean(q.trim())}
+            />
+          ))}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function RulesBox({ version }: { version: string | null }) {
+  return (
+    <Collapsible summary={<>分级规则与数据版本{version ? <span className="muted">（{version}）</span> : null}</>} className="rules">
+      <ul className="rules-list">
+        <li>
+          <strong>候选：</strong>ClinVar 中为致病 / 可能致病、至少一个提交者认为致病的“分类冲突”条目，以及风险因子、保护性、药物反应条目。
+        </li>
+        <li>
+          <strong>检测质量：</strong>FILTER 为 PASS、GQ ≥ 30、测序深度 DP ≥ 10、且不在可评估区域之外，才算可信；否则一律归入“检测质量待确认”。
+        </li>
+        <li>
+          <strong>遗传方式：</strong>优先采用 GenCC 中与该变异所对应疾病匹配的记录，否则用该基因的全部策展记录。
+        </li>
+        <li>
+          <strong>拷贝数与遗传方式：</strong>隐性基因中只有一份 = 携带者；两份（或同一基因两个不同变异）= 可能双等位。没有 reads 或父母数据时无法确定两个变异是否分处两份拷贝。
+        </li>
+        <li>
+          <strong>证据：</strong>ClinVar 星级 ≥ 2 为较强，1 星为单一提交者，0 星为无评估标准；人群频率超过 1% 视为常见，很少是高外显的致病变异。
+        </li>
+        <li>
+          <strong>ACMG SF v3.3：</strong>该基因的报告规则必须被基因型满足（例如有些基因要求两份拷贝都受影响）。
+        </li>
+      </ul>
+      <p className="note">
+        这一页只覆盖 ClinVar 已有记录的变异。ClinVar 里没有的新变异、结构变异和数据盲区（见数据概况页）都不在其中。
+      </p>
+    </Collapsible>
+  );
+}
+
+function TierSection({ tier, rows, filtering }: { tier: TierInfo; rows: Finding[]; filtering: boolean }) {
+  const location = useLocation();
+  const anchor = `tier-${tier.id}`;
+  const [open, setOpen] = useState(!tier.collapsed);
+  const ref = useRef<HTMLElement>(null);
+
+  // Arriving at #tier-x opens that tier and brings it into view.
+  useEffect(() => {
+    if (location.hash === `#${anchor}`) {
+      setOpen(true);
+      requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "start" }));
+    }
+  }, [location.hash, anchor]);
+
+  const shown = open || (filtering && rows.length > 0);
+  const full = tier.id === "act" || tier.id === "look" || tier.id === "carrier";
+
+  return (
+    <section className={`tier-section tier-${tier.id}`} id={anchor} ref={ref} aria-labelledby={`${anchor}-h`}>
+      <h2 className="tier-head" id={`${anchor}-h`}>
+        <button type="button" aria-expanded={shown} onClick={() => setOpen(!shown)} className="tier-toggle">
+          <Icon name="chevron" className="chev" />
+          <span className="tier-icon">
+            <Icon name={tier.id} size={20} />
+          </span>
+          <span className="tier-title">{tier.label}</span>
+          <span className="tier-count">{rows.length ? `${rows.length} 项` : "未发现"}</span>
+        </button>
+      </h2>
+      <p className="tier-intro">{tier.intro}</p>
+      {shown ? (
+        rows.length ? (
+          <div className={full ? "finding-list" : "finding-rows"}>
+            {rows.map((f) =>
+              full ? (
+                <FindingCard key={`${f.chrom}-${f.pos}-${f.ref}-${f.alt}-${f.variation_id}`} f={f} />
+              ) : (
+                <FindingRow key={`${f.chrom}-${f.pos}-${f.ref}-${f.alt}-${f.variation_id}`} f={f} />
+              ),
+            )}
+          </div>
+        ) : (
+          <Empty title={filtering ? "没有符合筛选条件的条目" : "在可评估的范围内未发现此类结果"}>
+            {filtering ? null : (
+              <p>
+                这不代表没有风险：不可评估的区域、ClinVar 尚未收录的变异，以及结构变异、重复扩增等这份数据看不到的类型都不在其中。
+              </p>
+            )}
+          </Empty>
+        )
+      ) : null}
+    </section>
+  );
+}
+
+function Headline({ f }: { f: Finding }) {
+  const aa = aaShort(f.aa_change);
+  return (
+    <div className="finding-title">
+      {f.gene ? (
+        <SLink className="gene-sym" to={`/gene/${encodeURIComponent(f.gene)}`}>
+          {f.gene}
+        </SLink>
+      ) : (
+        <span className="gene-sym muted">无基因注释</span>
+      )}
+      {aa ? (
+        <span className="mono aa" title={f.aa_change ?? undefined}>
+          {aa}
+        </span>
+      ) : null}
+      <span className="csq">{csqLabel(f.consequence)}</span>
+      {f.rsid ? <span className="mono muted">{f.rsid}</span> : null}
+    </div>
+  );
+}
+
+function FindingRow({ f }: { f: Finding }) {
+  const [open, setOpen] = useState(false);
+  const conds = fmt.conditions(f.conditions);
+  if (open)
+    return (
+      <div className="finding-row-open">
+        <button type="button" className="link-btn collapse-btn" onClick={() => setOpen(false)} aria-expanded>
+          <Icon name="chevronDown" /> 收起
+        </button>
+        <FindingCard f={f} />
+      </div>
+    );
+  return (
+    <button type="button" className="finding-row" onClick={() => setOpen(true)} aria-expanded={false}>
+      <span className="fr-gene">
+        <span className="mono strong">{f.gene ?? "—"}</span>
+        {f.rsid ? <span className="mono muted small">{f.rsid}</span> : null}
+      </span>
+      <span className="fr-cond">{conds[0] ?? <span className="muted">未注明疾病</span>}{conds.length > 1 ? <span className="muted"> 等 {conds.length} 项</span> : null}</span>
+      <span className="fr-sig">
+        {sigLabel(f.sig)} <Stars n={f.stars} />
+      </span>
+      <span className="fr-gt">
+        <GenotypeGlyph status={f.zygosity} /> {ZYGOSITY_SHORT[f.zygosity] ?? f.zygosity}
+      </span>
+      <span className="fr-af" title="分级所用的最高人群频率">
+        <AfValue value={f.af_max} label="频率" />
+      </span>
+      <Icon name="chevron" className="fr-chev" />
+    </button>
+  );
+}
+
+function FindingCard({ f }: { f: Finding }) {
+  const conds = fmt.conditions(f.conditions);
+  const mois = moiList(f.moi);
+  const basis = tierBasis(String(f.tier), f.pattern);
+  const reasons = [...(basis ? [basis] : []), ...(f.reasons ?? []).map((r) => reasonText(r))];
+  const originals = [...(basis ? [""] : []), ...(f.reasons ?? [])];
+  const freqs: [string, number | null | undefined][] = [
+    ["gnomAD 全体", f.af_gnomad],
+    ["gnomAD 东亚", f.af_gnomad_eas],
+    ["WBBC 中国汉族", f.af_wbbc],
+  ];
+  const hasDetailFreq = freqs.some(([, v]) => v !== null && v !== undefined);
+
+  return (
+    <article className={`finding tier-${f.tier}`}>
+      <header className="finding-head">
+        <Headline f={f} />
+        <SigBadge sig={f.sig} stars={f.stars} review={f.review_status} />
+      </header>
+
+      <div className="finding-conds">
+        <span className="label">相关疾病/性状</span>
+        <MoreList items={conds} max={3} />
+      </div>
+
+      <div className="finding-grid">
+        <div className="fcell">
+          <div className="label">基因型</div>
+          <div className="fcell-main">
+            <GenotypeGlyph status={f.zygosity} size={16} />
+            <span>{copiesText(f.zygosity)}</span>
+          </div>
+          {f.pattern && PATTERN[f.pattern] ? <p className="fcell-note">{PATTERN[f.pattern]}</p> : null}
+          {f.n_plp_in_gene && f.n_plp_in_gene >= 2 ? (
+            <p className="fcell-note">该基因中共有 {f.n_plp_in_gene} 个致病/可能致病变异，是否分处两份拷贝未确定。</p>
+          ) : null}
+        </div>
+
+        <div className="fcell">
+          <div className="label">
+            遗传方式（<Term k="dominant">显性</Term> / <Term k="recessive">隐性</Term>）
+          </div>
+          <div className="fcell-main">{mois.length ? mois.map(moiLabel).join("、") : <span className="unknown-text">没有策展的遗传方式</span>}</div>
+          {f.moi_source ? <p className="fcell-note">来源：{MOI_SOURCE[f.moi_source] ?? f.moi_source}</p> : null}
+          {f.in_acmg_sf ? (
+            <p className="fcell-note">
+              <Pill tone="info" title={f.acmg_conditions ?? undefined}>
+                ACMG SF v3.3 基因
+              </Pill>{" "}
+              {f.acmg_rule_met ? "基因型符合报告规则" : "基因型未达到报告规则"}
+              {f.acmg_conditions ? `（${f.acmg_conditions}）` : ""}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="fcell">
+          <div className="label">
+            <Term k="frequency">人群频率</Term>
+          </div>
+          <div className="fcell-main">
+            <AfValue value={f.af_max} />
+            {f.common ? <Pill tone="neutral">常见（&gt;1%）</Pill> : null}
+            {f.low_penetrance ? <Pill tone="neutral">低外显</Pill> : null}
+          </div>
+          <p className="fcell-note">分级所用的最高频率。</p>
+          {hasDetailFreq ? (
+            <ul className="freq-mini">
+              {freqs.map(([label, v]) => (
+                <li key={label}>
+                  <span>{label}</span> <AfValue value={v} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </div>
+
+      {f.clnsigconf ? (
+        <div className="finding-block">
+          <div className="label">ClinVar 提交者意见</div>
+          <ConflictBar raw={f.clnsigconf} />
+        </div>
+      ) : null}
+
+      <div className="finding-block">
+        <div className="label">为什么在这一级</div>
+        {reasons.length ? (
+          <ul className="reasons">
+            {reasons.map((r, i) => (
+              <li key={i} title={originals[i] || undefined}>
+                {r}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">（未记录具体原因）</p>
+        )}
+      </div>
+
+      {f.tier === "act" ? (
+        <p className="callout callout-act">
+          <Icon name="act" />
+          <span>
+            <strong>下一步：</strong>带上基因、变异和 rsID 去咨询医生或遗传咨询师；在采取任何措施之前，请临床实验室用独立方法复核这个变异。
+          </span>
+        </p>
+      ) : null}
+      {f.tier === "carrier" ? (
+        <p className="callout callout-carrier">
+          <Icon name="carrier" />
+          <span>与生育相关：如有生育计划，可以考虑让伴侣检测同一基因；结果需经临床实验室确认。</span>
+        </p>
+      ) : null}
+
+      <div className="finding-foot">
+        <div className="finding-quality">
+          <span className={f.trusted_call ? "qual-badge qual-ok" : "qual-badge qual-bad"}>
+            <Icon name={f.trusted_call ? "equal" : "unknown"} size={14} />
+            {f.trusted_call ? "检测质量达标" : "检测质量待确认"}
+          </span>
+          <QualityLine q={f} />
+        </div>
+        <div className="finding-where">
+          <span className="mono small">
+            {fmt.variantLabel(f)}
+            {f.transcript_id ? ` · ${f.transcript_id}` : ""}
+            {f.dna_change && !/^\d+[ACGTN]+>[ACGTN]+$/.test(f.dna_change) ? ` · ${f.dna_change}` : ""}
+          </span>
+          <span className="links">
+            <SLink to={`/variant?chrom=${f.chrom}&pos=${f.pos}&ref=${f.ref}&alt=${f.alt}`}>位点查询</SLink>
+            <VariantLinks v={f} />
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}

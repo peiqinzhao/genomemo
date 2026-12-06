@@ -1,0 +1,475 @@
+"""`genomemo`: the command-line entry point. Built for quick, scriptable questions.
+
+  genomemo samples                     registered samples and what has been ingested
+  genomemo ingest sample HG005         VCF -> lake
+  genomemo ingest clinvar              ClinVar VCF -> lake
+  genomemo tables [name]               views in the lake, or the columns of one
+  genomemo sql "SELECT ..."            run SQL against the lake
+  genomemo site chr12:111803962 G A    genotype at one variant (callable-aware)
+  genomemo rs rs671                    resolve an rsID, then report the genotype
+  genomemo db                    write data/genome.duckdb for the duckdb CLI
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Annotated, Any
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from . import db
+from .config import get_sample, load_samples
+from .genotype import Site, genotype_sites
+
+app = typer.Typer(
+    add_completion=False, no_args_is_help=True, rich_markup_mode=None,
+    help="genomemo: query your own genome locally. Start with `genomemo samples`, `genomemo tables`, `genomemo rs <rsid>`.",
+)
+ingest_app = typer.Typer(add_completion=False, no_args_is_help=True, help="Load source files into the lake.")
+app.add_typer(ingest_app, name="ingest")
+console = Console()
+
+SampleOpt = Annotated[str | None, typer.Option("--sample", "-s", help="Sample id (default: all samples).")]
+JsonOpt = Annotated[bool, typer.Option("--json", help="Machine-readable output.")]
+
+
+def _cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return f"{value:.4g}"
+    return str(value)
+
+
+def _print_rows(columns: list[str], rows: list[tuple], as_json: bool, max_width: int | None = 60) -> None:
+    if as_json:
+        print(json.dumps([dict(zip(columns, r)) for r in rows], ensure_ascii=False, default=str))
+        return
+    if not console.is_terminal:
+        # Piped or captured (scripts, agents): compact tab-separated text, long cells cut.
+        print("\t".join(columns))
+        for r in rows:
+            cells = [_cell(v).replace("\t", " ").replace("\n", " ") for v in r]
+            print("\t".join(c if len(c) <= 160 else c[:157] + "..." for c in cells))
+        print(f"# {len(rows)} row(s)")
+        return
+    table = Table(show_lines=False, header_style="bold")
+    for c in columns:
+        table.add_column(c, overflow="fold", max_width=max_width)
+    for r in rows:
+        table.add_row(*[_cell(v) for v in r])
+    console.print(table)
+    console.print(f"[dim]{len(rows)} row(s)[/dim]")
+
+
+def _samples(sample: str | None) -> list[str]:
+    if sample:
+        get_sample(sample)
+        return [sample]
+    return list(load_samples())
+
+
+@app.command()
+def samples(as_json: JsonOpt = False) -> None:
+    """Registered samples and their ingest status."""
+    con = db.connect()
+    ingested: dict[str, int] = {}
+    try:
+        ingested = dict(con.execute("SELECT sample, count(*) FROM calls GROUP BY 1").fetchall())
+    except Exception:  # noqa: BLE001, S110  (nothing ingested yet: list the registered samples anyway)
+        pass
+    rows = [
+        (s.id, s.label, s.sex, s.role, ingested.get(s.id), "yes" if s.callable_bed else "no")
+        for s in load_samples().values()
+    ]
+    _print_rows(["sample", "label", "sex", "role", "calls_in_lake", "callable_regions"], rows, as_json)
+
+
+@ingest_app.command("sample")
+def ingest_sample_cmd(sample_id: str) -> None:
+    """Normalise a sample's VCF and write its calls and callable regions to the lake."""
+    from .ingest.sample import ingest_sample
+
+    stats = ingest_sample(get_sample(sample_id))
+    print(json.dumps(stats, indent=2))
+
+
+@ingest_app.command("clinvar")
+def ingest_clinvar_cmd() -> None:
+    """Load the newest ClinVar VCF under data/sources/clinvar/<date>/."""
+    from .ingest.clinvar import ingest_clinvar
+
+    print(json.dumps(ingest_clinvar(), indent=2))
+
+
+@ingest_app.command("genes")
+def ingest_genes_cmd() -> None:
+    """Build genes / transcripts / cds from the Ensembl GFF3 (canonical transcripts)."""
+    from .ingest.genes import ingest_genes
+
+    print(json.dumps(ingest_genes(), indent=2))
+
+
+@ingest_app.command("csq")
+def ingest_csq_cmd() -> None:
+    """Annotate the consequence of every variant carried by any sample (bcftools csq)."""
+    from .ingest.genes import annotate_consequences
+
+    print(json.dumps(annotate_consequences(), indent=2))
+
+
+@ingest_app.command("csq-all")
+def ingest_csq_all_cmd() -> None:
+    """Consequences of every carried variant on every Ensembl transcript (coding/splice rows) -> `csq_all`."""
+    from .ingest.csq_all import annotate_all_transcripts
+
+    print(json.dumps(annotate_all_transcripts(), indent=2))
+
+
+@ingest_app.command("constraint")
+def ingest_constraint_cmd() -> None:
+    """ClinGen dosage sensitivity and gnomAD v4.1 constraint -> `gene_dosage`, `gene_constraint`."""
+    from .ingest.constraint import ingest_constraint
+
+    print(json.dumps(ingest_constraint(), indent=2, default=str))
+
+
+@ingest_app.command("freq")
+def ingest_freq_cmd() -> None:
+    """Population frequencies (gnomAD v4.1, WBBC) for alleles in calls and ClinVar -> `freq`."""
+    from .ingest.freq import ingest_freq
+
+    print(json.dumps(ingest_freq(), indent=2))
+
+
+@ingest_app.command("alphamissense")
+def ingest_alphamissense_cmd() -> None:
+    """AlphaMissense scores for missense alleles in calls and ClinVar -> `alphamissense`."""
+    from .ingest.alphamissense import ingest_alphamissense
+
+    print(json.dumps(ingest_alphamissense(), indent=2))
+
+
+@ingest_app.command("genelists")
+def ingest_genelists_cmd() -> None:
+    """Load ACMG SF v3.3 and GenCC into acmg_sf / gene_disease / gene_moi."""
+    from .ingest.genelists import ingest_genelists
+
+    print(json.dumps(ingest_genelists(), indent=2))
+
+
+@app.command()
+def screen(sample: SampleOpt = None, as_json: JsonOpt = False) -> None:
+    """Run the ClinVar clinical screen and write the `findings` table."""
+    from .screen import run_screen
+
+    results = [run_screen(s) for s in _samples(sample)]
+    if as_json:
+        print(json.dumps(results))
+        return
+    for r in results:
+        print(f"{r['sample']}: {r['n_findings']} findings  {r['by_tier']}")
+
+
+@app.command()
+def gene(
+    symbol: str,
+    sample: SampleOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """What the data says about one gene: coverage, carried variants, ClinVar context."""
+    from .queries import gene_report
+
+    con = db.connect()
+    report = gene_report(con, symbol, _samples(sample))
+    if report is None:
+        console.print(f"[red]Gene {symbol!r} not found in Ensembl gene models.[/red]")
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False, default=str))
+        return
+    g = report["gene"]
+    print(f"{g['symbol']} ({g['gene_id']}, {g['biotype']}) {g['chrom']}:{g['start_pos']}-{g['end_pos']} "
+          f"strand {g['strand']}; transcript {g['canonical_transcript']}"
+          f"{' (MANE Select)' if g['has_mane_select'] else ''}")  # fmt: skip
+    if g.get("description"):
+        print(g["description"])
+    cov_cols = ["sample", "cds_bp", "cds_callable_pct", "plp_known", "plp_assessable", "n_variants_in_gene"]
+    _print_rows(cov_cols, [tuple(s[c] for c in cov_cols) for s in report["samples"]], False)
+    var_cols = ["pos", "ref", "alt", "zygosity", "consequence", "impact", "aa_change", "rsid", "clinvar_sig",
+                "clinvar_stars", "clinvar_conditions", "gq", "in_callable"]  # fmt: skip
+    for s in report["samples"]:
+        print(f"\n[{s['sample']}] protein-altering, splice or ClinVar-noted variants:")
+        _print_rows(var_cols, [tuple(v[c] for c in var_cols) for v in s["variants"]], False)
+
+
+@app.command()
+def tables(name: Annotated[str | None, typer.Argument(help="Show the columns of this view.")] = None) -> None:
+    """List the views in the lake, or describe one."""
+    con = db.connect()
+    if name:
+        rows = con.execute(f'DESCRIBE "{name}"').fetchall()
+        _print_rows(["column", "type"], [(r[0], r[1]) for r in rows], False)
+        return
+    rows = []
+    for (view,) in con.execute(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main' ORDER BY 1"
+    ).fetchall():
+        n = con.execute(f'SELECT count(*) FROM "{view}"').fetchone()[0]
+        cols = [r[0] for r in con.execute(f'DESCRIBE "{view}"').fetchall()]
+        rows.append((view, n, ", ".join(cols)))
+    _print_rows(["view", "rows", "columns"], rows, False, max_width=90)
+
+
+@app.command()
+def sql(
+    query: str,
+    as_json: JsonOpt = False,
+    limit: Annotated[int, typer.Option(help="Maximum rows to print (0 = no limit).")] = 200,
+) -> None:
+    """Run a SQL query against the lake (DuckDB dialect)."""
+    con = db.connect()
+    cur = con.execute(query)
+    if cur.description is None:
+        console.print("[dim]ok[/dim]")
+        return
+    columns = [d[0] for d in cur.description]
+    rows = cur.fetchall() if limit == 0 else cur.fetchmany(limit + 1)
+    truncated = limit and len(rows) > limit
+    _print_rows(columns, rows[:limit] if limit else rows, as_json)
+    if truncated and not as_json:
+        console.print(f"[yellow]Output cut at {limit} rows; pass --limit 0 for all.[/yellow]")
+
+
+def _report_sites(sites: list[Site], sample: str | None, as_json: bool, extra: dict[str, Any] | None = None) -> None:
+    con = db.connect()
+    results = []
+    for sid in _samples(sample):
+        for r in genotype_sites(con, sid, sites):
+            results.append({"sample": sid, **r})
+    clinvar = []
+    for s in sites:
+        try:
+            clinvar += con.execute(
+                "SELECT chrom, pos, ref, alt, gene, sig, stars, conditions, rsid FROM clinvar "
+                "WHERE chrom = ? AND pos = ? AND ref = ? AND alt = ?",
+                [s.chrom, s.pos, s.ref, s.alt],
+            ).fetchall()
+        except Exception:  # noqa: BLE001, S110  (no clinvar table yet: the genotype is still worth printing)
+            pass
+    if as_json:
+        print(json.dumps({**(extra or {}), "genotypes": results, "clinvar": clinvar}, ensure_ascii=False, default=str))
+        return
+    cols = ["sample", "chrom", "pos", "ref", "alt", "status", "genotype", "confident", "gt", "dp", "gq", "vaf", "notes"]
+    _print_rows(cols, [tuple("; ".join(r[c]) if c == "notes" else r[c] for c in cols) for r in results], False)
+    if clinvar:
+        console.print("[bold]ClinVar at these alleles[/bold]")
+        _print_rows(["chrom", "pos", "ref", "alt", "gene", "sig", "stars", "conditions", "rsid"], clinvar, False)
+
+
+@app.command()
+def site(
+    locus: Annotated[str, typer.Argument(help="chrom:pos, e.g. chr12:111803962")],
+    ref: str,
+    alt: str,
+    sample: SampleOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Genotype at one variant. Alleles are normalised against the reference first."""
+    from .rsid import normalise
+
+    m = re.fullmatch(r"(chr)?([0-9XYM]+|MT):([0-9,]+)", locus)
+    if not m:
+        raise typer.BadParameter("Expected chrom:pos, e.g. chr12:111803962")
+    chrom = "chrM" if m.group(2) in ("M", "MT") else f"chr{m.group(2)}"
+    sites = normalise([Site(chrom, int(m.group(3).replace(",", "")), ref.upper(), alt.upper())])
+    _report_sites(sites, sample, as_json)
+
+
+@app.command()
+def rs(
+    rsid: str,
+    sample: SampleOpt = None,
+    offline: Annotated[bool, typer.Option(help="Use only local tables; no Ensembl lookup.")] = False,
+    as_json: JsonOpt = False,
+) -> None:
+    """Resolve an rsID to GRCh38 alleles and report the genotype for each ALT allele."""
+    from .rsid import resolve
+
+    con = db.connect()
+    sites, source = resolve(con, rsid, offline=offline)
+    if not sites:
+        console.print(f"[red]{rsid}: no GRCh38 mapping found ({source}).[/red]")
+        raise typer.Exit(1)
+    if not as_json:
+        console.print(f"[dim]{rsid} resolved via {source}: {len(sites)} ALT allele(s)[/dim]")
+    _report_sites(sites, sample, as_json, {"rsid": rsid, "resolved_via": source})
+
+
+@app.command()
+def fetch(
+    name: Annotated[str | None, typer.Argument(help="Source to download; omit to list the catalog.")] = None,
+    update: Annotated[bool, typer.Option("--update", help="Fetch a new copy of a dated source (clinvar).")] = False,
+) -> None:
+    """Download a public knowledge base into data/sources/ (resumable)."""
+    from .fetch import CATALOG
+    from .fetch import fetch as do_fetch
+
+    if name is None:
+        rows = []
+        for s in CATALOG.values():
+            have = sum(1 for rel in s.files if (s.dir / rel).exists())
+            version = (s.newest().name if s.newest() else "not downloaded") if s.dated else s.version
+            rows.append((s.name, version, f"{have}/{len(s.files)}", s.licence, s.about))
+        _print_rows(["source", "version", "files_present", "licence", "about"], rows, False, max_width=70)
+        return
+    results = do_fetch(name, update=update)
+    failed = {k: v for k, v in results.items() if v.startswith("FAILED")}
+    print(f"{name}: {sum(v == 'downloaded' for v in results.values())} downloaded, "
+          f"{sum(v == 'cached' for v in results.values())} already present, {len(failed)} failed")
+    for rel, msg in failed.items():
+        print(f"  {rel}: {msg}")
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def serve(
+    port: Annotated[int, typer.Option(help="Port on 127.0.0.1.")] = 8765,
+    reload: Annotated[bool, typer.Option(help="Restart on code changes (development).")] = False,
+) -> None:
+    """Start the local API and web UI at http://127.0.0.1:<port> (this machine only)."""
+    import uvicorn
+
+    uvicorn.run("genomemo.api:app", host="127.0.0.1", port=port, reload=reload)
+
+
+@app.command()
+def mcp() -> None:
+    """Serve the query tools over MCP (stdio), for Claude Desktop, Claude Code or any MCP client.
+
+    Whatever a tool returns goes to that application and its model provider. stdout carries the
+    protocol, so this command prints nothing else.
+    """
+    from .mcp_server import main
+
+    main()
+
+
+@app.command()
+def pipeline(
+    sample_id: str,
+    skip_shared: Annotated[bool, typer.Option(help="Skip the steps shared by all samples (csq, csq-all, freq, alphamissense).")] = False,
+) -> None:
+    """Everything for one sample, in order: ingest, annotate, screen, then every analysis module."""
+    get_sample(sample_id)
+    steps: list[tuple[str, list[str]]] = [("ingest sample", ["ingest", "sample", sample_id])]
+    if not skip_shared:
+        steps += [("consequences", ["ingest", "csq"]), ("consequences, all transcripts", ["ingest", "csq-all"]),
+                  ("frequencies", ["ingest", "freq"]), ("alphamissense", ["ingest", "alphamissense"])]  # fmt: skip
+    steps.append(("clinical screen", ["screen", "-s", sample_id]))
+    for name in OPTIONAL_MODULES:
+        if name in MOUNTED:
+            steps.append((name, [name, "run", sample_id]))
+    _run_steps(steps)
+
+
+def _run_steps(steps: list[tuple[str, list[str]]]) -> None:
+    """Run `genomemo <args>` for each step in its own process; stop at the first failure."""
+    import subprocess
+    import sys
+    import time
+
+    for label, args in steps:
+        t = time.time()
+        console.print(f"[bold]>> {label}[/bold]")
+        proc = subprocess.run([sys.executable, "-m", "genomemo.cli", *args], capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            console.print(proc.stdout[-2000:])
+            console.print(f"[red]{label} failed:[/red]\n{proc.stderr[-3000:]}")
+            raise typer.Exit(1)
+        console.print(f"   done in {time.time() - t:.0f}s")
+
+
+# What a fresh clone needs before the first sample: (catalog name, rough download size).
+SETUP_SOURCES = [("reference", "0.9 GB"), ("clinvar", "0.2 GB"), ("ensembl", "0.1 GB"), ("genelists", "30 MB"),
+                 ("clingen_dosage", "1 MB"), ("gnomad_constraint", "0.1 GB"), ("pharmcat", "0.1 GB"),
+                 ("alphamissense", "0.6 GB"), ("wbbc", "2.1 GB"), ("gnomad", "19 GB")]  # fmt: skip
+# The tables every sample shares: (label, command arguments, dataset that shows the step was done).
+SETUP_TABLES = [("ClinVar", ["ingest", "clinvar"], "clinvar"), ("genes", ["ingest", "genes"], "genes"),
+                ("gene lists", ["ingest", "genelists"], "gene_disease"),
+                ("gene constraint", ["ingest", "constraint"], "gene_constraint")]  # fmt: skip
+
+
+@app.command()
+def setup(
+    ancestry: Annotated[bool, typer.Option("--ancestry", help="Also fetch 1000 Genomes (3.7 GB) and build the ancestry reference (needs plink2).")] = False,
+    force: Annotated[bool, typer.Option("--force", help="Rebuild shared tables that already exist.")] = False,
+) -> None:
+    """One-time reference setup for a fresh clone: download the public sources, build the shared tables.
+
+    Safe to run again: files already downloaded and tables already built are skipped. About 23 GB of
+    downloads (gnomAD is 19 GB of it). Afterwards: register a sample in data/samples.toml and run
+    `genomemo pipeline <id>`.
+    """
+    from .fetch import fetch as do_fetch
+
+    sources = [*SETUP_SOURCES, *([("1000g", "3.7 GB")] if ancestry else [])]
+    for name, size in sources:
+        console.print(f"[bold]>> fetch {name}[/bold] ({size})")
+        results = do_fetch(name)
+        failed = {k: v for k, v in results.items() if v.startswith("FAILED")}
+        console.print(f"   {sum(v == 'downloaded' for v in results.values())} downloaded, "
+                      f"{sum(v == 'cached' for v in results.values())} already present")
+        if failed:
+            for rel, msg in failed.items():
+                console.print(f"[red]   {rel}: {msg}[/red]")
+            console.print("Downloads resume: run `genomemo setup` again.")
+            raise typer.Exit(1)
+    built = set(db.lake_datasets())
+    steps = [(label, args) for label, args, dataset in SETUP_TABLES if force or dataset not in built]
+    if ancestry:
+        from .ancestry.run import reference_ready
+
+        if force or not reference_ready():
+            steps.append(("ancestry reference", ["ancestry", "build"]))
+    _run_steps(steps)
+    console.print("Reference data is ready. Next: add a sample to data/samples.toml, then `genomemo pipeline <id>` "
+                  "(`genomemo fetch giab_hg005` downloads a public test genome).")
+
+
+@app.command("db")
+def db_cmd() -> None:
+    """Write data/genome.duckdb (views over the lake) for use with the duckdb CLI."""
+    path = db.build_db_file()
+    console.print(f"Wrote {path}. Open it with: duckdb {path}")
+
+
+# Analysis modules that live in their own packages; each exposes a Typer `app` with `run <sample>`.
+OPTIONAL_MODULES = {"pgx": "genomemo.pgx.cli", "traits": "genomemo.traits.cli",
+                    "candidates": "genomemo.candidates", "ancestry": "genomemo.ancestry.cli",
+                    "prs": "genomemo.prs.cli"}  # candidates reads `findings`: keep it after the screen; prs reads `ancestry`: keep it after
+MOUNTED: list[str] = []
+
+
+def _mount_modules() -> None:
+    import importlib
+    import importlib.util
+
+    for name, module in OPTIONAL_MODULES.items():
+        try:
+            if importlib.util.find_spec(module) is None:
+                continue
+        except ModuleNotFoundError:
+            continue
+        app.add_typer(importlib.import_module(module).app, name=name)
+        MOUNTED.append(name)
+
+
+_mount_modules()
+
+if __name__ == "__main__":
+    app()
