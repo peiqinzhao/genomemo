@@ -7,6 +7,9 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                P or LP, and risk-factor / protective / drug-response entries.
   quality      trusted when FILTER is PASS, GQ >= 30, DP >= 10 and the site is not outside the
                callable regions. Untrusted calls stay listed but drop to tier 'check'.
+  copies       where the sample has one copy (a man's chrX outside the pseudo-autosomal regions,
+               and chrY) the depth floor is 5 reads, and a heterozygous call there is untrusted:
+               two alleles cannot both be real on one copy. A call on chrY in a woman is untrusted.
   inheritance  taken from GenCC for the variant's own condition when ClinVar's MONDO id matches
                a curated gene-disease pair, otherwise from everything curated for the gene.
   zygosity     het in a recessive-only gene = carrier. hom / hemi, or two different P/LP hets in
@@ -41,7 +44,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import db
-from .config import LAKE
+from .config import LAKE, expected_copies, sample_sex
+from .genotype import copy_conflict, depth_floor
 from .queries import _rows, has_table
 
 MIN_GQ = 30
@@ -83,7 +87,15 @@ def _candidates(con, sample: str) -> list[dict[str, Any]]:
                                     d.disease_id)) AS moi_condition
         FROM calls c
         JOIN clinvar v USING (chrom, pos, ref, alt)
-        LEFT JOIN csq q ON q.chrom = c.chrom AND q.pos = c.pos AND q.ref = c.ref AND q.alt = c.alt AND q.gene = v.gene
+        LEFT JOIN (
+          -- One allele can have several consequences on the same transcript (a frameshift that also
+          -- touches a splice region): keep the most severe, or the finding would be listed twice.
+          SELECT * FROM csq
+          QUALIFY row_number() OVER (
+            PARTITION BY chrom, pos, ref, alt, gene
+            ORDER BY CASE impact WHEN 'HIGH' THEN 0 WHEN 'MODERATE' THEN 1 WHEN 'LOW' THEN 2 ELSE 3 END, consequence
+          ) = 1
+        ) q ON q.chrom = c.chrom AND q.pos = c.pos AND q.ref = c.ref AND q.alt = c.alt AND q.gene = v.gene
         LEFT JOIN gene_moi m ON m.gene = v.gene
         {af_join}
         WHERE c.sample = $sample
@@ -102,11 +114,15 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         [x for x in (row["af_gnomad"], row["af_gnomad_eas"], row["af_wbbc"], row["af_max_legacy"]) if x is not None],
         default=None,
     )
+    # `copies`: how many copies of this position the sample has (1 on a man's chrX and chrY).
+    copies = row.get("copies", 2)
+    conflict = copy_conflict(copies, row["zygosity"])
     trusted = (
         row["filter"] == "PASS"
         and (row["gq"] is None or row["gq"] >= MIN_GQ)
-        and (row["dp"] is None or row["dp"] >= MIN_DP)
+        and (row["dp"] is None or row["dp"] >= min(MIN_DP, depth_floor(copies, row["zygosity"])))
         and row["in_callable"] is not False
+        and conflict is None
     )
     two_copies = row["zygosity"] in ("hom", "hemi")
     multi_het = not two_copies and n_plp_in_gene >= 2
@@ -150,7 +166,12 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         tier = "weak"
     elif not trusted:
         tier = "check"
-        reasons.append(f"call quality: FILTER={row['filter']}, GQ={row['gq']}, DP={row['dp']}, in_callable={row['in_callable']}")
+        if conflict == "one_copy_het":
+            reasons.append("heterozygous call where this sample has one copy (possible artefact)")
+        elif conflict == "no_copy":
+            reasons.append("call on chrY in a female sample (possible artefact)")
+        else:
+            reasons.append(f"call quality: FILTER={row['filter']}, GQ={row['gq']}, DP={row['dp']}, in_callable={row['in_callable']}")
     elif pattern in ("risk", "protective", "drug_response"):
         tier = "info"
     elif pattern == "conflicting":
@@ -224,6 +245,9 @@ TIER_ORDER = ["act", "look", "carrier", "info", "review", "check", "weak"]
 def run_screen(sample: str) -> dict[str, Any]:
     con = db.connect()
     rows = _candidates(con, sample)
+    sex = sample_sex(sample)
+    for r in rows:
+        r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
     per_gene: dict[str, int] = {}
     for r in rows:
         if r["is_plp"]:

@@ -49,6 +49,9 @@ Rules (each row records why it landed where it did, as codes in `reasons[]`)
                suggested cut-off for Mendelian work) = supported, otherwise not established.
   quality      trusted = FILTER PASS, GQ >= 20, DP >= 10, inside the callable regions, allele
                balance 0.25-0.75 for a het and >= 0.8 for a hom. Untrusted calls go to `check`.
+               Where the sample has one copy (a man's chrX outside the pseudo-autosomal regions,
+               chrY) 5 reads are enough, and a heterozygous call is untrusted (one_copy_het);
+               a call on chrY in a woman is untrusted (no_copy).
 
 tier (levels: lead 3, look 2, weak 1)
   base         biallelic / hemizygous LoF 3; biallelic missense 2; two_hits_phase_unknown 2;
@@ -82,7 +85,8 @@ import pyarrow.parquet as pq
 import typer
 
 from . import db
-from .config import LAKE, get_sample
+from .config import LAKE, expected_copies, get_sample, sample_sex
+from .genotype import copy_conflict, depth_floor
 from .queries import _rows, has_table
 from .screen import MIN_AN_EAS
 
@@ -279,10 +283,15 @@ def quality(row: dict[str, Any]) -> list[str]:
         out.append(f"filter:{row['filter']}")
     if row.get("gq") is not None and row["gq"] < MIN_GQ:
         out.append(f"low_gq:{row['gq']}")
-    if row.get("dp") is not None and row["dp"] < MIN_DP:
+    # `copies`: how many copies of this position the sample has (1 on a man's chrX and chrY).
+    copies = row.get("copies", 2)
+    if row.get("dp") is not None and row["dp"] < min(MIN_DP, depth_floor(copies, row.get("zygosity"))):
         out.append(f"low_dp:{row['dp']}")
     if row.get("in_callable") is False:
         out.append("outside_callable")
+    conflict = copy_conflict(copies, row.get("zygosity"))
+    if conflict:
+        out.append(conflict)
     vaf, zyg = row.get("vaf"), row.get("zygosity")
     if vaf is not None and ((zyg == "het" and not HET_VAF[0] <= vaf <= HET_VAF[1]) or (zyg == "hom" and vaf < HOM_MIN_VAF)):
         out.append(f"allele_balance:{vaf:.2f}")
@@ -616,6 +625,9 @@ def run_candidates(sample: str) -> dict[str, Any]:
         raise RuntimeError(
             f"Missing lake tables: {', '.join(missing)}. Needed first: genomemo ingest csq-all / freq / clinvar / genelists.")
     rows = gather(con, sample)
+    sex = sample_sex(sample)
+    for r in rows:
+        r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
     screen_hits = _screen_plp_hits(con, sample)
     cands, excluded = evaluate(rows, screen_hits)
     _write(sample, cands)

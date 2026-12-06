@@ -32,7 +32,11 @@ def lake_datasets() -> dict[str, str]:
     for d in sorted(p for p in LAKE.iterdir() if p.is_dir() and not p.name.startswith("_")):
         if any(c.is_dir() and "=" in c.name for c in d.iterdir()):
             if next(d.glob("*/*.parquet"), None):
-                out[d.name] = f"read_parquet({_sql_str(d / '*/*.parquet')}, hive_partitioning=true)"
+                # union_by_name: a module that gains a column must not break the view for samples
+                # written before it; their rows read NULL there until the module is re-run.
+                out[d.name] = (
+                    f"read_parquet({_sql_str(d / '*/*.parquet')}, hive_partitioning=true, union_by_name=true)"
+                )
         elif next(d.glob("*.parquet"), None):
             out[d.name] = f"read_parquet({_sql_str(d / '*.parquet')})"
     return out

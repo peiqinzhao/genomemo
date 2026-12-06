@@ -432,6 +432,9 @@ export function reasonText(r: string): string {
   let m: RegExpMatchArray | null;
   if (r.startsWith("ACMG rule needs both copies affected"))
     return "ACMG 规则要求两份拷贝都受影响；发现了两个变异，但无法确定它们是否分处两份拷贝";
+  if (r.startsWith("heterozygous call where this sample has one copy"))
+    return "这个位置只有一份拷贝（男性的 X、Y 染色体），却检出了两种碱基：多半是检测假象";
+  if (r.startsWith("call on chrY in a female sample")) return "女性样本在 Y 染色体上出现了检出：多半是检测假象";
   if ((m = r.match(/^call quality: FILTER=(.*), GQ=(.*), DP=(.*), in_callable=(.*)$/)))
     return `检测质量不足：FILTER=${m[1]}，GQ=${m[2]}，DP=${m[3]}，在可评估区域内=${m[4] === "True" ? "是" : m[4] === "False" ? "否" : m[4]}`;
   if ((m = r.match(/^submitters disagree: (.*)$/))) {
@@ -507,8 +510,32 @@ export function phenoLabel(raw: string | null | undefined): string | null {
   if (!raw) return null;
   return raw
     .split(" / ")
-    .map((p) => PHENO[p.trim().toLowerCase()] ?? p.trim())
+    .map((p) => {
+      // HLA results from PharmCAT: "*15:02 positive", "*57:01 negative".
+      const hla = p.trim().match(/^(\*\d+:\d+) (positive|negative)$/);
+      if (hla) return `${hla[2] === "positive" ? "携带" : "未见"} ${hla[1]}`;
+      return PHENO[p.trim().toLowerCase()] ?? p.trim();
+    })
     .join(" / ");
+}
+
+/** A pharmacogene another tool called from the reads (`pgx_genes.call_from = "reads"`). */
+export function readsOrigin(gene: string): string {
+  return gene.startsWith("HLA-")
+    ? "用专门工具从原始测序读段推断的 HLA 分型，精确到 *15:02 这样的两段编号。不是临床 HLA 检测；据此做用药决定之前，需要由临床实验室确认。"
+    : "用专门工具从原始测序读段推断：有几份拷贝看测序深度，每份是什么类型看读段计数。这是推断，不是临床检测。";
+}
+
+/** "T1K 1.0.10 with IPD-IMGT/HLA 3.66.0 (genomemo reads hla)" -> "T1K 1.0.10，IPD-IMGT/HLA 3.66.0". */
+export function readsTool(raw: string | null | undefined): string {
+  if (!raw) return "工具未记录";
+  return raw.replace(/\s*\(genomemo [^)]*\)\s*$/, "").replace(" with ", "，");
+}
+
+export function readsDoubt(gene: string): string {
+  return gene.startsWith("HLA-")
+    ? "工具没能在几个非常相似的类型之间定下确切类型；这几个候选都不是与用药有关的类型，所以对用药的结论相同。"
+    : "另一个工具给出了不同的结果，两种方法不一致：在临床检测确认之前，这一项只能当作线索。";
 }
 
 const FUNC: Record<string, string> = {
@@ -546,11 +573,19 @@ export function notCalledReason(raw: string | null | undefined): string | null {
   if (!raw) return null;
   let m: RegExpMatchArray | null;
   if (raw.startsWith("PharmCAT does not call CYP2D6"))
-    return "PharmCAT 不从 VCF 判定 CYP2D6：基因缺失/重复等结构变异和 CYP2D7 假基因需要从测序 reads 判定（如 Cyrius、StellarPGx），再作为外部结果提供。";
+    return "PharmCAT 不从 VCF 判定 CYP2D6：基因缺失、重复等结构变异和 CYP2D7 假基因要从原始测序读段判定。样本有 CRAM 时运行 genomemo reads cyp2d6，再重新运行用药分析。";
   if (raw.startsWith("HLA types cannot be called"))
-    return "HLA 分型无法从小变异 VCF 得到，需要专门工具（如 OptiType）从 reads 判定后作为外部结果提供。";
+    return "HLA 分型无法从小变异 VCF 得到，要用专门工具从原始测序读段判定。样本有 CRAM 时运行 genomemo reads hla，再重新运行用药分析。";
   if (raw.startsWith("PharmCAT takes MT-RNR1 only as an outside call"))
-    return "PharmCAT 只接受 MT-RNR1 的外部结果（不从 VCF 匹配线粒体变异）；此外测试样本不含线粒体数据。";
+    return "PharmCAT 只接受 MT-RNR1 的外部结果，不从 VCF 匹配线粒体变异。相关位点（m.1555A>G）在“性状”页单独判读。";
+  if ((m = raw.match(/^CYP2D6 from the reads \(([^)]*)\): (ambiguous|low confidence|no call)/))) {
+    const why = { ambiguous: "有几种可能，定不下来", "low confidence": "把握不足", "no call": "没有得出结果" }[m[2]];
+    return `已经用 ${m[1]} 从原始测序读段判定过，但${why}，所以没有采用。这不代表正常，只能算“不知道”。`;
+  }
+  if ((m = raw.match(/^CYP2D6 from the reads \(([^)]*)\) called (.+?), but/)))
+    return `${m[1]} 从原始测序读段判定为 ${m[2]}，但 PharmCAT 的定义表里没有这个类型，无法匹配指南。只能算“不知道”。`;
+  if ((m = raw.match(/^HLA typing from the reads was (low confidence|not possible)/)))
+    return `已经用专门工具从原始测序读段做过 HLA 分型，但这个基因${m[1] === "low confidence" ? "的结果把握不足" : "没有得出结果"}，没有采用。是否携带与用药有关的类型仍然未知，不能当作没有。`;
   if ((m = raw.match(/^all (\d+) defining positions missing/)))
     return `全部 ${m[1]} 个定义位点都不在可评估区域内（或无数据），无法判定。`;
   if (raw.startsWith("PharmCAT could not match a diplotype")) return "PharmCAT 无法匹配出双倍型。";
@@ -581,6 +616,11 @@ export function drugNoteText(raw: string): string {
   if ((m = raw.match(/^no recommendation: (.+) not called$/))) return `没有建议：${m[1]} 未能判定（不代表没有影响）`;
   if (raw === "no recommendation for this genotype in this source") return "该来源对此基因型没有专门建议";
   if ((m = raw.match(/^highlighted variants: (.+)$/))) return `重点位点：${m[1]}`;
+  // "inferred: HLA-B typed from the reads by T1K 1.0.10 ... (genomemo reads hla); not called by PharmCAT from the VCF"
+  if ((m = raw.match(/^inferred: (.+); not called by PharmCAT from the VCF$/))) {
+    const genes = [...m[1].matchAll(/(?:^|; )(\S+) typed from the reads by (.+?)(?= \(genomemo|;|$)/g)].map((x) => `${x[1]}（${x[2].replace(" with ", "，")}）`);
+    return `依据从原始测序读段推断的类型：${genes.join("、") || m[1]}。不是 PharmCAT 从 VCF 判定的，也不是临床检测。`;
+  }
   return raw;
 }
 
@@ -765,9 +805,13 @@ export function leadReasonText(r: string): string {
     case "low_gq":
       return `基因型质量偏低（GQ=${arg}，低于 20）`;
     case "low_dp":
-      return `测序深度偏低（DP=${arg}，低于 10）`;
+      return `测序深度偏低（DP=${arg}）`;
     case "outside_callable":
       return "位于可评估区域之外";
+    case "one_copy_het":
+      return "这个位置只有一份拷贝（男性的 X、Y 染色体），却检出了两种碱基：多半是检测假象";
+    case "no_copy":
+      return "女性样本在 Y 染色体上出现了检出：多半是检测假象";
     case "allele_balance":
       return `支持变异的读数比例异常（${arg}），可能是检测假象`;
     default:

@@ -19,6 +19,10 @@ Gene status follows PharmCAT's own reporter logic (GeneReport.isCalled, CallsOnl
   called      one diplotype, every defining position present
 DPYD and RYR1 report single variants joined with " AND " (lowest-function genes); that is
 one call, not an ambiguity.
+
+Outside calls (pgx/outside.py: HLA-A/B typed from the reads) keep PharmCAT's status, and the VCF's
+missing positions do not apply to them. `call_from`, `call_tool`, `call_note`, `call_doubt` (pgx_genes) and
+`outside_genes` (pgx_drugs) say where a call came from.
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ from typing import Any
 import duckdb
 
 from ..config import LAKE
+from .outside import OutsideCall
+from .outside import annotate as annotate_outside
 
 LOWEST_FUNCTION_GENES = {"DPYD", "RYR1"}  # PharmCAT Constants.LOWEST_FUNCTION_GENES
 SOURCES = {
@@ -46,8 +52,8 @@ NOT_CALLABLE_FROM_VCF = {
     "CYP2D6": "PharmCAT does not call CYP2D6 from a VCF (structural variants, gene deletions/"
               "duplications and the CYP2D7 pseudogene need read-level calling, e.g. Cyrius or "
               "StellarPGx, supplied as an outside call)",
-    "HLA-A": "HLA types cannot be called from a small-variant VCF; supply an outside call (e.g. OptiType)",
-    "HLA-B": "HLA types cannot be called from a small-variant VCF; supply an outside call (e.g. OptiType)",
+    "HLA-A": "HLA types cannot be called from a small-variant VCF; `genomemo reads hla <sample>` types them from the reads",
+    "HLA-B": "HLA types cannot be called from a small-variant VCF; `genomemo reads hla <sample>` types them from the reads",
     "MT-RNR1": "PharmCAT takes MT-RNR1 only as an outside call (mitochondrial variants are not matched from the VCF)",
 }  # fmt: skip
 _IGNORABLE = {None, "", "n/a", "No Result"}
@@ -206,7 +212,10 @@ def _gene_row(g: dict, match_by_gene: dict, pos_counts: dict, version: str) -> t
     diplotype = (" AND " if singles else " OR ").join(labels) if called else None
     m = match_by_gene.get(gene)
     pc = pos_counts.get(gene, {})
-    if m is not None:
+    if g.get("callSource") == "OUTSIDE":
+        # An outside call (outside.py) does not rest on the VCF's positions.
+        missing, undocumented = [], []
+    elif m is not None:
         missing = [_locus(x["chromosome"], x["position"], x.get("rsid")) for x in m["matchData"]["missingPositions"]]
         undocumented = [_locus(x["chromosome"], x["position"], x.get("rsid"))
                         for x in m["matchData"]["positionsWithUndocumentedVariations"]]  # fmt: skip
@@ -408,8 +417,9 @@ def _drugs(con: duckdb.DuckDBPyConnection, report: dict, version: str) -> None:
 
 
 def write_tables(con: duckdb.DuckDBPyConnection, sample_id: str, version: str, files: dict[str, Path],
-                 pre_vcf: Path) -> dict:  # fmt: skip
-    """Parse one sample's PharmCAT output (needs temp table pgx_input from prepare.decide)."""
+                 pre_vcf: Path, outside: list[OutsideCall] | None = None) -> dict:  # fmt: skip
+    """Parse one sample's PharmCAT output (needs temp table pgx_input from prepare.decide).
+    `outside`: what outside.collect returned for this run (given to PharmCAT or not)."""
     report = json.loads(files["report_json"].read_text())
     match = json.loads(files["match"].read_text())
     if report.get("pharmcatVersion") != version:
@@ -417,6 +427,7 @@ def write_tables(con: duckdb.DuckDBPyConnection, sample_id: str, version: str, f
     _positions(con, report, match, pre_vcf)
     _genes(con, report, match, version)
     _drugs(con, report, version)
+    annotate_outside(con, outside or [])
 
     # Self-checks: a filled position must reach PharmCAT as reference, and a position we left
     # out must reach it as missing. Anything else means the input rule did not hold.

@@ -62,6 +62,8 @@ def _gnomad(kind: str, pop: str | None) -> dict[str, str]:
 
 
 GIAB = "https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release"
+# Illumina's public DRAGEN re-analysis of the 1000 Genomes samples (AWS open data).
+DRAGEN_1KG = "https://1000genomes-dragen-v4-2-7.s3.amazonaws.com/data/individuals/hg38_alt_masked_graph_v3"
 PHARMCAT_VERSION = "3.4.0"
 PHARMCAT_RELEASE = f"https://github.com/PharmGKB/PharmCAT/releases/download/v{PHARMCAT_VERSION}"
 # Digests of the release assets as GitHub publishes them.
@@ -73,6 +75,11 @@ PHARMCAT_SHA256 = {
     "pharmcat_positions_3.4.0.uniallelic.vcf.bgz": "2a6a4408ad4ecbcdb6e21b41169764dc8b44f93a7d975718b8d310104a214f40",
     "pharmcat_positions_3.4.0.uniallelic.vcf.bgz.csi": "b3e474bf4ac1e5ce118e1df7f5ca91cc63c732005feab1f5928a51cb9a6eea8f",
 }
+
+# IPD-IMGT/HLA publishes every release as a branch of its GitHub repository, named without dots.
+IPD_IMGT_HLA_VERSION = "3.66.0"
+IPD_IMGT_HLA_RELEASE = f"https://raw.githubusercontent.com/ANHIG/IMGTHLA/{IPD_IMGT_HLA_VERSION.replace('.', '')}"
+
 
 def _pgs_catalog_files() -> dict[str, str]:
     """The PGS Catalog files that panels/prs.yaml needs (prs/panel.py builds the list)."""
@@ -111,6 +118,15 @@ CATALOG: dict[str, Source] = {
             sha256=PHARMCAT_SHA256,
         ),
         Source(
+            # The allele sequences `genomemo reads hla` types against, one pinned release. reads/hla.py checks
+            # hla.dat.zip against the release's own md5checksum.txt and builds T1K's index from it locally.
+            # Terms (LICENCE.md, kept beside it): do not mirror it, and do not distribute modified data.
+            "ipd_imgt_hla", IPD_IMGT_HLA_VERSION, "IPD-IMGT/HLA allele sequences, for HLA typing from the reads",
+            "CC BY-ND: use and copy with citation; modified data may not be distributed without permission",
+            {name: f"{IPD_IMGT_HLA_RELEASE}/{name}"
+             for name in ("hla.dat.zip", "md5checksum.txt", "release_version.txt", "LICENCE.md")},
+        ),
+        Source(
             # A public genome to try everything on. Register it in data/samples.toml (the README shows how).
             "giab_hg005", "v4.2.1", "Test sample: GIAB HG005 (Han Chinese man), benchmark calls, chr1-22 only",
             "no restrictions (GIAB)",
@@ -118,6 +134,20 @@ CATALOG: dict[str, Source] = {
              f"{GIAB}/ChineseTrio/HG005_NA24631_son/NISTv4.2.1/GRCh38/HG005_GRCh38_1_22_v4.2.1_benchmark.{ext}"
              for ext in ("vcf.gz", "vcf.gz.tbi", "bed")},
             root="raw/HG005",
+        ),
+        Source(
+            # A public genome shaped like a sequencing company's delivery: 30x reads (CRAM), one VCF with
+            # chrX, chrY and chrM, and the caller's own answers for genes a small-variant VCF cannot read
+            # (kept as an answer key for the read-based modules). About 15.4 GB. Register it in
+            # data/samples.toml with `vcf`, `cram` and `sex = "male"` (the README shows how).
+            "dragen_hg00465", "DRAGEN 4.2.7",
+            "Test sample with reads: 1000 Genomes HG00465 (Southern Han Chinese man), 30x CRAM and VCF",
+            "1000 Genomes data: no embargo; the re-analysis itself states no licence (DATA_SOURCES.md)",
+            {f"HG00465.final.{ext}": f"{DRAGEN_1KG}/HG00465/HG00465.final.{ext}"
+             for ext in ("hard-filtered.vcf.gz", "hard-filtered.vcf.gz.tbi", "hard-filtered.vcf.gz.md5sum",
+                         "cram", "cram.crai", "cram.md5sum",
+                         "star_allele.tsv", "cyp2d6.tsv", "hla.tsv", "smn.tsv")},
+            root="raw/HG00465",
         ),
         Source(
             "ensembl", "116", "Ensembl gene models (GFF3) for bcftools csq", "Apache 2.0 / EMBL-EBI terms",

@@ -2333,6 +2333,17 @@ a.gene-sym:hover {
   margin-top: 4px;
 }
 
+.pgx-origin {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.pgx-origin p {
+  margin: 0;
+}
+
 .pgx-positions .segbar-track {
   height: 10px;
 }

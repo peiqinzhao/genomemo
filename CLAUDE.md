@@ -42,6 +42,13 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
   Normalise any external allele the same way first (`genomemo.rsid.normalise`).
 - ref/alt are plus-strand. Papers and SNPedia often quote the minus strand; resolve through
   the rsID (`genomemo rs`), never by matching letters.
+- Copies follow the registered sex (`config.expected_copies`): a man has one copy of chrX outside
+  the pseudo-autosomal regions and one of chrY. There the depth floor is 5 reads instead of 10,
+  reference shows as one allele, and a heterozygous call is flagged as a likely artefact (real
+  VCFs hold over a thousand of them). Every genotype result carries `copies`; the clinical
+  screen, the rare-variant leads and the PharmCAT input follow the same rule.
+- chrM has many copies per cell: a call is a share of reads (`vaf`), and the status follows it
+  (`hom` from 95%, `het` below = heteroplasmy), whatever GT the caller wrote.
 
 ## Layout
 
@@ -49,7 +56,7 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
 src/genomemo/     config.py db.py genotype.py rsid.py queries.py screen.py candidates.py fetch.py
                      api.py cli.py report.py tools.py mcp_server.py chat.py vcftools.py
                      ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, freq, alphamissense)
-                     pgx/  traits/  ancestry/  prs/
+                     pgx/  traits/  ancestry/  prs/  reads/ (analyses that go back to the CRAM)
 panels/              curated, sample-independent, in git: traits.yaml, plain_language.yaml, prs.yaml
 web/                 frontend (Vite + React), built to web/dist and served by `genomemo serve`
 data/raw/<sample>/   original VCF / gVCF / CRAM, read-only
@@ -58,15 +65,19 @@ data/sources/<name>/<version>/   downloaded knowledge bases, as published
 data/lake/<table>/   Parquet, the source of truth; each directory is a DuckDB view
 data/lake/_meta/     one JSON per dataset: version, source, row count (view: `sources`)
 data/lake/_<name>/   files a module needs that are not a table (a folder starting with `_` is no view)
-data/samples.toml    sample registry
+data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions, CYP2D6, HLA)
+data/tools/<name>/   outside tools the user installed (Cyrius, PyPGx, T1K): never bundled, changed or committed
+data/samples.toml    sample registry (`vcf`, `sex`, and `callable_bed` or `cram`)
 data/notebook/       one Markdown file per question answered (see below)
 data/chats/          conversations of the web chat page, one JSON file each
 ```
 
 Tools on PATH: bcftools 1.25 or newer (`csq -F` and `--allow` need it; `vcftools.require_bcftools`
-checks), samtools, bgzip and tabix (htslib), plink2 (ancestry only), uv. Java 17 or newer for
+checks), samtools, bgzip and tabix (htslib), plink2 (ancestry only), mosdepth (reads only), uv. Java 17 or newer for
 PharmCAT: `GENOMEMO_JAVA`, then Homebrew's keg-only openjdk@21, then PATH. Developed on macOS; the Linux
-notes are in the README.
+notes are in the README. The read-based callers are looked up as an environment variable, then `data/tools/`,
+then PATH: Cyrius 1.1.1 (`GENOMEMO_CYRIUS`; PolyForm Strict: personal use, no redistribution), PyPGx (`GENOMEMO_PYPGX`,
+optional second opinion), T1K (`GENOMEMO_T1K`). A missing one is skipped with a message; its genes stay not called.
 
 ## Commands
 
@@ -74,7 +85,11 @@ notes are in the README.
 uv run genomemo samples                      uv run genomemo tables [view]
 uv run genomemo setup [--ancestry]           fresh clone: fetch every public source, build the shared tables
 uv run genomemo fetch [name] [--update]      download one public source (catalog in fetch.py: reference, clinvar,
-                                             pharmcat, gnomad, wbbc, ...; `giab_hg005` is a public test genome)
+                                             pharmcat, gnomad, wbbc, ...; `giab_hg005` is a public test genome,
+                                             `dragen_hg00465` one with reads, chrX, chrY and chrM, 15 GB)
+uv run genomemo reads callable <id>          callable regions from the sample's CRAM (when no BED came with the VCF)
+uv run genomemo reads cyp2d6 <id>            CYP2D6 with copy number and hybrids, from the CRAM (Cyrius) -> cyp2d6
+uv run genomemo reads hla <id>               HLA class I and II, from the CRAM (T1K) -> hla_types; run both before `pgx run`
 uv run genomemo ingest sample <id>           then: ingest csq, ingest freq, ingest alphamissense (they cover
                                              "alleles carried by any sample", so re-run after a new sample)
 uv run genomemo ingest clinvar|genes|genelists|constraint
@@ -105,8 +120,14 @@ Run `uv run genomemo tables` for the live list. Core tables:
   vtype (snv|ins|del|mnv|complex), gt, zygosity (het|hom|het_alt|hemi), dosage, phased, ps,
   qual, filter, dp, gq, ad_ref, ad_alt, vaf, vcf_id, in_callable`.
   `het_alt` = one copy of this ALT and the other allele is a different ALT, not reference.
+  One row per allele: when a caller reports the same allele twice (DRAGEN does, from its
+  targeted callers), the record that passed its filters is kept.
 - `callable` (per sample): `sample, chrom, start_pos, end_pos`. Macro
   `is_callable(sample, chrom, pos)` returns NULL when a sample has no callable data.
+  It comes from the BED shipped with the VCF or from `genomemo reads callable`: enough well-mapped reads
+  (10, 5 where there is one copy, 100 on chrM), not far too many, and no allele in the reads that the VCF
+  leaves unreported. Rules, measured error rates against a gVCF and a trio, and cost are in the docstring of
+  `reads/callable.py`: close to a gVCF for SNVs, behind it for indels. Quote the numbers from there.
 - `clinvar`: `chrom, pos, ref, alt, variation_id, allele_id, rsid, gene, genes[], sig
   (P|LP|P/LP|VUS|LB|B|B/LB|conflicting|drug_response|risk|protective|other|none), is_plp,
   conflicting_with_plp, low_penetrance, stars (0-4), clnsig, clnsigconf, review_status,
@@ -133,11 +154,28 @@ Run `uv run genomemo tables` for the live list. Core tables:
     missing. PharmCAT's missing-to-reference option is never used.
   - `pgx_genes.status`: called | incomplete (called, but some defining positions missing; the
     call can change if they were typed) | ambiguous | not_called. CYP2D6, HLA-A/B and MT-RNR1
-    cannot be called from a small-variant VCF; they need the reads.
+    cannot be called from a small-variant VCF.
+  - Calls from the reads (`pgx/outside.py`): `genomemo reads cyp2d6` and `genomemo reads hla` store their
+    result (`cyp2d6`, `hla_types`), and `pgx run` hands a confident one to PharmCAT as an outside call.
+    `call_from` is vcf | reads, `call_tool` names the tool and database, `call_note` carries its caveat,
+    `call_doubt` marks a call passed on with a doubt still open; `pgx_drugs.outside_genes` lists the genes.
+    Such a call is an inferred genotype: 比较确定 at most, 仅是线索 with `call_doubt`, never a clinical result.
+    A gene the tool could not settle stays not_called with the tool's reason, never "negative".
   - `pgx_drugs`: one row per drug x source (CPIC / DPWG / FDA). `matched=false` rows say why
     there is no recommendation (e.g. "CYP2D6 not called"). `actionable` is a reading aid
     (non-default phenotype + a recommendation), not a clinical judgement.
   - `pgx_positions` traces every diplotype back to genotypes.
+  - `cyp2d6` (one row per sample): Cyrius's call with copy number and hybrids; `status` called |
+    low_confidence | ambiguous | no_call, and only `called` reaches PharmCAT. PyPGx, when installed, is a
+    second opinion (`agreement`): a different phenotype flags the call (`second_tool_differs`) and never
+    removes it. Rules and the validation on 60 GeT-RM samples are in the docstring of `reads/cyp2d6.py`.
+  - `hla_types` (per sample and gene): HLA-A, -B, -C, -DRB1, -DQA1, -DQB1, -DPA1, -DPB1 at two fields from
+    T1K and one pinned IPD-IMGT/HLA release; `status` typed | low_confidence | not_typed with `reasons[]`.
+    HLA-A and HLA-B go to PharmCAT when typed (and in one narrow case of an ambiguity that no drug allele
+    takes part in). Rules and the validation against Sanger types are in the docstring of `reads/hla.py`.
+    The first run downloads the non-chromosome contigs of the CRAM's reference by their checksum (a public
+    identifier; `GENOMEMO_OFFLINE=1` skips them). The T1K index is derived IPD-IMGT/HLA data: built locally,
+    kept under `data/`, never redistributed.
   - Star-allele names follow PharmCAT/PharmVar's current definitions, which change: e.g.
     NUDT15*2 no longer exists (it is now part of *3). Check the definition file in the PharmCAT
     bundle before quoting an older paper's nomenclature.
@@ -258,7 +296,8 @@ rules: no LLM, offline, the same every time, printable for a doctor.
 
 - Each item says what it means for the reader first, then how sure. Confidence is the lower of
   how the genotype is known and how strong the evidence is, shown as 确定 / 比较确定 / 仅是线索.
-  无法判断 is counted separately and never worded as a negative. A star-allele call is at most
+  无法判断 is counted separately and never worded as a negative. A star-allele call, and a CYP2D6 or HLA
+  call made from the reads, is at most
   比较确定; an incomplete or phase-assumed one is 仅是线索. A module that has not run reads
   "not run", never "nothing found".
 - PharmCAT default phenotypes are not findings; only guideline rows make a drug item
@@ -380,7 +419,9 @@ If a point cannot be answered, write that in the entry. Do not guess.
 Structural variants and copy number (CYP2D6 deletions/duplications, SMN1), HLA types, repeat
 expansions, mitochondrial heteroplasmy, and genes with close pseudogenes (GBA1, PMS2,
 CYP21A2, CYP2D6). These need the reads (CRAM) and a targeted tool; say so instead of
-reporting a negative.
+reporting a negative. Two of them have that tool now: CYP2D6 (`genomemo reads cyp2d6`) and HLA
+(`genomemo reads hla`). Check `pgx_genes.call_from` before saying which case a sample is in; an HLA
+allele is "not found" only for a gene that was typed.
 
 ## Checks worth keeping
 
@@ -403,7 +444,14 @@ HG005 (son), HG006 (father), HG007 (mother): GIAB v4.2.1 benchmark calls for the
 trio. They cover chr1-22 only, are reliable inside each sample's benchmark BED (ingested as
 `callable`), and carry summed multi-platform depths, so DP/GQ are not like a real 30x genome.
 X, Y and MT logic cannot be validated on them. A real genome is added with
-`genomemo pipeline <id>` (callable regions must come with it); family analysis is not a core feature.
+`genomemo pipeline <id>` (with a `callable_bed`, or a `cram` the regions are computed from); family
+analysis is not a core feature.
+
+HG00465 (1000 Genomes, a Southern Han Chinese man; `genomemo fetch dragen_hg00465`) is the real-format
+stand-in: Illumina's public DRAGEN re-analysis with a 30x CRAM and a VCF that has chrX, chrY and chrM. The
+read-based steps, the one-copy rules and the mitochondrial rule were developed and checked on it; his
+parents and the gVCF are public too and gave the error rates quoted in `reads/callable.py`. Like every
+sample, his genotypes, star alleles and HLA types stay under `data/`: none in code, tests or docs.
 
 ## Working style
 

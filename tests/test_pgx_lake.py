@@ -64,10 +64,35 @@ def test_genes_without_contig_data_are_not_called(con) -> None:
             "SELECT count(*) > 0 FROM callable WHERE sample = ? AND chrom = 'chrX'", [sample]
         ).fetchone()[0]
         status = dict(con.execute("SELECT gene, status FROM pgx_genes WHERE sample = ?", [sample]).fetchall())
+        source = dict(con.execute("SELECT gene, call_source FROM pgx_genes WHERE sample = ?", [sample]).fetchall())
         if not has_x:
             assert status["G6PD"] == "not_called", sample
-        for gene in ("MT-RNR1", "HLA-A", "HLA-B", "CYP2D6"):  # never called from a VCF here
-            assert status[gene] == "not_called", (sample, gene)
+        for gene in ("MT-RNR1", "HLA-A", "HLA-B", "CYP2D6"):  # never called from a VCF; only an outside call
+            assert status[gene] == "not_called" or source[gene] == "OUTSIDE", (sample, gene)
+
+
+def test_cyp2d6_from_the_reads_reaches_pharmcat_only_when_called(con) -> None:
+    """pgx_genes has a CYP2D6 call only where `genomemo reads cyp2d6` stored a `called` result, and it is
+    that result in PharmCAT's names (when the two were run in that order)."""
+    if "cyp2d6" not in db.lake_datasets():
+        pytest.skip("no cyp2d6 table in the lake")
+    from genomemo.pgx.pharmcat import find_bundle
+    from genomemo.reads.cyp2d6 import pharmcat_names, to_pharmcat
+
+    known = pharmcat_names(find_bundle().jar)
+    rows = con.execute(
+        """
+        SELECT g.sample, g.status, g.call_source, g.diplotype, c.status, c.diplotype
+        FROM pgx_genes g LEFT JOIN cyp2d6 c USING (sample) WHERE g.gene = 'CYP2D6'
+        """
+    ).fetchall()
+    for sample, status, source, dip, reads_status, reads_dip in rows:
+        if source == "OUTSIDE":
+            assert reads_status == "called", sample
+            passed = to_pharmcat(reads_dip, known)[0]
+            assert passed and sorted(dip.split("/")) == sorted(passed.split("/")), sample  # PharmCAT may reorder
+        if reads_status is not None and reads_status != "called":
+            assert status == "not_called", sample
 
 
 def test_trio_consistency(con) -> None:

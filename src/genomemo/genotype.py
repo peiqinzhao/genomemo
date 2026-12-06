@@ -10,6 +10,21 @@ status values
   hom_ref           no record at the site and the site is callable: reference on both copies
   other_allele      a different variant overlaps the site; the queried ALT is not present
   unknown           no record and the site is not known to be callable: cannot tell
+
+Copies. A man has one copy of chrX outside the pseudo-autosomal regions and one of chrY, so
+those sites are read at roughly half the depth and can never be heterozygous. With the
+sample's sex known (`config.sample_sex`) each result carries `copies` (2, 1, 0, or None for
+chrM and for chrX / chrY of unknown sex) and the rules follow it:
+  * one copy: the depth floor is MIN_DP_HAPLOID, and reference is shown as one allele;
+  * a heterozygous call where there is one copy, a haploid call where there are two, and any
+    call on chrY of a woman are flagged in `notes` (so `confident` is false): usually reads
+    from a similar sequence elsewhere, not a real genotype.
+
+Mitochondria. A cell holds many copies of chrM, so a call there is a share of reads, not one of
+two alleles, and callers write that share (`vaf`) with a GT that means little (`0/1` at 99%).
+When the share is known the status follows it: `hom` from MITO_HOMOPLASMIC up (all copies, in
+practice), `het` below (a mix: heteroplasmy; the share is in `vaf`). Low shares arrive with
+the caller's own filters, which show in `notes` as for any other call.
 """
 
 from __future__ import annotations
@@ -19,8 +34,30 @@ from typing import Any
 
 import duckdb
 
+from .config import expected_copies, sample_sex
+
 MIN_GQ = 20
 MIN_DP = 10
+# One copy: there is no second allele that a shallow sample of reads could miss, so fewer reads
+# are enough. Callable regions built from reads use the same floor (`reads/callable.py`).
+MIN_DP_HAPLOID = 5
+MITO_HOMOPLASMIC = 0.95
+
+
+def depth_floor(copies: int | None, zygosity: str | None = None) -> int:
+    """Reads needed to trust a call: fewer where the sample has one copy to read."""
+    return MIN_DP_HAPLOID if copies == 1 or zygosity == "hemi" else MIN_DP
+
+
+def copy_conflict(copies: int | None, zygosity: str | None) -> str | None:
+    """A call that contradicts how many copies this sample has at the position: `one_copy_het`
+    (two different alleles reported where there is one copy; callers flag many of these as
+    possible mosaics, and most are artefacts) or `no_copy` (a call on chrY in a woman)."""
+    if copies == 1 and zygosity in ("het", "het_alt"):
+        return "one_copy_het"
+    if copies == 0:
+        return "no_copy"
+    return None
 
 
 @dataclass(frozen=True)
@@ -32,7 +69,9 @@ class Site:
     site_id: str | None = None
 
 
-def _display(status: str, ref: str, alt: str) -> str | None:
+def _display(status: str, ref: str, alt: str, copies: int | None = 2) -> str | None:
+    if status == "hom_ref" and copies == 1:
+        return ref
     return {
         "hom_ref": f"{ref}/{ref}",
         "het": f"{ref}/{alt}",
@@ -48,8 +87,16 @@ _SITES_TABLE = (
 )
 
 
-def genotype_sites(con: duckdb.DuckDBPyConnection, sample: str, sites: list[Site]) -> list[dict[str, Any]]:
-    """Resolve the genotype of `sample` at each site. Returns one dict per site, in order."""
+_LOOK_UP = "look up"  # default for `sex`: read it from the sample registry
+
+
+def genotype_sites(
+    con: duckdb.DuckDBPyConnection, sample: str, sites: list[Site], *, sex: str | None = _LOOK_UP
+) -> list[dict[str, Any]]:
+    """Resolve the genotype of `sample` at each site. Returns one dict per site, in order.
+
+    `sex` ('male' / 'female' / None) overrides the registry; it only matters on chrX and chrY.
+    """
     if not sites:
         return []
     con.execute(_SITES_TABLE)
@@ -57,10 +104,12 @@ def genotype_sites(con: duckdb.DuckDBPyConnection, sample: str, sites: list[Site
         "INSERT INTO _sites VALUES (?, ?, ?, ?, ?, ?)",
         [(i, s.site_id, s.chrom, s.pos, s.ref, s.alt) for i, s in enumerate(sites)],
     )
-    return _resolve(con, sample)
+    return _resolve(con, sample, sex)
 
 
-def genotype_sites_from(con: duckdb.DuckDBPyConnection, sample: str, select_sql: str) -> list[dict[str, Any]]:
+def genotype_sites_from(
+    con: duckdb.DuckDBPyConnection, sample: str, select_sql: str, *, sex: str | None = _LOOK_UP
+) -> list[dict[str, Any]]:
     """The same resolution for a large set of sites given as a query.
 
     `select_sql` must yield (idx, site_id, chrom, pos, ref, alt) with idx unique; rows come back
@@ -69,10 +118,12 @@ def genotype_sites_from(con: duckdb.DuckDBPyConnection, sample: str, select_sql:
     """
     con.execute(_SITES_TABLE)
     con.execute(f"INSERT INTO _sites {select_sql}")
-    return _resolve(con, sample)
+    return _resolve(con, sample, sex)
 
 
-def _resolve(con: duckdb.DuckDBPyConnection, sample: str) -> list[dict[str, Any]]:
+def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOOK_UP) -> list[dict[str, Any]]:
+    if sex == _LOOK_UP:
+        sex = sample_sex(sample)
     has_callable = con.execute(
         "SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'callable'"
     ).fetchone()[0] and con.execute("SELECT count(*) > 0 FROM callable WHERE sample = ?", [sample]).fetchone()[0]
@@ -121,15 +172,25 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str) -> list[dict[str, Any]
     for row in rows:
         r = dict(zip(cols, row))
         notes: list[str] = []
+        copies = expected_copies(sex, r["chrom"], r["pos"])
         if r["zygosity"]:
             status = r["zygosity"]
             dosage = r["dosage"]
+            if r["chrom"] == "chrM" and r["vaf"] is not None:
+                status, dosage = ("hom", 2) if r["vaf"] >= MITO_HOMOPLASMIC else ("het", 1)
+            min_dp = MIN_DP_HAPLOID if copies == 1 else MIN_DP
             if r["filter"] and r["filter"] != "PASS":
                 notes.append(f"FILTER={r['filter']}")
             if r["gq"] is not None and r["gq"] < MIN_GQ:
                 notes.append(f"GQ {r['gq']} < {MIN_GQ}")
-            if r["dp"] is not None and r["dp"] < MIN_DP:
-                notes.append(f"DP {r['dp']} < {MIN_DP}")
+            if r["dp"] is not None and r["dp"] < min_dp:
+                notes.append(f"DP {r['dp']} < {min_dp}")
+            if copies == 1 and status in ("het", "het_alt"):
+                notes.append("heterozygous call where this sample has one copy (possible artefact)")
+            elif copies == 2 and status == "hemi":
+                notes.append("haploid call where this sample has two copies")
+            elif copies == 0:
+                notes.append("call on chrY in a female sample (possible artefact)")
             if r["in_callable"] is False:
                 notes.append("outside the callable regions")
             if status == "het_alt" and r["overlapping"]:
@@ -151,7 +212,8 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str) -> list[dict[str, Any]
         r.update(
             status=status,
             dosage=dosage,
-            genotype=_display(status, r["ref"], r["alt"]),
+            genotype=_display(status, r["ref"], r["alt"], copies),
+            copies=copies,
             confident=status != "unknown" and not notes,
             notes=notes,
         )

@@ -189,14 +189,17 @@ def run_preprocessor(bundle: Bundle, vcf: Path, out_dir: Path, basename: str, lo
     return result
 
 
-def run_pharmcat(bundle: Bundle, vcf: Path, out_dir: Path, basename: str, log: Path) -> dict[str, Path]:
+def run_pharmcat(bundle: Bundle, vcf: Path, out_dir: Path, basename: str, log: Path,
+                 outside_calls: Path | None = None) -> dict[str, Path]:  # fmt: skip
     """Matcher + phenotyper + reporter. The extended report (-re) lists every gene PharmCAT
-    knows, including the ones it could not call, so "not called" is explicit in the output."""
+    knows, including the ones it could not call, so "not called" is explicit in the output.
+    `outside_calls`: PharmCAT's outside-call TSV (-po), written by outside.py."""
     cmd = [
         java_bin(), f"-Xmx{JAVA_XMX}", "-jar", str(bundle.jar),
         "-vcf", str(vcf), "-o", str(out_dir), "-bf", basename,
         "-matcher", "-phenotyper", "-reporter",
         "-reporterJson", "-reporterHtml", "-reporterCallsOnlyTsv", "-re",
+        *(["-po", str(outside_calls)] if outside_calls else []),
     ]  # fmt: skip
     with open(log, "w") as fh:
         fh.write("$ " + " ".join(cmd) + "\n")

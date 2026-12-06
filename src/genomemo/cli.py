@@ -365,16 +365,45 @@ def pipeline(
     skip_shared: Annotated[bool, typer.Option(help="Skip the steps shared by all samples (csq, csq-all, freq, alphamissense).")] = False,
 ) -> None:
     """Everything for one sample, in order: ingest, annotate, screen, then every analysis module."""
-    get_sample(sample_id)
-    steps: list[tuple[str, list[str]]] = [("ingest sample", ["ingest", "sample", sample_id])]
+    sample = get_sample(sample_id)
+    steps: list[tuple[str, list[str]]] = []
+    if sample.cram is not None and sample.callable_bed is None and "reads" in MOUNTED:
+        from .reads.callable import built_bed
+
+        if not built_bed(sample_id).exists():
+            steps.append(("callable regions from the reads", ["reads", "callable", sample_id]))
+    steps.append(("ingest sample", ["ingest", "sample", sample_id]))
     if not skip_shared:
         steps += [("consequences", ["ingest", "csq"]), ("consequences, all transcripts", ["ingest", "csq-all"]),
                   ("frequencies", ["ingest", "freq"]), ("alphamissense", ["ingest", "alphamissense"])]  # fmt: skip
     steps.append(("clinical screen", ["screen", "-s", sample_id]))
+    if sample.cram is not None and "reads" in MOUNTED:
+        steps += _read_callers(sample_id)
     for name in OPTIONAL_MODULES:
-        if name in MOUNTED:
+        if name in MOUNTED and name not in NO_RUN_COMMAND:
             steps.append((name, [name, "run", sample_id]))
     _run_steps(steps)
+
+
+def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
+    """The callers that read the CRAM for a pharmacogene (CYP2D6, HLA), to run before PharmCAT. One whose
+    tool is not installed is skipped with a line saying so: its genes then stay "not called"."""
+    from .config import LAKE
+    from .reads import cyp2d6, hla
+
+    steps = []
+    for label, command, find, table in [("CYP2D6 from the reads", "cyp2d6", cyp2d6.cyrius_bin, cyp2d6.TABLE),
+                                        ("HLA types from the reads", "hla", hla.find_t1k, hla.TABLE)]:  # fmt: skip
+        if (LAKE / table / f"sample={sample_id}").exists():
+            console.print(f"[dim]{label}: already done (run `genomemo reads {command} {sample_id}` to redo it)[/dim]")
+            continue
+        try:
+            find()
+        except (RuntimeError, FileNotFoundError) as e:
+            console.print(f"[yellow]{label}: skipped, the tool is not installed.[/yellow] [dim]{str(e)[:300]}[/dim]")
+            continue
+        steps.append((label, ["reads", command, sample_id]))
+    return steps
 
 
 def _run_steps(steps: list[tuple[str, list[str]]]) -> None:
@@ -451,7 +480,8 @@ def db_cmd() -> None:
 # Analysis modules that live in their own packages; each exposes a Typer `app` with `run <sample>`.
 OPTIONAL_MODULES = {"pgx": "genomemo.pgx.cli", "traits": "genomemo.traits.cli",
                     "candidates": "genomemo.candidates", "ancestry": "genomemo.ancestry.cli",
-                    "prs": "genomemo.prs.cli"}  # candidates reads `findings`: keep it after the screen; prs reads `ancestry`: keep it after
+                    "prs": "genomemo.prs.cli", "reads": "genomemo.reads.cli"}  # candidates reads `findings`: keep it after the screen; prs reads `ancestry`: keep it after
+NO_RUN_COMMAND = {"reads"}  # `reads` has named commands (callable, ...), not `run <sample>`
 MOUNTED: list[str] = []
 
 

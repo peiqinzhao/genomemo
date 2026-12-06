@@ -24,14 +24,12 @@ from typing import Any
 
 import yaml
 
-from ..config import CHROMS, ROOT
+from ..config import CHROMS, PAR, ROOT
 
 PANEL_PATH = ROOT / "panels" / "traits.yaml"
 
 SINGLE_KEYS = ("hom_ref", "het", "hom_alt")
 HEMI_KEY = "hemi_alt"
-# GRCh38 pseudo-autosomal regions: diploid in both sexes.
-PAR = {"chrX": [(10_001, 2_781_479), (155_701_383, 156_030_895)]}
 ENTRY_FIELDS = {
     "id", "category", "title", "gene", "sites", "haplotypes", "readings", "evidence", "effect",
     "population", "eas_af", "caveat", "pmids", "sensitive",

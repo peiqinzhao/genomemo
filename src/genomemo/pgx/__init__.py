@@ -10,6 +10,7 @@ position's whole REF span is callable; everything else stays missing and PharmCA
   pharmcat.py  locate and verify the downloaded PharmCAT release; run preprocessor and jar
   prepare.py   build PharmCAT's input VCF (sample records + justified 0/0 fills)
   parse.py     PharmCAT JSON -> lake tables pgx_genes, pgx_drugs, pgx_positions
+  outside.py   calls from read-based tools (HLA-A/B from `genomemo reads hla`, CYP2D6 from `genomemo reads cyp2d6`) given to PharmCAT with -po
   run.py       the whole pipeline for one sample
   cli.py       `run <sample>` (Typer app, mounted into `genomemo` by the CLI owner)
 """

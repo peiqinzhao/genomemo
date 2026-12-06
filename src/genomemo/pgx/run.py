@@ -1,7 +1,7 @@
 """The PGx pipeline for one sample: input VCF -> preprocessor -> PharmCAT -> lake tables.
 
 Outputs
-  data/results/pharmcat/<id>/        PharmCAT's raw files (input VCFs, JSON, HTML, TSV, logs)
+  data/results/pharmcat/<id>/        PharmCAT's raw files (input VCFs, outside calls, JSON, HTML, TSV, logs)
   data/lake/pgx_genes/sample=<id>/   } parsed results, see parse.py
   data/lake/pgx_drugs/sample=<id>/   }
   data/lake/pgx_positions/sample=<id>/
@@ -13,7 +13,7 @@ import shutil
 
 from .. import db
 from ..config import DATA, TMP, get_sample
-from . import parse
+from . import outside, parse
 from .pharmcat import find_bundle, run_pharmcat, run_preprocessor, verify
 from .prepare import decide, extract_sample_records, load_positions, write_input_vcf
 
@@ -42,13 +42,15 @@ def run_sample(sample_id: str, version: str | None = None) -> dict:
     n_positions = load_positions(con, bundle, work)
     records_vcf = extract_sample_records(con, sample, work)
     decision = decide(con, sample.id)
-    input_vcf = out_dir / f"{sample.id}.lg_input.vcf.bgz"
+    input_vcf = out_dir / f"{sample.id}.genomemo_input.vcf.bgz"
     n_filled = write_input_vcf(con, sample, records_vcf, input_vcf, work)
 
     pre_vcf = run_preprocessor(bundle, input_vcf, out_dir, sample.id, out_dir / "preprocessor.log")
-    files = run_pharmcat(bundle, pre_vcf, out_dir, sample.id, out_dir / "pharmcat.log")
+    calls = outside.collect(con, sample.id)
+    po = outside.write_file(calls, out_dir / f"{sample.id}.outside_calls.tsv")
+    files = run_pharmcat(bundle, pre_vcf, out_dir, sample.id, out_dir / "pharmcat.log", outside_calls=po)
 
-    stats = parse.write_tables(con, sample.id, bundle.version, files, pre_vcf)
+    stats = parse.write_tables(con, sample.id, bundle.version, files, pre_vcf, outside=calls)
     summary = {
         "sample": sample.id,
         "pharmcat_version": bundle.version,
@@ -56,6 +58,10 @@ def run_sample(sample_id: str, version: str | None = None) -> dict:
         "n_filled_ref": n_filled,
         **decision,
         **stats,
+        "outside_calls": [
+            {"gene": c.gene, "tool": c.tool, "passed": c.usable, "call": c.diplotype or c.phenotype, "reason": c.reason}
+            for c in calls
+        ],
         "results_dir": str(out_dir),
     }
     db.record_source(

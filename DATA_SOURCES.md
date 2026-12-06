@@ -24,9 +24,12 @@
 | PGS Catalog | 多基因评分的权重文件 | **每个评分各有许可**，写在文件头的 `#license=` 或元数据里；没有单独声明的按目录的默认条款（引用原论文，遵守 EBI 使用条款） | `genomemo prs fetch`（只发送公开的 PGS 编号） |
 | GRCh38 参考序列 (NCBI) | 标准化、校验 | NCBI 不限制；请求注明 NLM | `genomemo fetch reference` |
 | GIAB v4.2.1 (HG005/6/7) | 仅用于测试 | "There are no restrictions on the use of this data." | `genomemo fetch giab_hg005`（另两个样本手动下载） |
+| 1000 Genomes 的 DRAGEN 重分析（Illumina，AWS 开放数据） | 仅用于测试：一份带 CRAM、X、Y 和线粒体的公开基因组 | 1000 Genomes 数据本身无 embargo；这份重分析的登记页许可一栏写的是 "TBD"（见下面的说明） | `genomemo fetch dragen_hg00465`（约 15 GB） |
+| IPD-IMGT/HLA 3.66.0 | HLA 分型用的等位基因序列 | CC BY-ND：可以使用和原样分发，要求引用；**改动后的数据不得分发**（见下面的说明） | 第一次运行 `genomemo reads hla` 时下载，核对 MD5 |
+| EBI 的 CRAM 参考序列库 | 读取 CRAM 里比对到 HLA 等附加序列上的读段（只发送序列的校验和） | 公开的参考序列 | HLA 分型时按需取回，缓存在 `data/ref/cram_cache/` |
 | Ensembl REST | rsID → 坐标（只发送 rsID） | 每 IP 每小时 55,000 次请求 | 在线查询，结果缓存在本机 |
 
-## 需要特别注意的三项
+## 需要特别注意的几项
 
 ### WBBC：不要再分发
 
@@ -73,6 +76,25 @@ CPIC 的要求：注明来源是 CPIC®，说明指南会更新、以 ClinPGx �
 这个项目只在本机使用这些分数，不再分发。如果你要公开由它得出的数值，请以发布方当前的声明为依据并署名。
 发布方同时声明："AlphaMisense has not been validated for, and is not approved for, any clinical use."
 
+### IPD-IMGT/HLA：不分发改动过的数据
+
+它的许可文件（随数据下载，`LICENCE.md`）采用 Creative Commons Attribution-NoDerivs：
+
+> "you are free to copy, distribute, display and make commercial use of the databases in all legislations, provided you give us credit"
+
+同时写明反对镜像，以及：
+
+> "If you intend to distribute a modified version of our data, you must ask us for permission first"
+
+T1K 用的索引是从这份数据裁剪出来的（每个等位基因的外显子加两侧各 200 个碱基），属于改动过的数据。所以这个项目的做法是：
+每个使用者自己从发布方下载，在本机生成索引，索引只留在 `data/` 里，不进仓库，也不要转发给别人。
+
+### 1000 Genomes 的 DRAGEN 重分析：许可没有写明
+
+这份数据在 AWS 开放数据登记页上由 Illumina 维护，许可一栏当时写的是 "TBD"，并请使用者引用它给出的说明文字。
+IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is now available without embargo"。
+这个项目只把它当测试数据用：每个使用者自己下载，不再分发；由它得出的基因型、星号分型和 HLA 类型不写进代码、测试和文档。
+
 ## 各数据源要求的署名和引用
 
 - **gnomAD**：This tool includes data from the gnomAD v4.1 release. 引用 Chen et al., Nature 2024
@@ -95,11 +117,23 @@ CPIC 的要求：注明来源是 CPIC®，说明指南会更新、以 ClinPGx �
   每个评分的许可读自权重文件头或元数据并存入数据湖；只限研究或学术用途的评分不收录（看自己的基因组不算研究）。
   面板 `panels/prs.yaml` 里的 8 个评分各自的论文（PMID）也写在面板里。
 - **GIAB**：Zook et al. 以及所用的 release（v4.2.1）。
+- **IPD-IMGT/HLA**：Barker et al., Nucleic Acids Res 2026;54(D1):D1152-D1158；Robinson et al., HLA 2024;103(6):e15549；
+  Robinson et al., Tissue Antigens 2000;55:280-287。
+- **T1K**：Song et al., Genome Res 2023（PMID 37169596）。**Cyrius**：Chen et al., Pharmacogenomics J 2021（PMID 33462347）。
+  **PyPGx**：见它的 README 列出的论文。**mosdepth**：Pedersen & Quinlan, Bioinformatics 2018。
 
 ## 这个项目调用但不附带的软件
 
 bcftools、samtools、htslib（MIT/Expat）；DuckDB（MIT）；PLINK 2（GPLv3）；PharmCAT（MPL-2.0）；
 OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需要你自己安装。
+
+从读段做分析的三个步骤还会调用下面这些，同样由你自己安装（放在 `data/tools/` 或 PATH 里），本项目不附带、不修改它们：
+
+- **mosdepth**（MIT）：测序深度。
+- **Cyrius 1.1.1**（Illumina）：CYP2D6 分型。安装包的许可写的是 PolyForm Strict 1.0.0：允许个人和非商业使用，
+  **不允许再分发，也不允许分发改动过的版本**，不包含商业使用。它的源文件头还留着更早的 GPL-3.0 声明，以安装包的许可为准更稳妥。
+- **PyPGx 0.28.0**（MIT）：CYP2D6 的第二意见，可选。它内部用 Beagle 做定相，Beagle 的许可没有单独查。
+- **T1K 1.0.10**（MIT）：HLA 分型。
 
 ## 没有核实的部分
 
@@ -107,3 +141,6 @@ OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需
 - ACMG SF v3.3 论文正文的版权声明没有读到（出版方页面拒绝访问）。
 - DPWG（荷兰 KNMP）原始指南和 FDA 表格、说明书文字各自的条款没有单独查。
 - OMIM 的条款没有查。这个项目只把 MIM 编号当标识符用，不使用 OMIM 的文字。
+- 1000 Genomes 的 DRAGEN 重分析没有写明许可（见上）。
+- PolyForm Strict 的条文没有逐条读，上面对 Cyrius 的概括来自它的安装包元数据和许可名称。
+- EBI 的 CRAM 参考序列库的使用条款没有单独查；从它取回的是公开参考序列，发送的只有序列的校验和。

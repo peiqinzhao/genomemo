@@ -134,7 +134,14 @@ TABLE_NOTES = {
     "gene_moi": "Inheritance modes per gene from Definitive/Strong/Moderate GenCC assertions.",
     "findings": "Per sample, output of the ClinVar screen. tier act|look|carrier|info|review|check|"
                 "weak; pattern, moi, reasons[] say why.",
-    "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called.",
+    "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called. call_from "
+                 "vcf|reads says where the call came from (reads: CYP2D6, HLA-A/B from another tool; inferred).",
+    "cyp2d6": "Per sample, CYP2D6 called from the reads (Cyrius; PyPGx as a second opinion): status called|"
+              "low_confidence|ambiguous|no_call, diplotype, copy_number, structural_alleles, agreement, flags. "
+              "Only 'called' reaches PharmCAT. Not a clinical test.",
+    "hla_types": "Per sample and gene, HLA class I and II typed from the reads (T1K, IPD-IMGT/HLA): status typed|"
+                 "low_confidence|not_typed, allele1/allele2 at two fields, reasons. A gene without a row or not "
+                 "typed is unknown, never negative. Not a clinical HLA test, not for transplant matching.",
     "pgx_drugs": "Per sample, one row per drug x source (CPIC/DPWG/FDA). matched=false rows say why "
                  "there is no recommendation.",
     "pgx_positions": "Per sample, every PGx position traced back to genotypes.",
@@ -781,7 +788,9 @@ def gene_report(gene: str, sample: str | None = None, limit: int = 100) -> dict[
     symbol = g["symbol"]
     if symbol in BLIND_SPOT_GENES or symbol.startswith("HLA-") or g["chrom"] == "chrM":
         why = BLIND_SPOT_GENES.get(symbol, "HLA typing" if symbol.startswith("HLA-") else "mitochondrial heteroplasmy")
-        notes.append(f"{symbol} is a blind spot of short-read VCFs ({why}): a clean result here is not a negative.")
+        notes.append(f"{symbol} is a blind spot of short-read VCFs ({why}): a clean result here is not a negative."
+                     + (" A read-based call, when one was made, is in pharmacogenomics_genes (call_from = 'reads')."
+                        if symbol == "CYP2D6" or symbol in ("HLA-A", "HLA-B") else ""))  # fmt: skip
     out["notes"] = notes
     return out
 
@@ -1117,10 +1126,15 @@ PGX_GENE_KEYS = ["gene", "status", "not_called_reason", "diplotype", "diplotypes
                  "haplotype1", "haplotype1_function", "haplotype2", "haplotype2_function", "n_positions",
                  "n_missing", "missing_positions", "n_ref_callable", "n_carried", "n_not_callable",
                  "uncallable_haplotypes", "undocumented_positions", "phased", "effectively_phased",
-                 "call_source", "messages"]  # fmt: skip
+                 "call_source", "call_from", "call_tool", "call_note", "call_doubt", "messages"]  # fmt: skip
 PGX_NOTES = [
     ("status: called | incomplete (some defining positions missing; the call could change) | ambiguous | "
-    "not_called. CYP2D6, HLA-A/B and MT-RNR1 cannot be called from a small-variant VCF: they need the reads."),
+    "not_called. CYP2D6 and HLA-A/B cannot be called from a small-variant VCF. When call_from = 'reads' another "
+    "tool (call_tool) called them from the CRAM: an inferred result, never plain fact, not a clinical test; "
+    "call_doubt = true means a doubt is still open, so word it as a hint. Without it they stay not_called."),
+    ("HLA phenotypes read '*15:02 positive / *57:01 negative': 'negative' exists only for a gene typed from the "
+    "reads; a not_called HLA gene is unknown, never negative. Full HLA types: table hla_types; CYP2D6 detail "
+    "(copy number, second tool): table cyp2d6."),
     "Positions missing from the VCF are never assumed reference; reference is filled in only at callable sites.",
     ("PharmCAT default phenotypes printed when no variant is seen (CFTR 'ivacaftor non-responsive', RYR1/CACNA1S "
     "'Uncertain Susceptibility') are not findings. Star-allele names follow current PharmVar definitions."),
@@ -1140,8 +1154,9 @@ def _pgx_unavailable(con: duckdb.DuckDBPyConnection, table: str, s: str) -> dict
     PharmCAT 3.4.0 gene calls for one sample: per pharmacogene the call status, diplotype,
     haplotype functions, phenotype (e.g. CYP2C19 Intermediate Metabolizer), activity score, and
     which defining positions were missing or not callable. Use for 'what is my CYP2C19 status'.
-    status incomplete/ambiguous/not_called must be reported as such; not_called genes (CYP2D6,
-    HLA-A/B, MT-RNR1 always) say nothing about the person. Default phenotypes printed when no
+    status incomplete/ambiguous/not_called must be reported as such; not_called genes (MT-RNR1
+    always; CYP2D6 and HLA-A/B unless a read-based tool called them, call_from = 'reads') say
+    nothing about the person. Default phenotypes printed when no
     variant is seen (CFTR, RYR1, CACNA1S) are not findings. For drug advice use
     pharmacogenomics_drugs.
     """,
@@ -1578,7 +1593,10 @@ compound heterozygous only if shown to be in trans.
 
 Blind spots of a short-read VCF: copy number and structural variants (CYP2D6, SMN1), HLA types, \
 repeat expansions, mitochondrial heteroplasmy, genes with close pseudogenes (GBA1, PMS2, CYP21A2, \
-CYP2D6). Say they cannot be assessed from this data; never report a negative.
+CYP2D6). Say they cannot be assessed from this data; never report a negative. Exception: CYP2D6 and \
+HLA-A/B may have been called from the reads by another tool (pharmacogenomics_genes, call_from = \
+'reads'). Word such a call as inferred, name the tool, say it is not a clinical test; an HLA \
+allele is "not found" only when the gene was typed.
 
 Strand: ref/alt are GRCh38 plus strand; papers and SNPedia often quote the minus strand. Match \
 through the rsID, never by letters.

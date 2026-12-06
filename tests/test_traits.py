@@ -365,3 +365,10 @@ def test_shipped_panel_loads():
             "tas2r38", "actn3_rs1815739", "cyp1a2_rs762551", "apoe"} <= {e.id for e in p.entries}  # fmt: skip
     for e in p.entries:
         assert all(r.label and r.text for r in e.readings.values())
+
+
+def test_mito_heteroplasmy_note_gives_the_share_when_known(panel):
+    r = evaluate_entry(panel.entry("mito"), [{**g("het"), "vaf": 0.31}])
+    assert r.confident is False and any("31%" in n for n in r.notes)
+    r = evaluate_entry(panel.entry("mito"), [g("het")])
+    assert any("无法可靠给出比例" in n for n in r.notes)

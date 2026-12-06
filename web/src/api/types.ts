@@ -393,6 +393,12 @@ export interface PgxGene {
   match_score?: number | null;
   related_drugs?: string[] | null;
   messages?: string | null;
+  /** Where the call came from: "vcf" (PharmCAT matched the VCF), "reads" (another tool, from the CRAM), null when not called. */
+  call_from?: "vcf" | "reads" | null;
+  call_tool?: string | null;
+  call_note?: string | null;
+  /** A call from the reads that was passed on with a doubt still open. */
+  call_doubt?: boolean | null;
   pharmcat_version?: string | null;
   definitions_version?: string | null;
   [key: string]: unknown;

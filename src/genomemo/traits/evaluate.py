@@ -48,6 +48,7 @@ class SiteCall:
     problem: str | None = None  # None | unknown | other_allele | low_confidence
     reason: str | None = None  # Chinese, for the reader
     notes: tuple[str, ...] = ()
+    fraction: float | None = None  # chrM: share of reads carrying the ALT, when the VCF gives it
 
     @property
     def display(self) -> str:
@@ -112,7 +113,7 @@ def site_call(site: PanelSite, g: dict[str, Any], *, sex: str | None = None,
         detail = "；".join(notes) if notes else "未通过质量标准"
         reason = f"检测到基因型 {'/'.join(alleles or ())}，但质量不足（{detail}），不据此给出解读。"
         return SiteCall(site, status, alleles, "low_confidence", reason, notes)
-    return SiteCall(site, status, alleles, None, None, notes)
+    return SiteCall(site, status, alleles, None, None, notes, g.get("vaf") if site.chrom == "chrM" else None)
 
 
 def _cannot_read(calls: Sequence[SiteCall], multi: bool) -> Result:
@@ -147,7 +148,10 @@ def evaluate_single(entry: Entry, call: SiteCall) -> Result:
     confident = True
     if call.site.chrom == "chrM" and key == "het":
         confident = False
-        notes.append("chrM 杂合调用提示异质性（heteroplasmy）；VCF 无法可靠给出比例。")
+        if call.fraction is not None:
+            notes.append(f"线粒体异质性（heteroplasmy）：约 {call.fraction:.0%} 的读段带有这个变异，需由临床实验室复核。")
+        else:
+            notes.append("chrM 杂合调用提示异质性（heteroplasmy）；VCF 无法可靠给出比例。")
     if call.status == "hemi_ref":
         notes.append("男性 X 染色体：只有一个拷贝，未携带该变异。")
     return Result("read", r.label, r.text, confident, call.display, None, notes)

@@ -27,6 +27,32 @@ REF_FASTA = DATA / "ref/GRCh38/GCA_000001405.15_GRCh38_no_alt_analysis_set.fasta
 
 CHROMS = [f"chr{i}" for i in range(1, 23)] + ["chrX", "chrY", "chrM"]
 
+# Pseudo-autosomal regions on GRCh38 (1-based, closed). Inside them chrX behaves like an autosome
+# in men. Analysis references mask the matching stretches of chrY, so those reads land on chrX.
+PAR = {
+    "chrX": [(10_001, 2_781_479), (155_701_383, 156_030_895)],
+    "chrY": [(10_001, 2_781_479), (56_887_903, 57_217_415)],
+}
+
+
+def expected_copies(sex: str | None, chrom: str, pos: int) -> int | None:
+    """How many copies of this position the person carries: 2, 1 or 0.
+
+    None when it cannot be said: chrM (hundreds of copies per cell), or chrX / chrY when the
+    sex is not known. A man has one copy of chrX outside the PARs and one of chrY.
+    """
+    if chrom == "chrM":
+        return None
+    if chrom not in ("chrX", "chrY"):
+        return 2
+    sex = (sex or "").lower()
+    if sex not in ("male", "female"):
+        return None
+    if chrom == "chrY":
+        return 1 if sex == "male" else 0
+    in_par = any(a <= pos <= b for a, b in PAR["chrX"])
+    return 2 if sex == "female" or in_par else 1
+
 
 
 def physical_memory_gb() -> float | None:
@@ -67,6 +93,7 @@ class Sample:
     mother: str | None
     father: str | None
     notes: str | None
+    cram: Path | None = None  # aligned reads (CRAM or BAM): callable regions are computed from them
 
 
 def load_samples() -> dict[str, Sample]:
@@ -86,8 +113,16 @@ def load_samples() -> dict[str, Sample]:
             mother=cfg.get("mother"),
             father=cfg.get("father"),
             notes=cfg.get("notes"),
+            cram=(DATA / cfg["cram"]) if cfg.get("cram") else None,
         )
     return out
+
+
+def sample_sex(sample_id: str) -> str | None:
+    """'male' / 'female' as registered for the sample, else None (unknown sample or no sex given)."""
+    s = load_samples().get(sample_id)
+    sex = (s.sex or "").lower() if s else ""
+    return sex if sex in ("male", "female") else None
 
 
 def get_sample(sample_id: str) -> Sample:

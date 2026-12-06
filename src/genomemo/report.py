@@ -16,6 +16,9 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                            2 inferred: star-allele call, multi-site haplotype rule
                            1 partial: phase assumed, PGx gene `incomplete` / `ambiguous` /
                              not effectively phased
+                           a pharmacogene called from the reads by another tool (`call_from =
+                           'reads'`: CYP2D6, HLA-A, HLA-B) is 2, or 1 when it was passed on with
+                           a doubt still open (`call_doubt`); never 3
                            0 low-quality call
                  evidence  3 strong: ClinVar >= 2 stars; CPIC "Strong", or a guideline and an
                              FDA label both asking for a change; trait panel "strong"
@@ -32,7 +35,11 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                result is not PharmCAT's default phenotype; genes sharing a recommendation are
                merged (e.g. NUDT15 + TPMT). Default phenotypes (CFTR "ivacaftor non-responsive",
                RYR1/CACNA1S "Uncertain Susceptibility") are never findings. Recommendation text
-               is quoted in the original English.
+               is quoted in the original English. An HLA result reads "*15:02 positive / *57:01
+               negative": a gene is notable when it carries one of the alleles, and "negative"
+               is a typed result (shown as 未见), which exists only when the gene was typed from
+               the reads; an untyped gene stays 没能判定. A call from the reads says so, names
+               the tool and says it is not a clinical test.
   traits       readings from `traits`; `sensitive` rows are flagged so the page can hide them
                (browser setting `lg.traits.revealSensitive`) and are never in the top list or
                in the main counts.
@@ -725,12 +732,36 @@ def _phenos(g: dict[str, Any]) -> list[str]:
     return [p.strip() for p in (g.get("phenotype") or "").split(" / ") if p.strip()]
 
 
+HLA_PHENO = re.compile(r"\*(\d+:\d+) (positive|negative)$")
+
+
+def _hla_negative(p: str) -> bool:
+    m = HLA_PHENO.match(p)
+    return bool(m and m.group(2) == "negative")
+
+
+def _pheno_short(p: str) -> str:
+    m = HLA_PHENO.match(p)
+    if m:
+        return f"{'携带' if m.group(2) == 'positive' else '未见'} *{m.group(1)}"
+    return PHENO_SHORT.get(p.lower(), p)
+
+
+def _from_reads(g: dict[str, Any]) -> bool:
+    return g.get("call_from") == "reads"
+
+
+def _tool_short(g: dict[str, Any]) -> str:
+    """"T1K 1.0.10 with IPD-IMGT/HLA 3.66.0 (genomemo reads hla)" -> "T1K 1.0.10"."""
+    return " ".join((g.get("call_tool") or "").split()[:2]) or "专门工具"
+
+
 def _gene_kind(g: dict[str, Any]) -> str:
     if g.get("status") == "not_called":
         return "uncalled"
     ph = _phenos(g)
     if ph:
-        return "typical" if all(p.lower() in _DEFAULT_PHENOS for p in ph) else "notable"
+        return "typical" if all(p.lower() in _DEFAULT_PHENOS or _hla_negative(p) for p in ph) else "notable"
     h1, h2 = g.get("haplotype1"), g.get("haplotype2")
     if h1 and h2:
         return "typical" if _is_ref_hap(h1) and _is_ref_hap(h2) else "notable"
@@ -740,6 +771,8 @@ def _gene_kind(g: dict[str, Any]) -> str:
 def _gene_genotype_level(g: dict[str, Any]) -> int:
     if g.get("status") in ("incomplete", "ambiguous"):
         return 1
+    if _from_reads(g):
+        return 1 if g.get("call_doubt") else 2
     if (g.get("n_positions") or 0) == 1:
         return 3
     if g.get("effectively_phased") is False and not g.get("phased"):
@@ -749,10 +782,10 @@ def _gene_genotype_level(g: dict[str, Any]) -> int:
 
 def _pheno_text(g: dict[str, Any], info: dict[str, Any], generic: dict[str, str]) -> tuple[str, str]:
     """(short label, plain sentence) for a gene's result."""
-    ph = _phenos(g)
+    ph = sorted(_phenos(g), key=_hla_negative)  # what is carried first
     if ph:
         texts = [(info.get("phenotypes") or {}).get(p) or generic.get(p) for p in ph]
-        short = " / ".join(PHENO_SHORT.get(p.lower(), p) for p in ph)
+        short = " / ".join(_pheno_short(p) for p in ph)
         sentence = " ".join(t for t in texts if t) or f"PharmCAT 给出的结果是“{g.get('phenotype')}”。"
         return short, sentence
     n_var = sum(1 for h in (g.get("haplotype1"), g.get("haplotype2")) if h and not _is_ref_hap(h))
@@ -770,6 +803,12 @@ def _not_called_reason(g: dict[str, Any], chroms_with_data: set[str] | None) -> 
                 "需要原始测序数据和专门工具才能判定。")
     if raw.startswith("HLA types cannot be called"):
         return "[[hla|HLA 分型]]需要专门的工具从原始测序数据判定，这份数据（小变异列表）做不到。"
+    if raw.startswith("CYP2D6 from the reads"):
+        return ("已经用专门工具从原始测序读段判定过 CYP2D6，但结果不够可靠（有几种可能、把握不足，或得不出结果），"
+                "所以没有采用。这不代表正常，只能算“不知道”。")
+    if raw.startswith("HLA typing from the reads"):
+        return (f"已经用专门工具从原始测序读段做过 [[hla|HLA 分型]]，但 {gene} 的结果把握不足，没有采用。"
+                "是否携带与用药有关的类型仍然未知，不能当作没有。")
     no_data = chroms_with_data is not None and chrom and chrom not in chroms_with_data
     where = CHROM_NAME.get(chrom or "", f"{(chrom or '').replace('chr', '')} 号染色体")
     if raw.startswith("PharmCAT takes MT-RNR1"):
@@ -900,6 +939,11 @@ def _pgx_part(con, sample: str, module: dict[str, Any], pl: dict[str, Any],
         typical_text += f"其中 {'、'.join(incomplete)} 有少数位点没有数据（[[incomplete|部分位点缺失]]），个别类型无法排除。"
     if defaults:
         typical_text += f"{'、'.join(defaults)} 显示的是 PharmCAT 的[[default_phenotype|默认结果]]，不是一项发现。"
+    typical_reads = [f"{g['gene']}（{_pheno_text(g, gene_info.get(g['gene']) or {}, generic)[0]}）"
+                     for g in typical if _from_reads(g)]  # fmt: skip
+    if typical_reads:
+        typical_text += (f"{'、'.join(typical_reads)}是用专门工具从原始测序读段判定的：是推断，不是临床检测；"
+                         "“未见”某个类型只说明这一项风险没有升高，不代表不会发生药物过敏。")
 
     uncalled = []
     for g in genes:
@@ -929,6 +973,10 @@ def _pgx_part(con, sample: str, module: dict[str, Any], pl: dict[str, Any],
         "no_change": no_change,
         "typical": {"genes": [g["gene"] for g in typical], "incomplete": incomplete, "text": typical_text},
         "uncalled": uncalled,
+        "from_reads": sorted(g["gene"] for g in genes if _from_reads(g)),
+        # also the genes a read-based tool looked at without a usable call: the reads were tried
+        "reads_tried": sorted(g["gene"] for g in genes if _from_reads(g) or (g.get("not_called_reason") or "").startswith(
+            ("CYP2D6 from the reads", "HLA typing from the reads"))),
     }  # fmt: skip
 
 
@@ -939,9 +987,12 @@ def _gene_block(g: dict[str, Any], gene_info: dict[str, Any], generic: dict[str,
     if g.get("status") == "incomplete":
         caveats.append(f"{g['gene']} 有 {g.get('n_missing') or '部分'} 个用来判定类型的位点不在[[callable|可评估区域]]内；"
                        "如果那里有变异，结论可能改变。")
+    if _from_reads(g):
+        caveats += _reads_caveats(g)
     if g.get("status") == "ambiguous":
         caveats.append(f"{g['gene']} 有几种可能的类型（{' 或 '.join(g.get('diplotypes') or [])}），无法唯一确定。")
-    elif g.get("effectively_phased") is False and not g.get("phased") and (g.get("n_positions") or 0) > 1:
+    elif (not _from_reads(g) and g.get("effectively_phased") is False and not g.get("phased")
+          and (g.get("n_positions") or 0) > 1):
         caveats.append(f"{g['gene']} 的类型依赖[[phase|相位]]推定：几个变异是否在同一份拷贝上无法从数据确定，"
                        "这里按最可能的组合判读。")
     if g.get("undocumented_positions"):
@@ -952,7 +1003,25 @@ def _gene_block(g: dict[str, Any], gene_info: dict[str, Any], generic: dict[str,
         "phenotype": g.get("phenotype"), "phenotype_short": short, "phenotype_text": sentence,
         "what": info.get("what"), "population": info.get("population"),
         "n_positions": g.get("n_positions"), "n_missing": g.get("n_missing"), "caveats": caveats,
+        "call_from": g.get("call_from"), "call_tool": g.get("call_tool"),
     }  # fmt: skip
+
+
+def _reads_caveats(g: dict[str, Any]) -> list[str]:
+    """What to say beside a pharmacogene another tool called from the reads."""
+    gene, tool = g["gene"], _tool_short(g)
+    if gene.startswith("HLA-"):
+        out = [(f"{gene} 的类型是用 {tool} 从原始测序读段推断的（[[hla|HLA 分型]]，精确到 *15:02 这样的两段编号），"
+                "不是临床 HLA 检测。据此做用药决定之前，需要由临床实验室确认。")]
+        if g.get("call_doubt"):
+            out.append(f"工具没能在几个非常相似的类型之间定下 {gene} 的确切类型；这几个候选都不是与用药有关的类型，"
+                       "所以对用药的结论相同。")
+        return out
+    out = [(f"{gene} 的类型是用 {tool} 从原始测序读段推断的：有几份拷贝看测序深度，每份是什么类型看读段计数。"
+            "这是推断，不是临床检测。")]
+    if g.get("call_doubt"):
+        out.append(f"另一个工具对 {gene} 给出了不同的结果，两种方法不一致：在临床检测确认之前，这一项只能当作线索。")
+    return out
 
 
 def _drug_groups(rows: list[dict[str, Any]], drug_names: dict[str, str]) -> list[dict[str, Any]]:
@@ -989,7 +1058,10 @@ def _drug_item(members: list[str], rows: list[dict[str, Any]], by_gene: dict[str
     sure_parts = []
     for g in members:
         x = by_gene[g]
-        if (x.get("n_positions") or 0) == 1:
+        if _from_reads(x):
+            sure_parts.append(f"{g} 的类型（{x.get('diplotype')}）是用 {_tool_short(x)} 从原始测序读段推断的，"
+                              "不是从变异列表读出来的")
+        elif (x.get("n_positions") or 0) == 1:
             sure_parts.append(f"{g} 的这个位点是直接测到的")
         else:
             miss = x.get("n_missing") or 0
@@ -1113,7 +1185,10 @@ def _chrom_names(chroms: list[str]) -> str:
     return "、".join(parts)
 
 
-def _blind_spots(cov: dict[str, Any], leads_ran: bool = False) -> list[dict[str, str]]:
+def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset()) -> list[dict[str, str]]:
+    """`from_reads`: the pharmacogenes of this sample that a read-based tool called (CYP2D6, HLA-A, HLA-B)."""
+    cyp2d6 = "CYP2D6" in from_reads
+    hla = any(g.startswith("HLA-") for g in from_reads)
     out = []
     if cov["missing_chroms"]:
         out.append({"kind": "sample", "title": "有些染色体完全没有数据",
@@ -1128,13 +1203,18 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False) -> list[dict[str,
                     "text": "多是重复序列和难以比对的区域。在那里没有发现变异，不代表与参考序列相同，只能算“不知道”。"})  # fmt: skip
     out += [
         {"kind": "method", "title": "大片段的缺失和重复（[[cnv|拷贝数与结构变异]]）",
-         "text": "例如整个基因少一份或多一份：脊髓性肌萎缩症（SMN1）携带者筛查、α-地中海贫血常见的大片段缺失、CYP2D6 的缺失或重复，这份数据都看不到。"},
+         "text": ("例如整个基因少一份或多一份：脊髓性肌萎缩症（SMN1）携带者筛查、α-地中海贫血常见的大片段缺失，这份数据都看不到。"
+                  "CYP2D6 是例外：它已经用专门工具从原始测序读段单独判定，见“用药”一节。") if cyp2d6 else
+                 "例如整个基因少一份或多一份：脊髓性肌萎缩症（SMN1）携带者筛查、α-地中海贫血常见的大片段缺失、CYP2D6 的缺失或重复，这份数据都看不到。"},
         {"kind": "method", "title": "[[hla|HLA 分型]]",
-         "text": "与严重药物过敏（如卡马西平、别嘌醇）和器官移植配型有关，需要专门工具从原始测序数据判定。"},
+         "text": ("与严重药物过敏（如卡马西平、别嘌醇）和器官移植配型有关。这个样本已经用专门工具从原始测序读段做了分型，"
+                  "与用药有关的结果见“用药”一节；那是推断，不是临床 HLA 检测，更不能用于移植配型。") if hla else
+                 "与严重药物过敏（如卡马西平、别嘌醇）和器官移植配型有关，需要专门工具从原始测序数据判定。"},
         {"kind": "method", "title": "[[repeat|重复扩增]]",
          "text": "亨廷顿病、脆性 X 综合征等由一小段 DNA 重复次数过多导致的疾病，这份数据无法反映重复次数。"},
         {"kind": "method", "title": "有相似[[pseudogene|假基因]]的基因",
-         "text": "例如 GBA1、PMS2、CYP21A2、CYP2D6：短读长测序难以区分真假基因，这些基因上的结果不可靠或缺失。"},
+         "text": "例如 GBA1、PMS2、CYP21A2：短读长测序难以区分真假基因，这些基因上的结果不可靠或缺失。" if cyp2d6 else
+                 "例如 GBA1、PMS2、CYP21A2、CYP2D6：短读长测序难以区分真假基因，这些基因上的结果不可靠或缺失。"},
         {"kind": "method", "title": "[[mito|线粒体 DNA]] 的低比例变异",
          "text": "只存在于部分线粒体中的变异需要专门的分析流程。"},
         {"kind": "method", "title": "还没有被报道过的变异",
@@ -1183,10 +1263,13 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
                                    "罕见变异线索": "candidates"}[name], {}).get("ran")]  # fmt: skip
     if pending:
         steps.append({"kind": "pending", "text": "还有分析没有运行：" + "；".join(f"{n}（{c}）" for n, c in pending) + "。"})
+    done = set(drugs.get("reads_tried") or [])
+    missing = [name for name, there in (("CYP2D6", "CYP2D6" in done), ("HLA 分型", any(g.startswith("HLA-") for g in done)))
+               if not there]  # fmt: skip
     steps += [
         {"kind": "always", "text": NOTICE},
-        {"kind": "always", "text": "“没有发现”不等于“没有风险”。这份数据看不到的部分见上一节；以后有原始测序数据（CRAM）时，"
-                                   "可以补查拷贝数、HLA、CYP2D6 等一部分盲区。"},
+        {"kind": "always", "text": "“没有发现”不等于“没有风险”。这份数据看不到的部分见上一节" + (
+            f"；有原始测序数据（CRAM）时，可以用专门工具补查其中的 {'、'.join(missing)}。" if missing else "。")},
     ]  # fmt: skip
     return steps
 
@@ -1258,7 +1341,7 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         "leads": leads,
         "ancestry": _ancestry_part(con, sample),
         "prs": _prs_part(con, sample),
-        "blind_spots": _blind_spots(cov, modules["candidates"]["ran"]),
+        "blind_spots": _blind_spots(cov, modules["candidates"]["ran"], frozenset(drugs.get("from_reads") or [])),
         "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample),
         "sources": [{"name": n, "label": SOURCE_NAMES.get(n, n), "version": sources[n].get("version")}
                     for n in ("clinvar", "freq", "gencc", "acmg_sf", "ensembl_genes") if n in sources],

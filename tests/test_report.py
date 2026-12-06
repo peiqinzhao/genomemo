@@ -236,6 +236,72 @@ def test_single_position_direct_call_with_strong_guideline_is_solid(con):
     assert item["confidence"] == "solid"
 
 
+def _hla(gene_name: str, phenotype: str, **over) -> dict:
+    return gene(gene=gene_name, chrom="chr6", phenotype=phenotype, diplotype="*01:01/*02:02", haplotype1=None,
+                haplotype2=None, n_positions=0, effectively_phased=False, related_drugs=["carbamazepine"],
+                call_from="reads", call_tool="T1K 9.9 with IPD-IMGT/HLA 9.99.0 (genomemo reads hla)", call_doubt=False,
+                **over)  # fmt: skip
+
+
+def test_a_gene_typed_from_the_reads_says_so_and_is_never_plain_fact(con):
+    _table(con, "pgx_genes", [_hla("HLA-A", "*31:01 negative"),
+                              _hla("HLA-B", "*15:02 positive / *57:01 negative / *58:01 negative")])  # fmt: skip
+    _table(con, "pgx_drugs", [drug(drug="carbamazepine", genes=["HLA-A", "HLA-B"],
+                                   recommendation="If patient is carbamazepine-naive, do not use carbamazepine."),
+                              drug(drug="carbamazepine", genes=["HLA-B"], source="FDA", source_type="label",
+                                   classification=None)])  # fmt: skip
+    r = build_report(con, S)
+    (item,) = r["drugs"]["items"]
+    assert item["id"] == "pgx:HLA-B"  # the gene carrying an allele; "negative" is not a finding to act on
+    assert item["confidence"] == "fairly" and item["impact"] == "high"
+    (block,) = item["genes"]
+    assert block["phenotype_short"] == "携带 *15:02 / 未见 *57:01 / 未见 *58:01"
+    assert block["phenotype_text"].startswith("携带 HLA-B*15:02")
+    assert block["call_from"] == "reads"
+    assert any("T1K 9.9" in c and "不是临床 HLA 检测" in c for c in block["caveats"])
+    assert not any("相位" in c for c in block["caveats"])  # an outside call is not a phase assumption
+    assert "从原始测序读段推断" in item["sure"]
+    assert "HLA-A" in r["drugs"]["typical"]["genes"]
+    assert "HLA-A（未见 *31:01）" in r["drugs"]["typical"]["text"] and "不代表不会发生药物过敏" in r["drugs"]["typical"]["text"]
+    assert r["drugs"]["from_reads"] == ["HLA-A", "HLA-B"] and r["drugs"]["uncalled"] == []
+    hla = next(b for b in r["blind_spots"] if "HLA" in b["title"])
+    assert "已经用专门工具" in hla["text"] and "不是临床 HLA 检测" in hla["text"]
+    assert "HLA 分型" not in r["next_steps"][-1]["text"] and "CYP2D6" in r["next_steps"][-1]["text"]
+
+
+def test_a_read_based_call_with_an_open_doubt_is_only_a_hint(con):
+    _table(con, "pgx_genes", [gene(gene="CYP2D6", chrom="chr22", phenotype="Poor Metabolizer", diplotype="*4/*5",
+                                   haplotype1="*4", haplotype2="*5", n_positions=0, effectively_phased=False,
+                                   call_from="reads", call_tool="Cyrius 9.9 (genomemo reads cyp2d6)",
+                                   call_doubt=True)])  # fmt: skip
+    _table(con, "pgx_drugs", [drug(drug="codeine", genes=["CYP2D6"]),
+                              drug(drug="codeine", genes=["CYP2D6"], source="FDA", source_type="label", classification=None)])
+    r = build_report(con, S)
+    (item,) = r["drugs"]["items"]
+    assert item["confidence"] == "hint"
+    assert any("两种方法不一致" in c for c in item["caveats"])
+    assert any("测序深度" in c for c in item["caveats"])
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert "CYP2D6 是例外" in cnv["text"]
+
+
+def test_a_gene_the_reads_could_not_settle_stays_unknown(con):
+    _table(con, "pgx_genes", [gene(gene="HLA-B", chrom="chr6", status="not_called", phenotype=None, diplotype=None,
+                                   haplotype1=None, haplotype2=None, call_from=None, call_tool=None, call_doubt=None,
+                                   not_called_reason="HLA typing from the reads was low confidence (quality below 10); "
+                                                     "nothing was passed to PharmCAT, so carrying a risk allele is "
+                                                     "unknown, not ruled out")])  # fmt: skip
+    _table(con, "pgx_drugs", [drug(drug="allopurinol", genes=["HLA-B"], uncalled_genes=["HLA-B"], matched=False,
+                                   actionable=False)])  # fmt: skip
+    r = build_report(con, S)
+    (u,) = r["drugs"]["uncalled"]
+    assert u["confidence"] == "unknown" and "不能当作没有" in u["reason"]
+    assert r["drugs"]["items"] == [] and r["drugs"]["from_reads"] == []
+    hla = next(b for b in r["blind_spots"] if "HLA" in b["title"])
+    assert "需要专门工具" in hla["text"]  # nothing was typed: still a blind spot
+    assert "HLA 分型" not in r["next_steps"][-1]["text"]  # the reads were tried already
+
+
 def test_uncalled_gene_on_a_chromosome_without_data_is_unknown(con):
     _table(con, "pgx_genes", [gene(gene="G6PD", chrom="chrX", status="not_called", phenotype=None,
                                    not_called_reason="all 171 defining positions missing from PharmCAT's input",

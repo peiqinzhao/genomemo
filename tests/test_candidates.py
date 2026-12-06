@@ -415,3 +415,15 @@ def test_csq_all_table_flags_transcripts_and_nmd_escape(tmp_path, monkeypatch):
     # minus strand: rank 2 of 3, the exon's 3' end is its lowest coordinate
     assert got[(12010, "T3")][2:5] == (2, 3, "penultimate_exon_last_50bp")
     assert got[(12090, "T3")][4] is None
+
+
+def test_calls_that_contradict_the_copy_number_go_to_check():
+    """A man has one copy of chrX outside the pseudo-autosomal regions and of chrY."""
+    from genomemo.candidates import quality
+
+    assert quality(row(zygosity="het", copies=1)) == ["one_copy_het"]
+    assert quality(row(chrom="chrY", zygosity="hemi", gt="1", vaf=1.0, copies=0)) == ["no_copy"]
+    # Fewer reads are enough on one copy.
+    assert quality(row(zygosity="hemi", gt="1", vaf=1.0, dp=6, copies=1)) == []
+    assert quality(row(zygosity="hom", gt="1/1", vaf=1.0, dp=6, copies=2)) == ["low_dp:6"]
+    assert quality(row(zygosity="het", copies=None)) == []

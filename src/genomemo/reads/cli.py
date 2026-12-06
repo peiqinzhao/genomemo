@@ -1,0 +1,98 @@
+"""Analyses that go back to the sequencing reads (CRAM or BAM).
+
+callable <sample>   measure depth, look for alleles the VCF does not report, and write the regions where
+                    "no variant record" means reference (needs mosdepth; a 30x genome takes about 40 minutes). Run it before
+                    `genomemo ingest sample`; `genomemo pipeline` does so when the sample has a `cram`
+                    and no `callable_bed`.
+hla <sample>        type HLA class I and II from the reads with T1K -> table hla_types; `genomemo pgx run` then gives
+                    HLA-A and HLA-B to PharmCAT (needs T1K; 10-25 minutes on a laptop).
+cyp2d6 <sample>     call CYP2D6 with copy number and CYP2D6/CYP2D7 hybrids (Cyrius; PyPGx as a second opinion when
+                    installed) -> table cyp2d6; `genomemo pgx run` then gives a confident call to PharmCAT (1-3 minutes).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Annotated
+
+import typer
+from rich.console import Console
+
+app = typer.Typer(add_completion=False, no_args_is_help=True, help=__doc__, rich_markup_mode=None)
+console = Console()
+
+
+@app.command()
+def callable(
+    sample_id: str,
+    jobs: Annotated[int | None, typer.Option(help="Chromosomes measured at once (default follows RAM).")] = None,
+    keep_work: Annotated[bool, typer.Option(help="Keep mosdepth's raw output under data/tmp.")] = False,
+    scan: Annotated[bool, typer.Option(help="Also leave out positions where the reads show an allele the VCF "
+                                            "does not report (most of the run time; --no-scan skips it).")] = True,
+    reuse_work: Annotated[bool, typer.Option(help="Reuse the measurements a --keep-work run left, without "
+                                                  "reading the CRAM again.")] = False,
+) -> None:
+    """Callable regions of one sample, computed from its reads."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch, SexMismatch, build_callable
+
+    try:
+        summary = build_callable(get_sample(sample_id), jobs=jobs, keep_work=keep_work, scan=scan, reuse_work=reuse_work)
+    except (ReferenceMismatch, SexMismatch, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    summary = {k: v for k, v in summary.items() if k != "per_chrom"}
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+
+
+@app.command()
+def hla(
+    sample_id: str,
+    threads: Annotated[int | None, typer.Option(help="Threads for T1K (default: cores minus two).")] = None,
+    unmapped: Annotated[bool, typer.Option(help="Also read the pairs with neither mate placed (--no-unmapped "
+                                                "skips them; on a public genome they added 0.1% of the HLA reads).")] = True,
+    keep_work: Annotated[bool, typer.Option(help="Keep the extracted reads under data/tmp and T1K's read files.")] = False,
+) -> None:
+    """HLA types of one sample (HLA-A, -B, -C, -DRB1, -DQA1, -DQB1, -DPA1, -DPB1), typed from its reads with T1K."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .hla import type_sample
+
+    try:
+        summary = type_sample(get_sample(sample_id), threads=threads, unmapped=unmapped, keep_work=keep_work)
+    except (ReferenceMismatch, RuntimeError, ValueError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    from rich.table import Table
+
+    table = Table(header_style="bold")
+    for c in ["gene", "status", "allele 1", "allele 2", "quality", "why not typed"]:
+        table.add_column(c, overflow="fold", max_width=70)
+    for r in summary["rows"]:
+        q = "/".join(str(x) for x in (r["quality1"], r["quality2"]) if x is not None)
+        table.add_row(r["gene"], r["status"], r["allele1"] or "-", r["allele2"] or "-", q, "; ".join(r["reasons"]))
+    console.print(table)
+    console.print(f"[dim]T1K {summary['tool_version']}, IPD-IMGT/HLA {summary['database_version']}, "
+                  f"{summary['seconds']} s. Not a clinical HLA test. Raw output: data/results/hla/{sample_id}/[/dim]")
+
+
+@app.command()
+def cyp2d6(
+    sample_id: str,
+    threads: Annotated[int, typer.Option(help="Threads for Cyrius's depth counting.")] = 1,
+    second: Annotated[bool, typer.Option(help="Also run PyPGx when it is installed, and flag the call when it "
+                                              "gives another phenotype (--no-second skips it).")] = True,
+) -> None:
+    """CYP2D6 diplotype of one sample, with copy number and hybrids, called from its reads."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .cyp2d6 import build_cyp2d6
+
+    try:
+        summary = build_cyp2d6(get_sample(sample_id), threads=threads, second=second)
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    console.print(f"[dim]Not a clinical test. Raw output: data/results/cyp2d6/{sample_id}/. "
+                  f"Run `genomemo pgx run {sample_id}` to pass a confident call to PharmCAT.[/dim]")

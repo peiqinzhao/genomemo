@@ -28,8 +28,8 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 - **这不是临床检测，也不是医疗器械。** 它是给个人探索自己基因组用的软件，用于学习和研究，没有经过临床验证。
 - **「没查到」不等于「没有」。** VCF 只记录和参考基因组不同的位置。某个位置没有记录，只有在它「测得到」时才能说你和参考序列一样，
   否则答案是「无法判断」。这个项目的所有结果都区分这两种情况，无法判断的从不写成「正常」。
-- **有些东西它看不到**：大片段的缺失和重复、HLA 分型、重复序列扩增、有近似拷贝的基因（如 CYP2D6、SMN1、GBA1）。
-  这些地方没有发现，不代表没有问题。详见[路线图](ROADMAP.md)。
+- **有些东西它看不到**：大片段的缺失和重复、重复序列扩增、有近似拷贝的基因（如 SMN1、GBA1）。只有变异列表（VCF）、
+  没有原始读段（CRAM）时，CYP2D6 和 HLA 分型也看不到。这些地方没有发现，不代表没有问题。详见[路线图](ROADMAP.md)。
 - **风险是对人群说的，不是对你个人的预测。** 携带某个变异、处在某个分位，多数时候并不意味着会得病。
 - **不要根据这里的结果自行开始、停止或调整任何药物。** 任何可能影响医疗决定的发现，先在有资质的临床实验室复核，
   再和医生或遗传咨询师讨论。
@@ -45,7 +45,7 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 | 报告（首页） | 给没有遗传学背景的人看的概览。每条先说对你意味着什么，再说有多确定（确定 / 比较确定 / 仅是线索；无法判断的单列）。由固定规则生成，不用 AI，可以打印带给医生 |
 | 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级 |
 | 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异。全部只是线索，不是诊断 |
-| 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议 |
+| 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它 |
 | 性状 | 37 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、几种常见遗传病位点等，每条带证据等级 |
 | 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份 |
 | 多基因评分 | 8 项常见病和性状（冠心病、2 型糖尿病、中风、房颤、乳腺癌、前列腺癌、结直肠癌、身高）的评分在东亚参考人群里排在什么位置。全部只是线索，不给个人的患病概率 |
@@ -74,6 +74,7 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 # macOS
 brew install bcftools samtools htslib uv openjdk@21 node
 brew install plink-ng          # 只有祖源模块需要
+brew install mosdepth          # 只有从 CRAM 计算可评估区域时需要
 ```
 
 bcftools 需要 1.25 或更新；Node.js 需要 22.22 或更新；Java 17 或更新。
@@ -118,13 +119,52 @@ uv run genomemo serve   # http://127.0.0.1:8765
 
 ## 加入你自己的基因组
 
-1. 把 VCF（GRCh38）放到 `data/raw/<样本名>/`。
-2. 在 `data/samples.toml` 里登记：`vcf`、`sex`，以及 `callable_bed`，即「哪些区域测得到」的 BED 文件。
+1. 把 VCF（GRCh38）放到 `data/raw/<样本名>/`；有 CRAM 的话连同索引（`.crai`）一起放进去。
+2. 在 `data/samples.toml` 里登记 `vcf`、`sex`，再加下面两项之一：
+   - `callable_bed`：测序公司给的「哪些区域测得到」的 BED 文件；
+   - `cram`：原始读段。程序会从它算出可评估区域，并做下面「需要读段的分析」。
 3. `uv run genomemo pipeline <样本名>`。
 
-关于 `callable_bed`：没有它，程序无法区分「和参考序列一样」和「没测到」，所有「未携带」都会变成「无法判断」。
-gVCF 或者从 CRAM 算出的深度都可以用来生成它；从 CRAM 自动生成这一步还没有做进来（见路线图的第一项）。
-目前只支持 GRCh38。
+```toml
+[me]
+label = "my genome"
+sex = "male"
+vcf = "raw/me/me.vcf.gz"
+cram = "raw/me/me.cram"
+```
+
+为什么需要这两项之一：VCF 只列出和参考序列不同的地方。没有可评估区域，程序无法区分「和参考序列一样」和「没测到」，
+所有「未携带」都会变成「无法判断」。目前只支持 GRCh38，CRAM 必须是按这份参考序列比对的（程序会核对校验和）。
+
+### 需要读段的分析
+
+| 命令 | 做什么 | 需要的工具 | 实测耗时（30x，8 核笔记本） |
+|---|---|---|---|
+| `genomemo reads callable <id>` | 算出可评估区域：读段够深、不是深得离谱、读段里没有 VCF 漏报的变异 | mosdepth、bcftools | 37 分钟，最大的进程占 1 GB 内存 |
+| `genomemo reads cyp2d6 <id>` | CYP2D6 分型，包括整基因缺失、重复和与假基因 CYP2D7 的杂合 | Cyrius；PyPGx 可选，作为第二意见 | 1 到 3 分钟 |
+| `genomemo reads hla <id>` | HLA-A、-B、-C、-DRB1、-DQA1、-DQB1、-DPA1、-DPB1 分型，精确到两段编号 | T1K | 10 到 30 分钟 |
+
+`genomemo pipeline` 在样本有 `cram` 时会自动跑这三步；后两个工具没装的话跳过并提示，对应的基因保持「没能判定」。
+CYP2D6 和 HLA-A、HLA-B 的结果会交给 PharmCAT，所以可待因、他莫昔芬、卡马西平、别嘌醇这些药的建议才出得来。
+
+这些结果是从读段推断的，不是临床检测：报告里最多标「比较确定」，涉及用药决定前需要由临床实验室确认。
+准确度是在公开样本上测的，写在各模块文件开头（`src/genomemo/reads/*.py`）：可评估区域对 SNV 接近测序公司自己的 gVCF，
+对插入缺失差一些；CYP2D6 和 HLA 各自对照了公开的参考分型。
+
+外部工具由你自己安装，本项目不附带也不修改它们（Cyrius 的许可只允许个人和非商业使用，见 `DATA_SOURCES.md`）：
+
+```
+# Cyrius（装进独立环境）
+uv venv data/tools/cyrius/venv && uv pip install --python data/tools/cyrius/venv/bin/python cyrius==1.1.1
+# T1K（从源码编译，需要 C++ 编译器和 zlib；放到 data/tools/t1k/<版本>/，或用 GENOMEMO_T1K 指向 run-t1k）
+git clone --branch v1.0.10 https://github.com/mourisl/T1K && cd T1K && make genotyper analyzer fastq-extractor
+```
+
+HLA 分型第一次运行时会下载 IPD-IMGT/HLA 的等位基因库，并按校验和从 EBI 取回 CRAM 参考序列里的 HLA 等附加序列
+（只发送公开序列的校验和，不发送任何读段；`GENOMEMO_OFFLINE=1` 时跳过这些序列）。
+
+想先看效果，可以用一份公开的、带 CRAM 的基因组：`uv run genomemo fetch dragen_hg00465`（1000 Genomes 的一位南方汉族男性，
+Illumina 公开的 DRAGEN 重分析，约 15 GB），然后照上面的方式登记 `vcf` 和 `cram`。
 
 ## 让 AI 回答问题
 
@@ -240,11 +280,11 @@ uv run genomemo mcp                        # MCP 服务
 uv run pytest                              # 测试（只用合成数据）
 ```
 
-单独的步骤：`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint`、`genomemo screen`、
+单独的步骤：`genomemo reads callable|cyp2d6|hla`、`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint`、`genomemo screen`、
 `genomemo candidates run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run`、`genomemo prs fetch|validate|build|run`。
 
 可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、
-`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
+`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
 
 ## 在 Linux 上
 

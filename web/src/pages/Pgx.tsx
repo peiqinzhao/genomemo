@@ -16,6 +16,9 @@ import {
   pgxPositionStatus,
   pgxSourceLabel,
   phenoLabel,
+  readsDoubt,
+  readsOrigin,
+  readsTool,
 } from "../lib/labels";
 import { SLink, useSample } from "../lib/sample";
 
@@ -42,7 +45,8 @@ function geneGroup(g: PgxGene): GeneGroup {
   if (g.status === "not_called") return "uncalled";
   if (g.phenotype) {
     const phenos = g.phenotype.split(" / ").map((p) => p.trim().toLowerCase());
-    return phenos.every((p) => DEFAULT_PHENOTYPES.has(p)) ? "typical" : "notable";
+    // "*57:01 negative" (HLA typed from the reads, allele absent) is a result, but nothing to act on.
+    return phenos.every((p) => DEFAULT_PHENOTYPES.has(p) || /^\*\d+:\d+ negative$/.test(p)) ? "typical" : "notable";
   }
   // Genes reported by genotype alone (VKORC1, CYP4F2, F2, F5, IFNL3).
   if (g.haplotype1 && g.haplotype2) return isReferenceAllele(g.haplotype1) && isReferenceAllele(g.haplotype2) ? "typical" : "notable";
@@ -332,6 +336,7 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
   const messages = (g.messages ?? "").split(" | ").filter(Boolean);
   const pheno = phenoLabel(g.phenotype);
   const diplotypes = g.diplotypes?.length ? g.diplotypes : g.diplotype ? [g.diplotype] : [];
+  const fromReads = g.call_from === "reads";
 
   return (
     <article id={`gene-${g.gene}`} className={`pgx-card ${uncalled ? "is-uncalled" : ""} ${g.status === "incomplete" || g.status === "ambiguous" ? "is-partial" : ""}`}>
@@ -379,7 +384,25 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
         </>
       )}
 
-      {n > 0 ? (
+      {fromReads ? (
+        <div className="pgx-origin">
+          <div className="label">结果来源</div>
+          <p>
+            {readsOrigin(g.gene)}
+            <span className="muted">（{readsTool(g.call_tool)}）</span>
+          </p>
+          {g.call_doubt ? (
+            <p className="unknown-text">
+              <Icon name="unknown" size={14} /> {readsDoubt(g.gene)}
+            </p>
+          ) : null}
+          {g.call_note ? (
+            <Collapsible summary="工具给出的说明（英文）" level={4}>
+              <p className="small">{g.call_note}</p>
+            </Collapsible>
+          ) : null}
+        </div>
+      ) : n > 0 ? (
         <div className="pgx-positions">
           <div className="label">定义位点</div>
           <PositionsBar g={g} />
@@ -412,7 +435,7 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
         </div>
       ) : null}
 
-      {positions?.length ? <PositionTable positions={positions} /> : null}
+      {positions?.length && !fromReads ? <PositionTable positions={positions} /> : null}
       {messages.length ? (
         <Collapsible summary={`PharmCAT 说明（${messages.length}，英文）`} level={4}>
           <ul className="messages">

@@ -322,6 +322,13 @@ pgx_genes:
   HLA-A:
     what: 免疫系统的“身份标签”基因之一。HLA-A*31:01 与卡马西平引起的严重皮肤过敏反应有关。
     drugs: 卡马西平
+    phenotypes:
+      # CPIC carbamazepine (Strong): carbamazepine-naive and alternatives available -> do not use;
+      # (Optional) used > 3 months without a skin reaction -> cautiously consider. DPWG: weigh DRESS
+      # and SJS/TEN against the benefit, avoid if an alternative is possible, otherwise report any
+      # rash at once. FDA label: weigh risks and benefits. Texts as shipped in PharmCAT 3.4.0.
+      "*31:01 positive": 携带 HLA-A*31:01：用卡马西平时，发生严重皮肤反应和药物超敏综合征（DRESS）的风险升高。美国 CPIC 指南：没用过卡马西平、又有其他药可选的人不要用；已经连续用了三个月以上而没有出现皮肤反应的人，可以谨慎考虑继续使用。荷兰指南（DPWG）：仔细权衡风险和获益，有其他选择时避免；不得不用时，出现任何皮疹都要立刻告诉医生。美国 FDA 说明书：用药前权衡风险和获益。
+      "*31:01 negative": 分型结果里没有 *31:01（与卡马西平皮肤反应有关的类型）。
     if_not_called: 需要用卡马西平时，可以请医生考虑与 HLA-B 一起检测。
   HLA-B:
     # CPIC: *15:02 -> do not start carbamazepine / oxcarbazepine / phenytoin (strong); *58:01 ->
@@ -329,6 +336,24 @@ pgx_genes:
     # lamotrigine (avoid if an alternative exists) and *57:01 to flucloxacillin liver injury.
     what: 免疫系统的“身份标签”基因之一。HLA-B*15:02 与卡马西平、奥卡西平引起的严重皮肤反应（Stevens-Johnson 综合征）关系最密切，与苯妥英、拉莫三嗪也相关；HLA-B*58:01 与别嘌醇引起的严重皮肤反应密切相关；HLA-B*57:01 与阿巴卡韦过敏相关。
     drugs: 卡马西平、奥卡西平、苯妥英、拉莫三嗪、别嘌醇、阿巴卡韦
+    phenotypes:
+      # *15:02. CPIC (Strong): naive to carbamazepine / oxcarbazepine / phenytoin, fosphenytoin -> do
+      # not use; (Optional) used > 3 months without a skin reaction -> cautiously consider. DPWG:
+      # avoid carbamazepine; phenytoin, lamotrigine and oxcarbazepine carry a 5-10-fold lower risk,
+      # avoid each if an alternative is possible. FDA labels: carbamazepine and oxcarbazepine not
+      # unless the benefit clearly outweighs the risk; consider avoiding phenytoin / fosphenytoin as
+      # the alternative; lamotrigine weigh risk and benefit.
+      "*15:02 positive": 携带 HLA-B*15:02：用卡马西平时，发生严重皮肤反应（Stevens-Johnson 综合征、中毒性表皮坏死松解症）的风险明显升高。美国 CPIC 指南：没用过卡马西平或奥卡西平的人不要用这两种药，没用过苯妥英或磷苯妥英的人也不要用；已经连续用了三个月以上而没有出现皮肤反应的人，可以谨慎考虑继续使用。荷兰指南（DPWG）：避免卡马西平；苯妥英、拉莫三嗪、奥卡西平的风险是卡马西平的五分之一到十分之一，有其他选择时也都避免。美国 FDA 说明书：卡马西平和奥卡西平，除非获益明显大于风险，否则不应使用；考虑不用苯妥英或磷苯妥英来代替卡马西平；拉莫三嗪用药前权衡风险和获益。
+      "*15:02 negative": 分型结果里没有 *15:02（与卡马西平、奥卡西平、苯妥英、拉莫三嗪的严重皮肤反应有关的类型）。
+      # *57:01. CPIC: abacavir is not recommended. DPWG and FDA label: contraindicated. DPWG
+      # flucloxacillin: monitor liver function, choose an alternative if enzymes or bilirubin rise.
+      "*57:01 positive": 携带 HLA-B*57:01：用阿巴卡韦（一种抗艾滋病病毒药）时，发生过敏反应的风险明显升高。美国 CPIC 指南：不建议使用。荷兰指南（DPWG）和美国 FDA 说明书：禁用。荷兰指南还提到：用氟氯西林时定期查肝功能，肝酶或胆红素升高就换药。
+      "*57:01 negative": 分型结果里没有 *57:01（与阿巴卡韦过敏有关的类型）。
+      # *58:01. CPIC: allopurinol is contraindicated. DPWG: choose an alternative such as
+      # febuxostat, or induce tolerance first. FDA label: not recommended unless the benefits
+      # clearly outweigh the risks.
+      "*58:01 positive": 携带 HLA-B*58:01：用别嘌醇时，发生严重皮肤反应的风险明显升高。美国 CPIC 指南：禁用别嘌醇。荷兰指南（DPWG）：换用其他药（例如非布司他），或者先用逐步加量的办法诱导耐受。美国 FDA 说明书：除非获益明显大于风险，否则不建议使用。
+      "*58:01 negative": 分型结果里没有 *58:01（与别嘌醇严重皮肤反应有关的类型）。
     # Frequencies: CPIC HLA/carbamazepine 2017 (HLA-B*15:02 ~6.9% of alleles in East Asians, much
     # lower in Japan <1% and Korea <2.5%); CPIC allopurinol 2015 supplement Table S2 (HLA-B*58:01
     # ~3-17% of alleles across Han Chinese cohorts, mostly 6-11% -> carrier rate about 12-21%).

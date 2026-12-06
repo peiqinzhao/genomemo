@@ -28,7 +28,7 @@ from pathlib import Path
 
 import duckdb
 
-from ..config import CHROMS, REF_FASTA, Sample
+from ..config import CHROMS, PAR, REF_FASTA, Sample, expected_copies
 from ..genotype import Site, genotype_sites
 from ..vcftools import (
     chr_rename_map,
@@ -230,17 +230,23 @@ def decide(con: duckdb.DuckDBPyConnection, sample_id: str) -> dict:
     return {"has_callable": has_callable, "input_states": counts}
 
 
-def _haploid_x(con: duckdb.DuckDBPyConnection, sample: Sample) -> bool:
-    """Fill chrX as haploid ('0') when the sample's own chrX calls are haploid, or, with no chrX
-    calls to look at, when the sample is registered as male. Untested: the GIAB test VCFs
-    have no chrX."""
-    row = con.execute(
+def _one_copy_of_x(con: duckdb.DuckDBPyConnection, sample: Sample) -> bool:
+    """Does this sample have one copy of chrX outside the pseudo-autosomal regions?
+
+    The registered sex decides. Without it, the sample's own calls do: a caller that knows the
+    sample is male writes haploid genotypes there. A real male VCF still holds diploid calls on
+    chrX (the pseudo-autosomal regions, and artefacts elsewhere), so the test is "most calls
+    outside the PARs are haploid", not "all calls on chrX".
+    """
+    sex = (sample.sex or "").lower()
+    if sex in ("male", "female"):
+        return sex == "male"
+    outside_par = " AND ".join(f"NOT (pos BETWEEN {a} AND {b})" for a, b in PAR["chrX"])
+    n, haploid = con.execute(
         "SELECT count(*), count(*) FILTER (WHERE NOT regexp_matches(gt, '[/|]')) "
-        "FROM sample_rec WHERE form = 'raw' AND chrom = 'chrX' AND gt IS NOT NULL"
+        f"FROM sample_rec WHERE form = 'raw' AND chrom = 'chrX' AND gt IS NOT NULL AND {outside_par}"
     ).fetchone()
-    if row[0]:
-        return row[1] == row[0]
-    return sample.sex == "male"
+    return bool(n) and haploid > n / 2
 
 
 def write_input_vcf(con: duckdb.DuckDBPyConnection, sample: Sample, records_vcf: Path, out: Path, work: Path) -> int:
@@ -253,13 +259,14 @@ def write_input_vcf(con: duckdb.DuckDBPyConnection, sample: Sample, records_vcf:
     extra = [f"##contig=<ID={c},length={lengths[c]}>" for c in CHROMS if c not in present and c in lengths]
     lines = [*header[:-1], *extra, FILL_HEADER, header[-1]]
 
-    haploid_x = _haploid_x(con, sample)
+    # A fill is written with as many alleles as the sample has copies of that position.
+    fill_sex = "male" if _one_copy_of_x(con, sample) else "female"
     fills = con.execute(
         "SELECT chrom, pos, coalesce(rsid, '.'), ref, alt FROM pgx_input WHERE input_state = 'ref_fill' "
         "ORDER BY chrom_rank(chrom), pos"
     ).fetchall()
     for chrom, pos, rsid, ref, alt in fills:
-        haploid = chrom in ("chrY", "chrM") or (chrom == "chrX" and haploid_x)
+        haploid = chrom in ("chrY", "chrM") or expected_copies(fill_sex, chrom, pos) == 1
         gt = "0" if haploid else "0/0"
         lines.append(f"{chrom}\t{pos}\t{rsid}\t{ref}\t{alt}\t.\tPASS\t{FILL_FLAG}\tGT\t{gt}")
     fill_vcf = work / f"{sample.id}.fills.vcf"

@@ -84,3 +84,48 @@ def test_zero_star_risk_entries_are_weak_whatever_the_quality():
 
 def test_conflicting_goes_to_review():
     assert tier(is_plp=False, conflicting_with_plp=True, sig="conflicting", clnsigconf="Pathogenic(1)|Benign(1)")[0] == "review"
+
+
+def test_an_allele_with_two_consequences_is_one_finding():
+    """A frameshift that also touches a splice region has two rows in `csq`; the screen must not
+    list the finding twice, and must describe it by the more severe consequence."""
+    import duckdb
+
+    from genomemo.screen import _candidates
+
+    con = duckdb.connect()
+    con.execute("CREATE MACRO chrom_rank(c) AS 1")
+    con.execute("""CREATE TABLE calls AS SELECT 'S1' AS sample, 'chr1' AS chrom, 100 AS pos, 'A' AS ref, 'AT' AS alt,
+        'ins' AS vtype, 'het' AS zygosity, '0/1' AS gt, false AS phased, 30 AS dp, 99 AS gq, 0.5 AS vaf,
+        'PASS' AS filter, true AS in_callable""")
+    con.execute("""CREATE TABLE clinvar AS SELECT 'chr1' AS chrom, 100 AS pos, 'A' AS ref, 'AT' AS alt, 'GENEA' AS gene,
+        ['GENEA'] AS genes, 'rs1' AS rsid, 1 AS variation_id, 'P' AS sig, true AS is_plp,
+        false AS conflicting_with_plp, false AS low_penetrance, 2 AS stars, 'Pathogenic' AS clnsig,
+        NULL::VARCHAR AS clnsigconf, 'x' AS review_status, 'A condition' AS conditions,
+        'frameshift_variant' AS consequence, NULL::DOUBLE AS af_max_legacy, NULL::VARCHAR AS disease_ids""")
+    con.execute("""CREATE TABLE csq AS SELECT * FROM (VALUES
+        ('chr1', 100, 'A', 'AT', 'GENEA', 'T1', 'splice_region', 'LOW', NULL, NULL),
+        ('chr1', 100, 'A', 'AT', 'GENEA', 'T1', 'frameshift', 'HIGH', '10K>10KX', '100A>AT'))
+        t(chrom, pos, ref, alt, gene, transcript_id, consequence, impact, aa_change, dna_change)""")
+    con.execute("""CREATE TABLE gene_moi AS SELECT 'GENEA' AS gene, ['AR'] AS moi_set, false AS in_acmg_sf,
+        NULL::VARCHAR[] AS acmg_rules, NULL::VARCHAR AS acmg_conditions""")
+    con.execute("""CREATE TABLE gene_disease AS SELECT 'GENEA' AS gene, 'AR' AS moi, 'Definitive' AS classification,
+        'MONDO:1' AS disease_id""")
+    rows = _candidates(con, "S1")
+    assert [(r["consequence"], r["impact"]) for r in rows] == [("frameshift", "HIGH")]
+
+
+def test_one_copy_needs_fewer_reads_and_cannot_be_heterozygous():
+    """A man's chrX outside the pseudo-autosomal regions: one copy."""
+    # Seven reads are enough to trust a call on one copy, and too few on two.
+    assert tier(zygosity="hemi", gt="1", dp=7, copies=1, moi_set=["XL"])[0] != "check"
+    assert tier(zygosity="hom", gt="1/1", dp=7, copies=2)[0] == "check"
+    assert tier(zygosity="hemi", gt="1", dp=3, copies=1, moi_set=["XL"])[0] == "check"
+    # Two alleles reported where there is one copy: listed, never trusted, and the reason says why.
+    f = _classify(row(zygosity="het", gt="0/1", dp=40, gq=99, copies=1), 1)
+    assert f["tier"] == "check"
+    assert f["reasons"] == ["heterozygous call where this sample has one copy (possible artefact)"]
+    f = _classify(row(chrom="chrY", zygosity="hemi", gt="1", copies=0), 1)
+    assert (f["tier"], f["reasons"]) == ("check", ["call on chrY in a female sample (possible artefact)"])
+    # No copy number given (sex unknown): judged as before.
+    assert tier(zygosity="het", dp=40, copies=None)[0] != "check"
