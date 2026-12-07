@@ -55,6 +55,23 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                geneticist, not a diagnosis, and that without matching symptoms in the person or
                the family it usually means little.
 
+  reads        carrier checks made from the reads (`smn`: SMN1 copy number; `hba`: alpha-thalassaemia
+               deletions; one row per sample each) join the carrier section. A copy number from read depth is an inferred genotype: 比较确定 at most
+               when the module's status is called, 仅是线索 when low_confidence, and a no_call reads
+               无法判断, never "two copies". One SMN1 copy is a carrier item (tier carrier); zero copies is
+               a health item (tier act) that asks for clinical confirmation before any conclusion; two
+               or more is listed as checked with the remaining chance stated (both copies on one
+               chromosome, small variants inside the gene) and is not counted. The silent-carrier
+               marker g.27134T>G is mentioned only when present, as a hint: in East Asians it is rare
+               and weakly linked. For `hba` the wording follows the chromosomes, not the gene count:
+               a chromosome with both alpha genes deleted (alpha-zero) is what matters for children
+               and is said first; one gene left is a health item (the HbH genotype); a deletion of one
+               gene on one or both chromosomes is a carrier item; no deletion found is listed as
+               checked with what was not assessed (point mutations, rarer deletions, a deletion on one
+               chromosome with a triplication on the other); extra genes alone are not a finding; no
+               gene at all is never believed and reads 无法判断. A sample with no row says nothing here
+               and stays in the blind spots.
+
   frequency    findings and leads quote the allele's frequency in the closest population that has
                it (WBBC, then gnomAD East Asian, then gnomAD all). When it rests on five or fewer
                observed copies it is worded as that count among N people, never as "1 in N".
@@ -66,6 +83,17 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                one, else hint. No sentence names a province. Ancestry is not a health item: it is
                left out of the summary counts and of the top list. A sample that could not be
                estimated (too few assessable sites, no callable regions) reads 无法判断.
+
+  lineages     the stored rows of `genomemo ancestry haplogroups` (table `haplogroups`): the maternal line
+               (mitochondrial DNA) and the paternal line (Y chromosome), worded by `lineages_plain` for the
+               report and the 祖源 page alike. Each is one line of ancestors out of thousands: no sentence
+               words it as ethnicity, a share of ancestry, a place of origin or a health fact, and none
+               quotes how common a haplogroup is. A called haplogroup is a tool's inference with no
+               laboratory check, so fairly (比较确定) at most; low_confidence is hint (仅是线索) with the
+               reasons in plain words; a deeper branch the tool points at is a hint beside the call, never
+               the call. no_call, no_data and sex_unknown read 无法判断; a woman's paternal line reads
+               "not applicable"; a line whose tool is missing reads "not run". None of them is a negative.
+               Like the rest of ancestry, out of the counts and the top list.
 
   prs          the stored result of `genomemo prs run`, worded by `prs.plain.prs_plain` (shared with the 多基因评分
                page). Every placed score is hint (仅是线索): a percentile among the reference people plus the
@@ -475,6 +503,228 @@ def _findings_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+# --------------------------------------------------------------------------- carrier checks from the reads
+
+READS_NOT_CLINICAL = "不是从变异列表读出来的，也不是临床检测"
+SMN_RATE = "在中国人群里，大约每 50 到 60 人中有 1 名携带者（台湾 10.7 万名、大陆 1.3 万名孕妇的筛查，PMID 21364876、32205292）"
+SMN_VALIDATED = ("在有实验室结果（MLPA）可以对照的公开样本上，这个方法判出的拷贝数全部一致；"
+                 "不过其中一份拷贝的携带者都不是东亚人。")
+SMN_NO_CALL = {  # the flag or the tool's filter of a no_call row -> why, in plain words
+    "read_check_failed": "这份比对文件里，同时匹配 SMN1 和 SMN2 的读段不完整或被放到了别处，按它数出来的拷贝数会有偏差",
+    "Ambiguous": "区分 SMN1 和 SMN2 的几个位点给出的拷贝数互相不一致",
+    "SpliceDisagree": "关键位点 c.840 附近和其他位点不一致，可能存在 SMN1 与 SMN2 的融合拷贝，这个方法分不清",
+    "FLCNnoCall": "从测序深度定不出拷贝总数",
+}
+SMN_DOUBT = {  # flags of a low_confidence row -> why
+    "filter_not_pass": "区分 SMN1 和 SMN2 的位点之间不够一致",
+    "full_length_not_called": "拷贝总数没能定出来",
+    "c840_disagrees": "关键位点 c.840 的读段与其他位点的拷贝数对不上",
+    "uneven_coverage": "这份数据的测序深度不够均匀",
+    "low_depth": "测序深度低于这个方法要求的 30x",
+}
+SMN_MARKER = ("读段里看到了 g.27134T>G 这个标记。在一些人群里，它常和“两份 SMN1 都在同一条染色体上”一起出现；"
+              "在东亚人里它很少见，关联也弱（PMID 33724218），所以只是一条线索。有生育计划时可以向遗传咨询师提起。")
+
+
+def _reads_row(con, table: str, sample: str) -> dict[str, Any] | None:
+    if not has_table(con, table):
+        return None
+    rows = _rows(con, f'SELECT * FROM "{table}" WHERE sample = ?', [sample])
+    return rows[0] if rows else None
+
+
+def _smn_check(row: dict[str, Any]) -> dict[str, Any]:
+    """One `smn` row as a report item. `state`: carrier | finding (a health item) | clear | unknown."""
+    status, flags, n1 = row.get("status"), row.get("flags") or [], row.get("smn1_copies")
+    tool = f"{row.get('tool') or 'SMNCopyNumberCaller'} {row.get('tool_version') or ''}".strip()
+    method = f"拷贝数是用 {tool} 从原始测序读段的深度推断的，{READS_NOT_CLINICAL}。"
+    item: dict[str, Any] = {
+        "id": "reads:smn", "kind": "reads_carrier", "section": "carrier", "sensitive": False, "caveats": [],
+        "links": [], "facts": {"gene": "SMN1", "tool": tool, "status": status, "smn1_copies": n1,
+                               "smn2_copies": row.get("smn2_copies")},
+    }  # fmt: skip
+    if status == "no_call" or n1 is None:
+        key = "read_check_failed" if "read_check_failed" in flags else row.get("tool_filter") or ""
+        why = SMN_NO_CALL.get(key, "工具没有给出 SMN1 的拷贝数")
+        return {**item, "state": "unknown", "confidence": "unknown",
+                "title": "脊髓性肌萎缩症（SMA）：SMN1 的拷贝数没能判定",
+                "what": f"{why}。这不是“两份拷贝”，也不是“不是携带者”，只能算不知道。",
+                "sure": f"试过用 {tool} 从原始测序读段判定，没有得到可靠的结果。",
+                "todo": "需要知道时（例如有生育计划），请做临床的 SMA 携带者检测（MLPA 或 qPCR）。"}  # fmt: skip
+    level = 2 if status == "called" else 1
+    doubts = [SMN_DOUBT[f] for f in flags if f in SMN_DOUBT]
+    if status != "called":
+        item["caveats"].append("这次判定的把握不足" + (f"：{'；'.join(doubts)}" if doubts else "") + "。所以只能算线索。")
+    item["confidence"] = _group(level)
+    if n1 == 0:
+        return {**item, "state": "finding", "section": "health", "tier": "act",
+                "title": "读段里没有找到 SMN1 的拷贝：需要尽快由临床实验室复核",
+                "what": ("两条染色体上都没有 SMN1，通常意味着脊髓性肌萎缩症（SMA）。也有成年人是这种结果却没有症状或症状很轻"
+                         "（他们多半有 4 份以上的 SMN2），还可能是检测假象。这份数据分不清这几种情况。"),
+                "sure": f"{method}这种结果在用来检验这个方法的公开样本里没有出现过，所以它在这里的可靠程度没有被检验。",
+                "todo": "尽快带着这份报告咨询医生或遗传咨询师，请临床实验室用 MLPA 或 qPCR 复核。复核之前不要据此下任何结论。"}  # fmt: skip
+    if n1 == 1:
+        n2 = row.get("smn2_copies")
+        item["caveats"].append("SMN2 的拷贝数" + (f"（这份数据里是 {n2} 份）" if n2 is not None else "")
+                               + "不改变携带者状态，也不能用来预测将来孩子的病情轻重。")
+        return {**item, "state": "carrier", "tier": "carrier",
+                "title": "SMN1 只有一份拷贝：脊髓性肌萎缩症（SMA）的[[carrier|携带者]]",
+                "what": ("从原始测序读段看，这份基因组只有一份 SMN1（多数人有两份）。携带者自己不会因此得病，它只与生育有关："
+                         f"如果伴侣也是携带者，每个孩子大约有四分之一的可能患病。{SMN_RATE}。"),
+                "sure": method + SMN_VALIDATED,
+                "todo": ("有生育计划时，把这一条告诉医生或遗传咨询师：先请临床实验室用 MLPA 或 qPCR 复核你的 SMN1 拷贝数，"
+                         "再安排伴侣做 SMA 携带者检测。")}  # fmt: skip
+    if n1 == 2:
+        rest = ("两份拷贝不能完全排除携带：少数携带者的两份 SMN1 都在同一条染色体上（另一条上没有），"
+                "还有少数携带的是 SMN1 内部的小变异，这两种情况拷贝数都显示为两份。按美国亚裔人群的数据，"
+                "查出两份拷贝之后仍是携带者的可能性大约是几百分之一（检测之前约为 1/55；PMID 19625283、21811307）。")
+    else:
+        rest = "拷贝数比两份多时，携带的可能性比两份时更低，但同样不是零。"
+    if n1 == 2 and (row.get("g27134tg_copies") or 0) > 0:
+        item["caveats"].append(SMN_MARKER)
+    return {**item, "state": "clear",
+            "title": f"脊髓性肌萎缩症（SMA）：SMN1 有 {n1} 份拷贝，没有发现携带的迹象",
+            "what": f"SMA 的携带者通常只有一份 SMN1。{rest}",
+            "sure": method + SMN_VALIDATED,
+            "todo": "如果伴侣是 SMA 携带者，或者家族里有 SMA 患者，仍然建议做临床的携带者检测。"}
+
+
+HBA_RATE = "α-地中海贫血在中国大陆的携带率合计约 8%，广东、广西等南方省份更高（PMID 28424478、15113860）"
+HBA_CONFIRM = "确认的办法是先查血常规（看红细胞是不是偏小）和血红蛋白分析，再做基因检测（gap-PCR 或 MLPA）。"
+HBA_VALIDATED = ("在有长读长测序结果可以对照的 126 个公开样本上，这个方法给出明确结果的 123 个全部一致；"
+                 "其中 -α4.2 只有 1 例可对照，--THAI、--FIL 等少见类型没有样本可以检验。")
+HBA_SELF_MILD = "对你自己：通常只是红细胞偏小，可能有轻微贫血，容易被当成缺铁。"
+HBA_NO_CALL = (  # (text found in the module's reason, plain wording)
+    ("depth around the cluster", "这一段的测序深度太低"),
+    ("mapping quality 0", "这份比对文件删掉了同时匹配两个 α 基因的读段，基因的拷贝数读不出来"),
+    ("two sides of the cluster", "基因两侧的测序深度不一致，附近可能有更大的拷贝数变化，找不到可靠的参照"),
+    ("none of the assessed arrangements", "拷贝数的样子不符合任何一种已知的缺失类型"),
+)
+HBA_DOUBT = (
+    ("fits nearly as well", "另一种排列和数据几乎一样吻合"),
+    ("between the expected values", "有的片段的拷贝数落在两个整数之间"),
+    ("joins the published breakpoints", "没有找到跨过缺失断点的读段，缺失的类型只是按拷贝数推断的"),
+    ("none of the named types", "两个基因都缺失，但断点不符合任何一种已命名的类型"),
+    ("that the copy numbers do not show", "有读段提示存在两个基因的缺失，而拷贝数没有显示"),
+    ("hint at a rearranged copy", "有读段提示可能是“一条染色体少一个、另一条多一个”的组合"),
+    ("a rare combination", "这是少见的组合，同样的拷贝数也可能来自别的排列"),
+    ("not among the validation samples", "这种类型在检验这个方法的样本里没有出现过"),
+)
+
+
+def _hba_reasons(reasons: list[str], table: tuple[tuple[str, str], ...], default: str) -> list[str]:
+    out = [zh for needle, zh in table if any(needle in r for r in reasons)]
+    return out or ([default] if reasons else [])
+
+
+def _hba_check(row: dict[str, Any]) -> dict[str, Any]:
+    """One `hba` row as a report item. `state`: carrier | finding (a health item) | clear | unknown."""
+    status, gt, reasons = row.get("status"), row.get("genotype"), row.get("reasons") or []
+    genes, a0 = row.get("alpha_genes"), row.get("alpha0_chromosomes") or 0
+    plus, trip = row.get("alpha_plus_chromosomes") or 0, row.get("triplication_chromosomes") or 0
+    tool = f"{row.get('method') or 'genomemo hba'} {row.get('method_version') or ''}".strip()
+    method = ("结果是用本项目自带的方法从原始测序读段推断的（数每一段的测序深度，并寻找跨过缺失断点的读段），"
+              f"{READS_NOT_CLINICAL}。")
+    item: dict[str, Any] = {
+        "id": "reads:hba", "kind": "reads_carrier", "section": "carrier", "sensitive": False, "caveats": [],
+        "links": [], "facts": {"gene": "HBA1/HBA2", "tool": tool, "status": status, "genotype": gt,
+                               "alpha_genes": genes},
+    }  # fmt: skip
+    unknown = {**item, "state": "unknown", "confidence": "unknown", "title": "α-地中海贫血：基因缺失没能判定",
+               "sure": "试过从原始测序读段判定，没有得到可靠的结果。",
+               "todo": f"需要知道时（例如有生育计划），请做临床的地中海贫血筛查。{HBA_CONFIRM}"}
+    if status == "no_call" or genes is None or not gt:
+        why = "；".join(_hba_reasons(reasons, HBA_NO_CALL, "方法没有给出结果"))
+        return {**unknown, "what": f"{why}。这不是“四个基因都在”，也不是“没有缺失”，只能算不知道。"}
+    if genes == 0:
+        return {**unknown, "title": "α-地中海贫血：结果不可信，没能判定",
+                "what": ("读段显示两条染色体上都没有 α 珠蛋白基因。这在活着的成年人身上几乎不可能出现，更可能是文件不属于"
+                         "这个人、没有覆盖 16 号染色体，或者方法出了问题。只能算不知道。")}
+    level = 2 if status == "called" else 1
+    item["confidence"] = _group(level)
+    if status != "called":
+        doubts = _hba_reasons(reasons, HBA_DOUBT, "判定时有疑点")
+        item["caveats"].append(f"这次判定的把握不足：{'；'.join(doubts)}。所以只能算线索。")
+    if trip and (a0 or plus):
+        item["caveats"].append("另一条染色体上多了一份 α 基因。它不改变下面关于缺失的说明，但这种组合少见，更需要临床复核。")
+    sure = method + HBA_VALIDATED
+    if a0 and plus:
+        return {**item, "state": "finding", "section": "health", "tier": "act",
+                "title": f"只找到一个 α 珠蛋白基因（{gt}）：HbH 病的基因型，需要由医生确认",
+                "what": ("多数人有四个 α 珠蛋白基因，读段显示这份基因组只剩一个。这种基因型通常对应 HbH 病："
+                         "多数人有长期的轻到中度贫血，也有人到成年才被发现（PMID 20301608）。"),
+                "sure": sure, "todo": f"带着这份报告看血液科医生。{HBA_CONFIRM}"}
+    if a0:
+        return {**item, "state": "carrier", "tier": "carrier",
+                "title": f"α-地中海贫血的[[carrier|携带者]]（{gt}）：一条染色体上两个 α 基因都缺失",
+                "what": (f"四个 α 珠蛋白基因里少了两个，而且缺的两个在同一条染色体上。{HBA_SELF_MILD}"
+                         "对生育影响较大：如果伴侣也带有这一类缺失（一条染色体上两个基因都缺），每次怀孕有四分之一的可能是 "
+                         "Hb Bart's 胎儿水肿综合征，胎儿通常无法存活，孕妇也有危险；如果伴侣只缺一个 α 基因，"
+                         f"每个孩子有四分之一的可能患 HbH 病（PMID 20301608）。{HBA_RATE}。"),
+                "sure": sure,
+                "todo": f"有生育计划时，务必在怀孕之前告诉医生或遗传咨询师，并让伴侣做地中海贫血筛查。{HBA_CONFIRM}"}
+    if plus == 2:
+        return {**item, "state": "carrier", "tier": "carrier",
+                "title": f"两条染色体各缺一个 α 珠蛋白基因（{gt}）：α-地中海贫血的[[carrier|携带者]]",
+                "what": (f"四个 α 珠蛋白基因里少了两个，每条染色体各少一个。{HBA_SELF_MILD}"
+                         "对生育：你传给每个孩子的都是缺一个基因的染色体。只有当伴侣带有“一条染色体上两个基因都缺”的类型"
+                         "（如 --SEA）时，孩子才有一半的可能患 HbH 病；伴侣没有缺失或只缺一个基因时，孩子不会有严重的 "
+                         f"α-地中海贫血。{HBA_RATE}。"),
+                "sure": sure,
+                "todo": f"有生育计划时告诉医生或遗传咨询师，并让伴侣做地中海贫血筛查。{HBA_CONFIRM}"}
+    if plus == 1:
+        return {**item, "state": "carrier", "tier": "carrier",
+                "title": f"α-地中海贫血的静止型[[carrier|携带者]]（{gt}）：缺一个 α 珠蛋白基因",
+                "what": ("四个 α 珠蛋白基因里少了一个。对你自己基本没有影响，血常规多半正常。对生育：只有当伴侣带有"
+                         "“一条染色体上两个基因都缺”的类型（如 --SEA）时，孩子才有四分之一的可能患 HbH 病；"
+                         f"其他情况下孩子不会有严重的 α-地中海贫血。{HBA_RATE}。"),
+                "sure": sure,
+                "todo": "有生育计划时可以告诉医生；伴侣如果来自地中海贫血高发地区，建议做筛查。"}
+    todo = "如果血常规显示红细胞偏小而又不缺铁，或者伴侣是地中海贫血携带者，仍然建议做临床的地中海贫血检测。"
+    if trip:
+        return {**item, "state": "clear", "todo": todo, "sure": sure,
+                "title": f"α-地中海贫血：没有发现基因缺失；多了一份 α 珠蛋白基因（{gt}）",
+                "what": ("α 珠蛋白基因比通常的四个多。这不是 α-地中海贫血，单独存在时一般不影响健康；但如果同时是 "
+                         "β-地中海贫血的携带者，多出来的 α 基因可能让贫血加重（PMID 27080228）。")}
+    return {**item, "state": "clear", "todo": todo, "sure": sure,
+            "title": "α-地中海贫血：没有发现常见的基因缺失",
+            "what": ("四个 α 珠蛋白基因都在。检查的是 -α3.7、-α4.2、--SEA 这几种常见缺失，以及 --THAI、--FIL 等少见类型。"
+                     "这一项查不到的：点突变型的 α-地中海贫血（如 Hb Constant Spring；这类变异由“临床发现”那一步负责，前提是那个位置测得到）、"
+                     "更罕见的缺失，以及“一条染色体少一个、另一条多一个”的组合（基因总数仍是四个）。")}
+
+
+READS_CHECKS = (("smn", "SMN1", _smn_check), ("hba", "HBA", _hba_check))  # (lake table, name, row -> item)
+READS_CHECK_NAMES = {"SMN1": "脊髓性肌萎缩症 SMN1", "HBA": "α-地中海贫血的大片段缺失"}
+
+
+def _reads_checks(con, sample: str) -> list[dict[str, Any]]:
+    """The carrier checks made from this sample's reads, one item each; a check with no row is absent."""
+    out = []
+    for table, name, make in READS_CHECKS:
+        row = _reads_row(con, table, sample)
+        if row is not None:
+            out.append({**make(row), "check": name})
+    return out
+
+
+def _add_reads_checks(fparts: dict[str, Any], checks: list[dict[str, Any]]) -> None:
+    """A carrier or zero-copy result becomes an item of its section; what was checked and found clear, or
+    could not be settled, is listed under the carrier section as `checks`."""
+    carrier = fparts["carrier"]
+    for c in checks:
+        part = fparts["health"] if c["section"] == "health" else carrier
+        if c["state"] in ("carrier", "finding") and part.get("status") == "ok":
+            part["items"].append(c)
+        else:
+            carrier.setdefault("checks", []).append(c)
+    if carrier.get("status") == "ok":
+        missing = [zh for name, zh in READS_CHECK_NAMES.items() if name not in {c["check"] for c in checks}]
+        done = "已经从原始测序读段补查的项目见下面。" if checks else ""
+        carrier["empty"] = "在能评估的范围内，没有发现隐性遗传病的致病变异。" + (
+            f"有些常见的携带者检测项目（例如{'、'.join(missing)}）需要看拷贝数，这份数据做不到。{done}"
+            if missing else f"需要看拷贝数的两个常见项目（SMN1 和 α-地中海贫血的缺失）{done}")
+
+
 # --------------------------------------------------------------------------- leads beyond ClinVar
 
 LEADS_TOP_N = 3
@@ -696,13 +946,125 @@ def ancestry_plain(a: dict[str, Any]) -> dict[str, Any]:
     return {"status": "ok", "lines": lines, "limits": ANCESTRY_NO_PROVINCE, "used": used}
 
 
+LINEAGE = {
+    "maternal": {"title": "母系", "dna": "[[mito|线粒体 DNA]] ", "plain_dna": "线粒体 DNA",
+                 "passes": "线粒体 DNA 只由母亲传给孩子", "chain": "母亲的母亲的母亲……"},
+    "paternal": {"title": "父系", "dna": " Y 染色体", "plain_dna": "Y 染色体",
+                 "passes": "Y 染色体只由父亲传给儿子", "chain": "父亲的父亲的父亲……"},
+}  # fmt: skip
+LINEAGE_ONE_LINE = "这只是你成千上万位祖先里的一条线。"
+LINEAGE_LIMITS = ("[[haplogroup|单倍群]]说的是一条祖先线在人类谱系树上的位置，不是地点：它说明不了祖籍、民族或各种血统的比例，"
+                  "也与健康无关。结果是软件按谱系树推断的，没有经过实验室方法验证；同一支在不同版本的谱系树里名字可能不同，"
+                  "所以要连同谱系树的版本一起看。")  # fmt: skip
+# (text found in the module's English reason, the same thing in plain Chinese); order is the order shown.
+LINEAGE_REASONS = (
+    ("chrM positions could be read", "线粒体 DNA 上能读清楚的位置不到一半"),
+    ("fits poorly", "和谱系树上的任何一支都对不上"),
+    ("Haplogrep returned no haplogroup", "软件没有给出结果"),
+    ("no callable region on chrM", "这份数据没有线粒体的[[callable|可评估区域]]信息，没有记录的位置不能当作和参考序列相同"),
+    ("no chrM call at all", "变异列表里没有任何线粒体变异，更可能是检出软件跳过了线粒体"),
+    ("the fit is not close", "和这一支的吻合不够好：这一支应有的变异有的没读到，或者多出了谱系树里没有的变异"),
+    ("that define", "定义这一支的位置里，有的没能读到"),
+    ("read by their majority base they give", "有些位置的读段同时显示两种碱基，换一种读法会落到另一支"),
+    ("gaps in the callable part of chrM", "线粒体 DNA 上有很多位置读段和变异列表对不上：可能混有两个人的 DNA，或者线粒体没有被完整检出"),
+    ("positions with two bases", "很多位置同时出现两种碱基：可能混有两个人的 DNA"),
+    ("no difference from the reference sequence", "和参考序列完全一样：更可能是这份数据没有检出线粒体变异"),
+    ("on another branch fits almost as well", "谱系树上的另一支也几乎同样吻合，分不清是哪一支"),
+    ("have a known state", "Y 染色体上能读清楚的标记位点太少，实际的分支可能和这里给出的不同"),
+    ("Yleaf found no branch", "软件没有找到标记足够一致的分支"),
+    ("derived marker positions on the whole path", "支持的位点太少"),
+    ("no callable region on chrY", "这份数据没有 Y 染色体的[[callable|可评估区域]]信息，没有记录的位置不能当作祖先型"),
+    ("no chrY call at all", "变异列表里没有任何 Y 染色体变异，更可能是检出软件跳过了 Y 染色体"),
+    ("almost no reads on chrY", "Y 染色体上几乎没有读段，和登记的性别（男性）不符：请检查登记的性别和文件"),
+    ("show two bases", "很多标记位点同时出现两种碱基：可能混有两位男性的 DNA"),
+    ("read as ancestral", "通往这一支的路上，有偏多的位点读出来是祖先型，和这一支对不上"),
+)  # fmt: skip
+LINEAGE_INPUT = {"reads": "原始测序读段", "vcf": "变异列表（VCF）"}
+
+
+def _lineage_line(row: dict[str, Any], sample: str) -> dict[str, Any]:
+    """One stored row of `haplogroups` as a plain-Chinese line. `state`: called | low_confidence | unknown |
+    not_applicable | not_run."""
+    line, status = row["line"], row.get("status")
+    w = LINEAGE[line]
+    hg = row.get("marker_form") or row.get("haplogroup")
+    clade = row.get("clade")
+    reasons = row.get("reasons") or []
+    why = [zh for needle, zh in LINEAGE_REASONS if any(needle in r for r in reasons)]
+    tool = " ".join(x for x in (row.get("tool"), row.get("tool_version")) if x)
+    out: dict[str, Any] = {
+        "id": line, "title": f"{w['title']}（{w['plain_dna']}）", "state": "unknown", "confidence": "unknown",
+        "haplogroup": hg if status in ("called", "low_confidence") else None, "why": why,
+        "facts": {"status": status, "clade": clade, "depth": row.get("depth"),
+                  "subclades_below": row.get("subclades_below"), "tool": tool or None, "tree": row.get("tree"),
+                  "input": LINEAGE_INPUT.get(row.get("input") or ""), "path": row.get("path") or [],
+                  "reasons": reasons, "notes": row.get("notes") or []},
+    }  # fmt: skip
+    if status in ("called", "low_confidence") and hg:
+        group = f"（大类 {clade}）" if clade and clade != hg else ""
+        named = f"你的{w['dna']}属于[[haplogroup|单倍群]] {hg}{group}"
+        tail = f"{w['passes']}，所以它说的是“{w['chain']}”这一条线。{LINEAGE_ONE_LINE}"
+        if status == "called":
+            out.update(state="called", confidence=_group(2), text=f"{named}。{tail}")
+        else:
+            doubt = "；".join(why) or "软件对这个结果有疑问，原因见祖源页的技术细节"
+            out.update(state="low_confidence", confidence=_group(1),
+                       text=f"{named}，但这个结果有疑问：{doubt}。它只能当作线索。{tail}")  # fmt: skip
+        deeper = row.get("deeper_branch")
+        if deeper:
+            basis = ("它依据的位置上读段同时显示两种碱基" if line == "maternal" else "支持它的位点不足两个")
+            out["hint"] = f"数据还指向它下面更细的一支 {deeper}，但{basis}，只能当作线索。"
+        if line == "paternal" and row.get("input") == "vcf":
+            out["note"] = "这一条是从变异列表读的：如果样本里混有两位男性的 DNA，从变异列表看不出来。"
+    elif status == "not_applicable":
+        out.update(state="not_applicable", confidence=None,
+                   text="登记的性别是女性，没有 Y 染色体，所以父系这一条线从本人的数据读不出来。"
+                        "它在父亲、兄弟或父亲一方其他男性亲属的 Y 染色体上。")  # fmt: skip
+    elif status == "not_run":
+        out.update(state="not_run", confidence=None, command=f"uv run genomemo ancestry haplogroups {sample}",
+                   text=f"没有运行：这一条线需要的工具（{row.get('tool') or '外部工具'}）还没有安装。"
+                        "这不是“查不出来”，安装方法见 README。")  # fmt: skip
+    elif status == "sex_unknown":
+        out["text"] = ("样本没有登记性别，所以没有读取 Y 染色体。在 data/samples.toml 里写上 sex 后重新运行。"
+                       "这是“无法判断”，不是一个结果。")  # fmt: skip
+    elif status == "no_data":
+        out["text"] = (f"这份数据里没有{w['plain_dna']}（例如只覆盖 1 到 22 号染色体的数据），所以这一条线无法判断。")
+    else:  # no_call, or a status this version does not know
+        doubt = "；".join(why) or "原因见祖源页的技术细节"
+        out["text"] = f"这一条线的[[haplogroup|单倍群]]没能判定：{doubt}。这是“无法判断”，不是一个结果。"
+    return out
+
+
+def lineages_plain(rows: list[dict[str, Any]] | None, sample: str) -> dict[str, Any]:
+    """Plain-Chinese reading of a sample's `haplogroups` rows (rules in the module docstring, `lineages`).
+
+    Used by the report and by the 祖源 page, so both say the same thing. `rows` is None when the sample was
+    never run: that reads "not run", never a result.
+    """
+    command = f"uv run genomemo ancestry haplogroups {sample}"
+    if not rows:
+        return {"status": "not_run", "command": command,
+                "text": "母系和父系这两条祖先线还没有为这个样本计算，所以这里没有结果。"}  # fmt: skip
+    known = [r for r in rows if r.get("line") in LINEAGE]
+    return {"status": "ok", "lines": [_lineage_line(r, sample) for r in known], "limits": LINEAGE_LIMITS,
+            "command": command}  # fmt: skip
+
+
+def _lineages_part(con, sample: str) -> dict[str, Any]:
+    from .ancestry.haplogroups import read_rows
+
+    return lineages_plain(read_rows(con, sample), sample)
+
+
 def _ancestry_part(con, sample: str) -> dict[str, Any]:
     try:
         from .ancestry.run import summarise
     except ModuleNotFoundError:  # numpy missing: the module is optional
-        return {"status": "not_run", "text": NOT_RUN, "command": f"uv run genomemo ancestry run {sample}"}
-    out = ancestry_plain(summarise(con, sample))
-    out["links"] = [_link("/ancestry", "祖源页")]
+        out = {"status": "not_run", "text": NOT_RUN, "command": f"uv run genomemo ancestry run {sample}"}
+    else:
+        out = ancestry_plain(summarise(con, sample))
+        out["links"] = [_link("/ancestry", "祖源页")]
+    out["lineages"] = _lineages_part(con, sample)
     return out
 
 
@@ -1186,9 +1548,16 @@ def _chrom_names(chroms: list[str]) -> str:
 
 
 def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset()) -> list[dict[str, str]]:
-    """`from_reads`: the pharmacogenes of this sample that a read-based tool called (CYP2D6, HLA-A, HLA-B)."""
+    """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1)."""
     cyp2d6 = "CYP2D6" in from_reads
     hla = any(g.startswith("HLA-") for g in from_reads)
+    unseen = [text for name, text in (("SMN1", "脊髓性肌萎缩症（SMN1）携带者筛查"), ("HBA", "α-地中海贫血常见的大片段缺失"),
+                                      ("CYP2D6", "CYP2D6 的缺失或重复")) if name not in from_reads]  # fmt: skip
+    seen = [text for name, text in (("SMN1", "SMN1 的拷贝数（见“携带者状态”一节）"), ("HBA", "α-地中海贫血的缺失（见“携带者状态”一节）"),
+                                    ("CYP2D6", "CYP2D6（见“用药”一节）")) if name in from_reads]  # fmt: skip
+    cnv = "例如整个基因少一份或多一份" + (f"：{'、'.join(unseen)}，这份数据都看不到。" if unseen else "，普通的变异列表看不到。")
+    if seen:
+        cnv += f"{'、'.join(seen)}是例外：已经用专门工具从原始测序读段单独判定。其他基因的大片段缺失和重复仍然看不到。"
     out = []
     if cov["missing_chroms"]:
         out.append({"kind": "sample", "title": "有些染色体完全没有数据",
@@ -1203,9 +1572,7 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                     "text": "多是重复序列和难以比对的区域。在那里没有发现变异，不代表与参考序列相同，只能算“不知道”。"})  # fmt: skip
     out += [
         {"kind": "method", "title": "大片段的缺失和重复（[[cnv|拷贝数与结构变异]]）",
-         "text": ("例如整个基因少一份或多一份：脊髓性肌萎缩症（SMN1）携带者筛查、α-地中海贫血常见的大片段缺失，这份数据都看不到。"
-                  "CYP2D6 是例外：它已经用专门工具从原始测序读段单独判定，见“用药”一节。") if cyp2d6 else
-                 "例如整个基因少一份或多一份：脊髓性肌萎缩症（SMN1）携带者筛查、α-地中海贫血常见的大片段缺失、CYP2D6 的缺失或重复，这份数据都看不到。"},
+         "text": cnv},
         {"kind": "method", "title": "[[hla|HLA 分型]]",
          "text": ("与严重药物过敏（如卡马西平、别嘌醇）和器官移植配型有关。这个样本已经用专门工具从原始测序读段做了分型，"
                   "与用药有关的结果见“用药”一节；那是推断，不是临床 HLA 检测，更不能用于移植配型。") if hla else
@@ -1242,7 +1609,8 @@ SOURCE_NAMES = {
 }  # fmt: skip
 
 
-def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample: str) -> list[dict[str, str]]:
+def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample: str,
+                checked: frozenset[str] = frozenset()) -> list[dict[str, str]]:
     steps = []
     h_items = health.get("items") or []
     if any(i["tier"] == "act" for i in h_items):
@@ -1264,7 +1632,8 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
     if pending:
         steps.append({"kind": "pending", "text": "还有分析没有运行：" + "；".join(f"{n}（{c}）" for n, c in pending) + "。"})
     done = set(drugs.get("reads_tried") or [])
-    missing = [name for name, there in (("CYP2D6", "CYP2D6" in done), ("HLA 分型", any(g.startswith("HLA-") for g in done)))
+    missing = [name for name, there in (("CYP2D6", "CYP2D6" in done), ("HLA 分型", any(g.startswith("HLA-") for g in done)),
+                                        ("SMN1 拷贝数", "SMN1" in checked), ("α-地中海贫血的缺失", "HBA" in checked))
                if not there]  # fmt: skip
     steps += [
         {"kind": "always", "text": NOTICE},
@@ -1277,7 +1646,7 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
 def _rank(item: dict[str, Any]) -> tuple[int, int]:
     conf = {"solid": 0, "fairly": 1, "hint": 2, "unknown": 3}.get(item.get("confidence", ""), 3)
     k = item.get("kind")
-    if k == "finding":
+    if k in ("finding", "reads_carrier"):
         r = {"act": 0, "look": 2, "carrier": 3}.get(item.get("tier"), 9)
     elif k == "drug_gene":
         r = 1 if item.get("impact") == "high" else 4
@@ -1304,6 +1673,8 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
     cov = _coverage(con, sample, info.get("sex"))
     data_chroms = set(cov["chroms_with_data"]) if (cov["has_calls"] or cov["has_callable"]) else None
     fparts = _findings_part(con, sample, modules["findings"])
+    checks = _reads_checks(con, sample)
+    _add_reads_checks(fparts, checks)
     drugs = _pgx_part(con, sample, modules["pgx"], pl, data_chroms)
     traits = _traits_part(con, sample, modules["traits"])
     leads = _leads_part(con, sample, modules["candidates"])
@@ -1317,6 +1688,9 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         (counts_sensitive if i.get("sensitive") else counts)[i["confidence"]] += 1
     for u in [*(drugs.get("uncalled") or []), *(traits.get("unreadable") or [])]:
         (counts_sensitive if u.get("sensitive") else counts)["unknown"] += 1
+    for c in fparts["carrier"].get("checks") or []:
+        if c["state"] != "clear":  # checked and clear is not a finding, like a typical pharmacogene
+            counts[c["confidence"]] += 1
     candidates = [i for i in all_items if not i.get("sensitive") and i.get("kind") != "trait"]
     top = [i["id"] for i in sorted(candidates, key=_rank) if _rank(i)[0] < 9][:TOP_N]
     uncalled_genes = [u["gene"] for u in drugs.get("uncalled") or []]
@@ -1341,8 +1715,10 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         "leads": leads,
         "ancestry": _ancestry_part(con, sample),
         "prs": _prs_part(con, sample),
-        "blind_spots": _blind_spots(cov, modules["candidates"]["ran"], frozenset(drugs.get("from_reads") or [])),
-        "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample),
+        "blind_spots": _blind_spots(cov, modules["candidates"]["ran"], frozenset(
+            [*(drugs.get("from_reads") or []), *(c["check"] for c in checks if c["state"] != "unknown")])),
+        "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample,
+                                  frozenset(c["check"] for c in checks)),
         "sources": [{"name": n, "label": SOURCE_NAMES.get(n, n), "version": sources[n].get("version")}
                     for n in ("clinvar", "freq", "gencc", "acmg_sf", "ensembl_genes") if n in sources],
     }  # fmt: skip

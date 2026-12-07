@@ -26,7 +26,7 @@ from . import chat, db
 from .config import NOTEBOOK, ROOT, load_samples
 from .genotype import Site, genotype_sites
 from .queries import FREQ_COLS, FREQ_NULL_COLS, _rows, gene_report, has_table
-from .report import ancestry_plain, build_report, glossary
+from .report import ancestry_plain, build_report, glossary, lineages_plain
 from .screen import MIN_AN_EAS
 
 WEB_DIST = ROOT / "web" / "dist"
@@ -170,11 +170,15 @@ def ancestry(sample: str) -> dict[str, Any]:
     """Ancestry (`genomemo ancestry run`): continental shares, nearest East Asian reference group, position on
     the Han north-south cline, with the reference people for plotting. `available: false` + `reason`
     (reference_missing | not_run) when there is nothing to show."""
+    from .ancestry.haplogroups import read_rows
     from .ancestry.run import summarise
 
     _sample(sample)
-    out = summarise(db.connect(), sample, points=True)
+    con = db.connect()
+    out = summarise(con, sample, points=True)
     out["plain"] = ancestry_plain(out)
+    # The maternal and paternal lines need no ancestry reference: they are present whatever `available` says.
+    out["lineages"] = lineages_plain(read_rows(con, sample), sample)
     return _clean(out)
 
 

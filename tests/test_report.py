@@ -282,7 +282,8 @@ def test_a_read_based_call_with_an_open_doubt_is_only_a_hint(con):
     assert any("两种方法不一致" in c for c in item["caveats"])
     assert any("测序深度" in c for c in item["caveats"])
     cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
-    assert "CYP2D6 是例外" in cnv["text"]
+    assert "CYP2D6（见“用药”一节）是例外" in cnv["text"]
+    assert "SMN1" in cnv["text"].split("是例外")[0]  # not checked for this sample: still unseen
 
 
 def test_a_gene_the_reads_could_not_settle_stays_unknown(con):
@@ -300,6 +301,198 @@ def test_a_gene_the_reads_could_not_settle_stays_unknown(con):
     hla = next(b for b in r["blind_spots"] if "HLA" in b["title"])
     assert "需要专门工具" in hla["text"]  # nothing was typed: still a blind spot
     assert "HLA 分型" not in r["next_steps"][-1]["text"]  # the reads were tried already
+
+
+def smn(**over) -> dict:
+    base = {"sample": S, "status": "called", "reasons": ["x"], "flags": ["x"], "smn1_copies": 2, "smn2_copies": 2,
+            "tool_filter": "PASS:Majority", "g27134tg_copies": 0, "tool": "SMNCopyNumberCaller", "tool_version": "9.9"}
+    return {**base, **over}
+
+
+def _screened(con) -> None:
+    _sources(con, [f"findings_{S}"])
+
+
+def test_one_smn1_copy_from_the_reads_is_a_carrier_item_and_never_plain_fact(con):
+    _screened(con)
+    _table(con, "smn", [smn(smn1_copies=1, smn2_copies=3)])
+    r = build_report(con, S)
+    (item,) = r["carrier"]["items"]
+    assert item["kind"] == "reads_carrier" and item["tier"] == "carrier"
+    assert item["confidence"] == "fairly"  # an inferred copy number: never solid
+    assert "不是临床检测" in item["sure"] and "MLPA" in item["todo"]
+    assert any("SMN2" in c and "不改变携带者状态" in c for c in item["caveats"])
+    assert r["summary"]["counts"]["fairly"] == 1 and item["id"] in r["summary"]["top"]
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert "SMN1 的拷贝数" in cnv["text"].split("是例外")[0].split("。")[-1]  # listed as the exception
+    assert "α-地中海贫血" in cnv["text"].split("。")[0]  # the other one is still unseen
+    assert not any("SMN1 拷贝数" in s["text"] for s in r["next_steps"])
+
+
+def test_a_low_confidence_copy_number_is_only_a_hint(con):
+    _screened(con)
+    _table(con, "smn", [smn(status="low_confidence", smn1_copies=1, flags=["uneven_coverage"])])
+    (item,) = build_report(con, S)["carrier"]["items"]
+    assert item["confidence"] == "hint"
+    assert any("把握不足" in c and "不够均匀" in c for c in item["caveats"])
+
+
+def test_two_smn1_copies_are_listed_as_checked_with_the_remaining_chance(con):
+    _screened(con)
+    _table(con, "smn", [smn()])
+    r = build_report(con, S)
+    assert r["carrier"]["items"] == []
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "clear" and check["confidence"] == "fairly"
+    assert "同一条染色体" in check["what"] and "几百分之一" in check["what"]  # two copies do not rule it out
+    assert "不是携带者" not in check["title"] + check["what"]
+    assert sum(r["summary"]["counts"].values()) == 0  # checked and clear is not counted as a finding
+    assert "已经从原始测序读段补查" in r["carrier"]["empty"] and "α-地中海贫血" in r["carrier"]["empty"]
+
+
+def test_the_silent_carrier_marker_is_a_hint_only_when_present(con):
+    _screened(con)
+    _table(con, "smn", [smn(g27134tg_copies=1)])
+    (check,) = build_report(con, S)["carrier"]["checks"]
+    assert any("g.27134T>G" in c and "线索" in c for c in check["caveats"])
+
+
+def test_an_unsettled_smn1_copy_number_is_unknown_never_two_copies(con):
+    _screened(con)
+    _table(con, "smn", [smn(status="no_call", smn1_copies=None, smn2_copies=None, tool_filter="SpliceDisagree")])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "unknown" and check["confidence"] == "unknown"
+    assert "没能判定" in check["title"] and "只能算不知道" in check["what"] and "融合拷贝" in check["what"]
+    assert r["summary"]["counts"]["unknown"] == 1
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert "是例外" not in cnv["text"] and "SMN1" in cnv["text"]  # not settled: still a blind spot
+
+
+def test_no_smn1_copy_asks_for_clinical_confirmation_before_any_conclusion(con):
+    _screened(con)
+    _table(con, "smn", [smn(smn1_copies=0, smn2_copies=4)])
+    r = build_report(con, S)
+    (item,) = r["health"]["items"]
+    assert item["tier"] == "act" and item["confidence"] == "fairly"
+    assert "复核" in item["title"] and "不要据此下任何结论" in item["todo"]
+    assert "checks" not in r["carrier"]
+
+
+def test_a_sample_without_the_read_based_check_says_it_was_not_done(con):
+    _screened(con)
+    r = build_report(con, S)
+    assert "checks" not in r["carrier"]
+    assert "SMN1" in r["carrier"]["empty"] and "做不到" in r["carrier"]["empty"]
+    assert any("SMN1 拷贝数" in s["text"] for s in r["next_steps"])
+
+
+def test_a_read_based_check_shows_even_when_the_screen_has_not_run(con):
+    _table(con, "smn", [smn(smn1_copies=1)])
+    r = build_report(con, S)
+    assert r["carrier"]["status"] == "not_run"
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "carrier" and r["summary"]["counts"]["fairly"] == 1
+
+
+def hba(**over) -> dict:
+    base = {"sample": S, "status": "called", "genotype": "αα/αα", "alpha_genes": 4, "clinical_class": "no_deletion_found",
+            "alpha0_chromosomes": 0, "alpha_plus_chromosomes": 0, "triplication_chromosomes": 0, "reasons": ["x"],
+            "second_genotype": "αααanti3.7/αα", "method": "genomemo hba", "method_version": "1"}
+    return {**base, **over}
+
+
+def test_no_alpha_deletion_found_is_listed_as_checked_with_what_was_not_assessed(con):
+    _screened(con)
+    _table(con, "hba", [hba()])
+    r = build_report(con, S)
+    assert r["carrier"]["items"] == []
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "clear" and check["confidence"] == "fairly"
+    assert "没有发现常见的基因缺失" in check["title"] and "点突变" in check["what"]
+    assert "不是临床检测" in check["sure"]
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert "α-地中海贫血的缺失" in cnv["text"].split("是例外")[0].split("。")[-1]
+    assert not any("α-地中海贫血的缺失" in s["text"] for s in r["next_steps"])
+
+
+def test_an_alpha_zero_chromosome_is_a_carrier_item_that_puts_children_first(con):
+    _screened(con)
+    _table(con, "hba", [hba(genotype="--SEA/αα", alpha_genes=2, clinical_class="trait", alpha0_chromosomes=1)])
+    (item,) = build_report(con, S)["carrier"]["items"]
+    assert item["tier"] == "carrier" and item["confidence"] == "fairly"
+    assert "--SEA/αα" in item["title"] and "胎儿水肿" in item["what"] and "怀孕之前" in item["todo"]
+
+
+def test_two_single_gene_deletions_are_not_worded_like_an_alpha_zero_chromosome(con):
+    _screened(con)
+    _table(con, "hba", [hba(genotype="-α3.7/-α3.7", alpha_genes=2, clinical_class="trait", alpha_plus_chromosomes=2)])
+    (item,) = build_report(con, S)["carrier"]["items"]
+    assert "每条染色体各少一个" in item["what"] and "胎儿水肿" not in item["what"]
+
+
+def test_a_single_gene_deletion_is_a_silent_carrier(con):
+    _screened(con)
+    _table(con, "hba", [hba(genotype="-α3.7/αα", alpha_genes=3, clinical_class="silent_carrier",
+                            alpha_plus_chromosomes=1)])
+    (item,) = build_report(con, S)["carrier"]["items"]
+    assert "静止型" in item["title"] and "基本没有影响" in item["what"]
+
+
+def test_an_alpha_zero_chromosome_beside_a_triplication_is_still_an_alpha_zero_carrier(con):
+    _screened(con)
+    _table(con, "hba", [hba(status="low_confidence", genotype="--SEA/αααanti3.7", alpha_genes=3,
+                            clinical_class="silent_carrier", alpha0_chromosomes=1, triplication_chromosomes=1,
+                            reasons=["a rare combination: the same copy numbers also come from other arrangements"])])
+    (item,) = build_report(con, S)["carrier"]["items"]
+    assert "两个 α 基因都缺失" in item["title"] and "静止型" not in item["title"]  # by chromosome, not by gene count
+    assert item["confidence"] == "hint" and any("少见的组合" in c for c in item["caveats"])
+
+
+def test_one_alpha_gene_left_is_a_health_item_for_a_doctor(con):
+    _screened(con)
+    _table(con, "hba", [hba(genotype="--SEA/-α3.7", alpha_genes=1, clinical_class="hbh_pattern", alpha0_chromosomes=1,
+                            alpha_plus_chromosomes=1)])
+    r = build_report(con, S)
+    (item,) = r["health"]["items"]
+    assert item["tier"] == "act" and "HbH" in item["title"] and "血液科" in item["todo"]
+
+
+def test_an_extra_alpha_gene_alone_is_not_a_finding(con):
+    _screened(con)
+    _table(con, "hba", [hba(genotype="αααanti3.7/αα", alpha_genes=5, clinical_class="extra_copies",
+                            triplication_chromosomes=1)])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "clear" and "不是 α-地中海贫血" in check["what"] and "β-地中海贫血" in check["what"]
+    assert sum(r["summary"]["counts"].values()) == 0
+
+
+@pytest.mark.parametrize("over", [
+    {"status": "no_call", "genotype": None, "alpha_genes": None, "clinical_class": None, "alpha0_chromosomes": None,
+     "reasons": ["the depth on the two sides of the cluster differs (1.4 left over right)"]},
+    {"status": "low_confidence", "genotype": "--SEA/--SEA", "alpha_genes": 0, "clinical_class": "bart_pattern",
+     "alpha0_chromosomes": 2, "reasons": ["no alpha-globin gene on either chromosome is the pattern of Hb Bart's"]},
+])  # fmt: skip
+def test_unsettled_or_unbelievable_alpha_results_are_unknown_never_four_genes(con, over):
+    _screened(con)
+    _table(con, "hba", [hba(**over)])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "unknown" and check["confidence"] == "unknown" and "只能算不知道" in check["what"]
+    assert r["summary"]["counts"]["unknown"] == 1 and r["health"]["items"] == []
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert "α-地中海贫血常见的大片段缺失" in cnv["text"].split("。")[0]  # still a blind spot
+
+
+def test_both_read_based_checks_done_leaves_nothing_to_add_in_the_next_steps(con):
+    _screened(con)
+    _table(con, "smn", [smn()])
+    _table(con, "hba", [hba()])
+    r = build_report(con, S)
+    assert [c["id"] for c in r["carrier"]["checks"]] == ["reads:smn", "reads:hba"]
+    assert "两个常见项目" in r["carrier"]["empty"]
+    assert not any("SMN1 拷贝数" in s["text"] or "α-地中海贫血的缺失" in s["text"] for s in r["next_steps"])
 
 
 def test_uncalled_gene_on_a_chromosome_without_data_is_unknown(con):
@@ -487,3 +680,104 @@ def test_lead_terms_are_in_the_glossary(con):
     assert {"alphamissense", "vus", "phase"} <= used <= set(glossary())
     mis = next(i for i in r["leads"]["items"] if i["facts"]["consequence"] == "missense")
     assert "0.80" in mis["what"] and "意义不明" in mis["what"]
+
+
+# --- maternal and paternal lines (table `haplogroups`) -----------------------------------------------
+
+
+def lineage(**over) -> dict:
+    base = {"sample": S, "line": "maternal", "status": "called", "reasons": ["x"], "haplogroup": "R1", "marker_form": "",
+            "clade": "R", "path": ["N", "R", "R1"], "depth": 3, "subclades_below": 2, "deeper_branch": "", "notes": ["x"],
+            "input": "vcf", "tool": "Haplogrep 3", "tool_version": "9.9", "tree": "Test tree 1"}  # fmt: skip
+    return {**base, **over}
+
+
+def paternal(**over) -> dict:
+    return lineage(**{"line": "paternal", "haplogroup": "K-X3", "marker_form": "K-X3", "clade": "K", "input": "reads",
+                      "tool": "Yleaf", "tree": "Test Y tree 2", **over})  # fmt: skip
+
+
+def _lineages(con, rows: list[dict]) -> dict:
+    _table(con, "haplogroups", [{**r, "reasons": r["reasons"] or ["x"]} for r in rows])
+    return build_report(con, S)["ancestry"]["lineages"]
+
+
+def test_lineages_never_run_read_not_run(con):
+    part = build_report(con, S)["ancestry"]["lineages"]
+    assert part["status"] == "not_run" and "ancestry haplogroups S1" in part["command"]
+    assert "lines" not in part and "没有结果" in part["text"]
+
+
+def test_called_lineages_are_one_line_of_ancestors_each_and_never_counted(con):
+    _screened(con)
+    before = build_report(con, S)["summary"]
+    part = _lineages(con, [lineage(), paternal()])
+    mt, y = part["lines"]
+    assert (mt["id"], mt["state"], mt["confidence"], mt["haplogroup"]) == ("maternal", "called", "fairly", "R1")
+    assert (y["id"], y["state"], y["confidence"], y["haplogroup"]) == ("paternal", "called", "fairly", "K-X3")
+    assert "母亲的母亲的母亲" in mt["text"] and "父亲的父亲的父亲" in y["text"]
+    for line in (mt, y):
+        assert "成千上万位祖先里的一条线" in line["text"] and "hint" not in line and line["why"] == []
+    assert "不是地点" in part["limits"] and "没有经过实验室方法验证" in part["limits"]
+    assert mt["facts"]["tool"] == "Haplogrep 3 9.9" and y["facts"]["input"] == "原始测序读段"
+    after = build_report(con, S)["summary"]
+    assert after["counts"] == before["counts"] and after["top"] == before["top"]  # ancestry is not a health item
+
+
+def test_a_deeper_branch_is_a_hint_beside_the_call_never_the_call(con):
+    part = _lineages(con, [lineage(deeper_branch="R1a"), paternal(deeper_branch="K-X9", input="vcf")])
+    mt, y = part["lines"]
+    assert mt["haplogroup"] == "R1" and "R1a" in mt["hint"] and "R1a" not in mt["text"]
+    assert y["haplogroup"] == "K-X3" and "K-X9" in y["hint"] and "不足两个" in y["hint"]
+    assert mt["confidence"] == y["confidence"] == "fairly"
+    assert "看不出来" in y["note"] and "note" not in mt  # a VCF hides a two-man mixture
+
+
+def test_a_low_confidence_lineage_is_a_hint_with_its_reason_in_plain_words(con):
+    part = _lineages(con, [
+        lineage(status="low_confidence", reasons=["R2 on another branch fits almost as well (quality 0.98 against 0.99)"]),
+        paternal(status="low_confidence", reasons=["200 of 100,000 covered marker positions (0.20%) show two bases, more than 0.12%: possibly DNA of two men"]),
+    ])  # fmt: skip
+    mt, y = part["lines"]
+    assert mt["confidence"] == y["confidence"] == "hint" and mt["state"] == "low_confidence"
+    assert "分不清是哪一支" in mt["text"] and "只能当作线索" in mt["text"]
+    assert "两位男性的 DNA" in y["text"]
+
+
+@pytest.mark.parametrize(("row", "state", "confidence", "says"), [
+    (lineage(status="no_data", haplogroup="", reasons=["the data has no mitochondrial DNA"]), "unknown", "unknown", "无法判断"),
+    (lineage(status="no_call", haplogroup="", reasons=["the best haplogroup (R9) fits poorly: quality 0.5, below 0.70"]),
+     "unknown", "unknown", "无法判断"),
+    (paternal(status="sex_unknown", haplogroup="", marker_form=""), "unknown", "unknown", "无法判断"),
+    (paternal(status="not_applicable", haplogroup="", marker_form=""), "not_applicable", None, "没有 Y 染色体"),
+    (paternal(status="not_run", haplogroup="", marker_form="", reasons=["Yleaf is not installed"]), "not_run", None, "没有运行"),
+])  # fmt: skip
+def test_a_lineage_without_a_haplogroup_is_never_a_result(con, row, state, confidence, says):
+    (line,) = _lineages(con, [row])["lines"]
+    assert (line["state"], line["confidence"], line["haplogroup"]) == (state, confidence, None)
+    assert says in line["text"] and "属于" not in line["text"]
+
+
+def test_lineage_wording_names_no_place_and_its_terms_are_in_the_glossary(con):
+    _lineages(con, [lineage(deeper_branch="R1a"), paternal(status="low_confidence", reasons=["x"])])
+    r = build_report(con, S)
+    text = json.dumps(r["ancestry"]["lineages"], ensure_ascii=False)
+    assert not re.search(r"省|籍贯在|来自.{0,6}(地区|一带)|起源于", text)  # a haplogroup is a lineage, not a place
+    assert not re.search(r"\d+(\.\d+)?%", text)  # and no frequency is quoted
+    used = {m.group(1) for m in TERM_RE.finditer(text)}
+    assert "haplogroup" in used and used <= set(glossary()) and "haplogroup" in r["terms"]
+
+
+def test_every_reason_the_haplogroup_module_writes_has_plain_wording():
+    """The plain wording is matched on fragments of the module's English reasons: a fragment that no longer
+    occurs there would silently fall back to the generic sentence."""
+    import inspect
+
+    from genomemo.ancestry import haplogroups
+    from genomemo.report import LINEAGE_REASONS
+
+    source = " ".join(inspect.getsource(haplogroups).split())
+    source = re.sub(r'"\s+f?"', "", source)  # join adjacent string literals
+    for needle, zh in LINEAGE_REASONS:
+        assert needle in source, needle
+        assert zh and not zh.endswith("。")

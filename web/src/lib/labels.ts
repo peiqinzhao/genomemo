@@ -662,6 +662,7 @@ export const TOOL_LABELS: Record<string, string> = {
   clinical_findings: "临床发现",
   rare_candidates: "罕见变异线索",
   ancestry: "祖源",
+  haplogroups: "母系与父系",
   polygenic_scores: "多基因评分",
   pharmacogenomics_genes: "用药基因",
   pharmacogenomics_drugs: "用药建议",
@@ -866,8 +867,14 @@ export const ANCESTRY_LIMITS: string[] = [
   "大洲占比里零点几到几个百分点的小数，在方法自身的误差之内，不代表有那一部分血统。",
   "南北方向是用汉族数据定义的。日本人的参考个体也落在偏北一端，越南京族和傣族落在比岭南更南的一端，所以单看这个位置并不能说明属于哪个人群。",
   "参考人群只有千人基因组计划的 26 个群体。朝鲜族、蒙古族、藏族和大多数中国少数民族都不在其中，这类血统在这里认不出来。",
-  "父系（Y 染色体）和母系（线粒体）单倍群是另一项分析，这里没有做。",
+  "父系（Y 染色体）和母系（线粒体）这两条祖先线是另一项分析，方法和把握程度都不同，见本页的“母系和父系”一节。",
 ];
+
+// Maternal and paternal lines (lake table `haplogroups`): the chip shown when a line has no confidence level.
+export const LINEAGE_STATE: Record<string, string> = {
+  not_applicable: "不适用",
+  not_run: "未运行",
+};
 
 // ------------------------------------------------------------------ polygenic scores (多基因评分)
 // Statuses and matching categories of `prs` (src/genomemo/prs/run.py and build.py docstrings).

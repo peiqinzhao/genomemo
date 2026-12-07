@@ -8,6 +8,10 @@ hla <sample>        type HLA class I and II from the reads with T1K -> table hla
                     HLA-A and HLA-B to PharmCAT (needs T1K; 10-25 minutes on a laptop).
 cyp2d6 <sample>     call CYP2D6 with copy number and CYP2D6/CYP2D7 hybrids (Cyrius; PyPGx as a second opinion when
                     installed) -> table cyp2d6; `genomemo pgx run` then gives a confident call to PharmCAT (1-3 minutes).
+smn <sample>        SMN1 and SMN2 copy numbers for spinal muscular atrophy carrier status (SMNCopyNumberCaller) -> table smn
+                    (about 1 minute).
+hba <sample>        alpha-thalassaemia deletions in the HBA1/HBA2 cluster (-α3.7, -α4.2, --SEA and others) and
+                    triplications, from depth and read pairs on chr16 -> table hba (a few seconds).
 """
 
 from __future__ import annotations
@@ -96,3 +100,39 @@ def cyp2d6(
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     console.print(f"[dim]Not a clinical test. Raw output: data/results/cyp2d6/{sample_id}/. "
                   f"Run `genomemo pgx run {sample_id}` to pass a confident call to PharmCAT.[/dim]")
+
+
+@app.command()
+def smn(sample_id: str) -> None:
+    """SMN1 and SMN2 copy numbers of one sample (spinal muscular atrophy carrier status), from its reads with
+    SMNCopyNumberCaller -> table smn (about 1 minute)."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .smn import build_smn
+
+    try:
+        summary = build_smn(get_sample(sample_id))
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    console.print(f"[dim]Not a clinical test: a carrier or zero-copy result needs confirmation in a clinical lab "
+                  f"(MLPA or qPCR). Raw output: data/results/smn/{sample_id}/[/dim]")
+
+
+@app.command()
+def hba(sample_id: str) -> None:
+    """Alpha-thalassaemia deletions and triplications in the HBA1/HBA2 cluster of one sample, from its reads
+    -> table hba (a few seconds)."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .hba import build_hba
+
+    try:
+        summary = build_hba(get_sample(sample_id))
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    console.print(f"[dim]Not a clinical test: a deletion found here needs confirmation in a clinical lab (blood "
+                  f"count, haemoglobin analysis, gap-PCR or MLPA). Raw output: data/results/hba/{sample_id}/[/dim]")

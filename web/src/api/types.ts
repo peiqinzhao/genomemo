@@ -499,7 +499,9 @@ export interface ReportGeneBlock {
 
 export interface ReportItem {
   id: string;
-  kind: "finding" | "drug_gene" | "trait" | "uncalled_gene" | "candidate";
+  kind: "finding" | "drug_gene" | "trait" | "uncalled_gene" | "candidate" | "reads_carrier";
+  /** reads_carrier: what the check found */
+  state?: "carrier" | "finding" | "clear" | "unknown";
   section?: string;
   tier?: string;
   title: string;
@@ -533,6 +535,8 @@ export interface ReportPartNotRun {
   status: "not_run";
   text: string;
   command: string;
+  /** carrier part only: checks made from the reads, which do not depend on the screen */
+  checks?: ReportItem[];
 }
 
 export interface ReportFindingsPart {
@@ -540,6 +544,8 @@ export interface ReportFindingsPart {
   items: ReportItem[];
   scope: string;
   empty: string;
+  /** carrier part only: read-based checks that found nothing or could not be settled */
+  checks?: ReportItem[];
 }
 
 export interface ReportLowerPart {
@@ -630,6 +636,44 @@ export interface AncestryLine {
   confidence: Confidence;
 }
 
+/** One line of ancestors: the maternal (mitochondrial DNA) or the paternal (Y chromosome) haplogroup. */
+export interface LineageLine {
+  id: "maternal" | "paternal";
+  title: string;
+  /** unknown = no_call, no_data or sex_unknown: never a negative */
+  state: "called" | "low_confidence" | "unknown" | "not_applicable" | "not_run";
+  confidence: Confidence | null;
+  haplogroup: string | null;
+  text: string;
+  /** a deeper branch the tool points at: a hint beside the call, never the call */
+  hint?: string;
+  note?: string;
+  command?: string;
+  why: string[];
+  facts: {
+    status: string;
+    clade: string | null;
+    depth: number | null;
+    subclades_below: number | null;
+    tool: string | null;
+    tree: string | null;
+    input: string | null;
+    path: string[];
+    /** the module's own wording (English), for the technical details */
+    reasons: string[];
+    notes: string[];
+  };
+}
+
+/** Plain-Chinese reading of table `haplogroups` (report.lineages_plain); shared by the report and the 祖源 page. */
+export interface LineagesPlain {
+  status: "ok" | "not_run";
+  text?: string;
+  command: string;
+  lines?: LineageLine[];
+  limits?: string;
+}
+
 /** Plain-Chinese reading composed by the backend (report.ancestry_plain); shared with the report page. */
 export interface AncestryPlain {
   status: "ok" | "not_run" | "unknown";
@@ -639,6 +683,8 @@ export interface AncestryPlain {
   limits?: string;
   used?: string;
   links?: ReportLink[];
+  /** present in the report; the 祖源 page reads AncestryResponse.lineages */
+  lineages?: LineagesPlain;
 }
 
 export interface AncestrySpread {
@@ -695,6 +741,8 @@ export interface AncestryResponse {
   };
   reference_points?: AncestryPoint[];
   plain: AncestryPlain;
+  /** maternal and paternal lines: present whatever `available` says (they need no ancestry reference) */
+  lineages?: LineagesPlain;
 }
 
 // ------------------------------------------------------------------ polygenic scores (`genomemo prs run`)

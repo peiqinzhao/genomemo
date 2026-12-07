@@ -278,8 +278,10 @@ def _pileup(chunk: tuple[str, int, int], reads: Path, work: Path, fasta: Path) -
     out = work / f"evidence.{chrom}.{start}.tsv"
     script = (
         "set -euo pipefail; "
-        f"bcftools mpileup -f {_q(fasta)} -r {chrom}:{start}-{end} -q {EVIDENCE_MIN_MAPQ} -Q {EVIDENCE_MIN_BASEQ} "
-        f"-a AD -d 250 -Ou {_q(reads)} 2>/dev/null "
+        # --ignore-RG: the file is one person's, whatever sample names its read groups carry. Without it a
+        # second name becomes a second column, and the AD test below would see the first column's reads only.
+        f"bcftools mpileup --ignore-RG -f {_q(fasta)} -r {chrom}:{start}-{end} -q {EVIDENCE_MIN_MAPQ} "
+        f"-Q {EVIDENCE_MIN_BASEQ} -a AD -d 250 -Ou {_q(reads)} 2>/dev/null "
         # AD[0:1] is the first ALT's read count. On a line with no other base seen the first ALT is
         # the placeholder <*> with no reads, so this one test covers SNV lines and indel lines
         # (which carry no placeholder).

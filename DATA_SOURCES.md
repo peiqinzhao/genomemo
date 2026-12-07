@@ -27,6 +27,8 @@
 | 1000 Genomes 的 DRAGEN 重分析（Illumina，AWS 开放数据） | 仅用于测试：一份带 CRAM、X、Y 和线粒体的公开基因组 | 1000 Genomes 数据本身无 embargo；这份重分析的登记页许可一栏写的是 "TBD"（见下面的说明） | `genomemo fetch dragen_hg00465`（约 15 GB） |
 | IPD-IMGT/HLA 3.66.0 | HLA 分型用的等位基因序列 | CC BY-ND：可以使用和原样分发，要求引用；**改动后的数据不得分发**（见下面的说明） | 第一次运行 `genomemo reads hla` 时下载，核对 MD5 |
 | EBI 的 CRAM 参考序列库 | 读取 CRAM 里比对到 HLA 等附加序列上的读段（只发送序列的校验和） | 公开的参考序列 | HLA 分型时按需取回，缓存在 `data/ref/cram_cache/` |
+| PhyloTree 17 Forensic Update 1.3（随 Haplogrep 3 安装） | 线粒体谱系树：母系单倍群 | 树的发布包是 MIT | 安装 Haplogrep 3 时用它的 `trees` 命令从 GitHub 下载一次 |
+| YFull YTree v14.01（随 Yleaf 提供） | Y 染色体谱系树和标记位点：父系单倍群 | CC BY 4.0：显示分支名字的地方注明 YFull | 包含在 Yleaf 的代码仓库里 |
 | Ensembl REST | rsID → 坐标（只发送 rsID） | 每 IP 每小时 55,000 次请求 | 在线查询，结果缓存在本机 |
 
 ## 需要特别注意的几项
@@ -121,6 +123,15 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
   Robinson et al., Tissue Antigens 2000;55:280-287。
 - **T1K**：Song et al., Genome Res 2023（PMID 37169596）。**Cyrius**：Chen et al., Pharmacogenomics J 2021（PMID 33462347）。
   **PyPGx**：见它的 README 列出的论文。**mosdepth**：Pedersen & Quinlan, Bioinformatics 2018。
+- **SMNCopyNumberCaller**：Chen et al., Genet Med 2020（PMID 32066871）。报告里关于携带率和剩余可能性的数字各自带着 PMID。
+- **α-地中海贫血缺失的断点坐标**：ITHANET（IthaGenes）收录的各缺失类型，条目编号写在 `src/genomemo/reads/hba.py` 里。
+  检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析、纽约基因组中心的 BWA-MEM 比对、
+  以及同一批人的 Oxford Nanopore 长读长数据（1KG_ONT_VIENNA）。模块里只写了汇总数字和 139 个公开样本的平均深度比例。
+
+- **Haplogrep 3**：Schönherr et al., Nucleic Acids Res 2023（PMID 37070190）。**PhyloTree 17 Forensic Update**：
+  Dür et al., Int J Mol Sci 2021（PMID 34072215）。**Yleaf**：Ralf et al., Mol Biol Evol 2018（PMID 29518227）。
+  **YFull YTree**：注明 YFull 和版本号（v14.01）。检验时对照的父系分型来自 Poznik et al., Nat Genet 2016（PMID 27111036），
+  母系对照是 1000 Genomes 第三期的线粒体序列；检验数据只在本机读取，不进仓库，模块里只写了汇总数字。
 
 ## 这个项目调用但不附带的软件
 
@@ -134,6 +145,16 @@ OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需
   **不允许再分发，也不允许分发改动过的版本**，不包含商业使用。它的源文件头还留着更早的 GPL-3.0 声明，以安装包的许可为准更稳妥。
 - **PyPGx 0.28.0**（MIT）：CYP2D6 的第二意见，可选。它内部用 Beagle 做定相，Beagle 的许可没有单独查。
 - **T1K 1.0.10**（MIT）：HLA 分型。
+- **SMNCopyNumberCaller 1.1.2**（Illumina）：SMN1、SMN2 拷贝数。v1.1.2 这个版本（2021 年 7 月）的 LICENSE.txt 是 Apache-2.0；
+  仓库主分支在 2022 年 12 月把许可改成了 PolyForm Strict 1.0.0（只许个人和非商业使用，不许再分发和改动），代码没有变。
+  安装说明固定在 v1.1.2；程序会读取你装的那份的 LICENSE 文件，并把许可名称和结果记在一起。
+
+母系和父系单倍群还会调用下面两个，同样由你自己安装，本项目不附带、不修改它们：
+
+- **Haplogrep 3 3.3.2**（MIT）：线粒体单倍群。用 PharmCAT 的那个 Java 运行。
+- **Yleaf 4.1.7**（GPL-3.0）：Y 染色体单倍群。它的 LICENSE.txt 是 GPL-3.0，而安装脚本的元数据写的是 MIT；以 LICENSE.txt 为准。
+  本项目只把它当作独立程序调用：自己读出每个标记位点的状态，再交给它分类。运行时关掉了它的版本检查，它不联网。
+- 没有采用 yhaplo（23andMe）：它的许可只授予以发表为目的的非商业研究，个人使用不在其内。
 
 ## 没有核实的部分
 
@@ -143,4 +164,12 @@ OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需
 - OMIM 的条款没有查。这个项目只把 MIM 编号当标识符用，不使用 OMIM 的文字。
 - 1000 Genomes 的 DRAGEN 重分析没有写明许可（见上）。
 - PolyForm Strict 的条文没有逐条读，上面对 Cyrius 的概括来自它的安装包元数据和许可名称。
+- 报告里 SMN1 一节引用的论文，核对过摘要的是携带率（PMID 21364876、32205292）、方法（32066871）和标记位点（33724218）；
+  「两份拷贝之后仍是携带者的可能性」来自 PMID 19625283、21811307 的正文表格，没有逐一对照原表。
+- ITHANET 的使用条款没有查；这里只引用了它记录的断点坐标并注明出处。1KG_ONT_VIENNA 数据的使用条款也没有单独查。
+- 报告里 α-地中海贫血一节引用的论文，核对过摘要的是 PMID 28424478、15113860、20301608、27080228；
+  各类缺失在各省的具体携带率没有写进报告，因为那些数字来自正文表格，没有逐一对照。
+- 单倍群：四个许可（Haplogrep 3、PhyloTree FU 的发布包、Yleaf、YFull YTree）是对着各自仓库的许可文件核对的；
+  PhyloTree 原始网站（phylotree.org）和 1000 Genomes 第三期线粒体序列的使用条款没有单独查。
+  yhaplo 的许可是按许可文件的原文概括的，没有请人做法律上的解读。报告里不引用任何单倍群的人群频率，所以没有这方面的出处。
 - EBI 的 CRAM 参考序列库的使用条款没有单独查；从它取回的是公开参考序列，发送的只有序列的校验和。

@@ -382,18 +382,44 @@ def pipeline(
     for name in OPTIONAL_MODULES:
         if name in MOUNTED and name not in NO_RUN_COMMAND:
             steps.append((name, [name, "run", sample_id]))
+            if name == "ancestry":
+                steps += _haplogroup_step(sample_id)
     _run_steps(steps)
 
 
+def _haplogroup_step(sample_id: str) -> list[tuple[str, list[str]]]:
+    """The maternal and paternal lines, when at least one of their tools is installed (the other line then
+    reads "not run"). With neither there is nothing to compute: skipped with a line saying so."""
+    from .ancestry import haplogroups as hg
+
+    missing = []
+    for find in (hg.find_haplogrep, hg.find_yleaf):
+        try:
+            find()
+        except (RuntimeError, FileNotFoundError) as e:
+            missing.append(str(e).splitlines()[0])
+    if len(missing) == 2:
+        console.print("[yellow]maternal and paternal lines: skipped, neither tool is installed.[/yellow] "
+                      f"[dim]{' '.join(missing)[:300]}[/dim]")  # fmt: skip
+        return []
+    return [("maternal and paternal lines", ["ancestry", "haplogroups", sample_id])]
+
+
 def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
-    """The callers that read the CRAM for a pharmacogene (CYP2D6, HLA), to run before PharmCAT. One whose
-    tool is not installed is skipped with a line saying so: its genes then stay "not called"."""
+    """The callers that read the CRAM: for a pharmacogene (CYP2D6, HLA; they run before PharmCAT, which
+    takes their result) and for carrier status (SMN1 copy number, alpha-thalassaemia deletions). One whose
+    tool is not installed is skipped with a line saying so: its result then stays "not called", never
+    negative."""
     from .config import LAKE
-    from .reads import cyp2d6, hla
+    from .reads import cyp2d6, hba, hla, smn
+    from .vcftools import require
 
     steps = []
     for label, command, find, table in [("CYP2D6 from the reads", "cyp2d6", cyp2d6.cyrius_bin, cyp2d6.TABLE),
-                                        ("HLA types from the reads", "hla", hla.find_t1k, hla.TABLE)]:  # fmt: skip
+                                        ("HLA types from the reads", "hla", hla.find_t1k, hla.TABLE),
+                                        ("SMN1 copy number from the reads", "smn", smn.find_tool, smn.TABLE),
+                                        ("alpha-thalassaemia deletions from the reads", "hba",
+                                         lambda: require("samtools"), hba.TABLE)]:  # fmt: skip
         if (LAKE / table / f"sample={sample_id}").exists():
             console.print(f"[dim]{label}: already done (run `genomemo reads {command} {sample_id}` to redo it)[/dim]")
             continue

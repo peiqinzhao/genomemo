@@ -84,8 +84,13 @@ BLIND_SPOT_GENES = {
     "GBA1": "close pseudogene (GBAP1)", "GBA": "close pseudogene (GBAP1)",
     "PMS2": "close pseudogene (PMS2CL)", "CYP21A2": "close pseudogene (CYP21A1P)",
     "CYP2D6": "pseudogenes and copy-number changes (deletions, duplications, hybrids)",
-    "SMN1": "copy number (SMN1/SMN2 are near-identical)", "SMN2": "copy number (SMN1/SMN2)",
-    "HBA1": "copy number (alpha-thalassaemia deletions)", "HBA2": "copy number (alpha-thalassaemia deletions)",
+    "SMN1": "copy number (SMN1/SMN2 are near-identical); table smn holds the copy numbers when the reads were "
+            "analysed (run_sql), an inferred result",
+    "SMN2": "copy number (SMN1/SMN2); see table smn",
+    "HBA1": "copy number (alpha-thalassaemia deletions); table hba holds the deletions found when the reads were "
+            "analysed (run_sql), an inferred result",
+    "HBA2": "copy number (alpha-thalassaemia deletions); see table hba. Its point variants (Hb Constant Spring, Quong "
+            "Sze) are in the VCF, but under a deletion of the other chromosome's gene a carrier reads as homozygous",
 }  # fmt: skip
 
 TABLE_NOTES = {
@@ -114,6 +119,10 @@ TABLE_NOTES = {
     "ancestry": "Per sample, `genomemo ancestry run`: share_* of five continental groups, nearest_pop among five East "
                 "Asian reference populations, cline_score / cline_zone on the Han north-south direction. Use the "
                 "ancestry tool to read it with its limits.",
+    "haplogroups": "Per sample and line (maternal = mitochondrial DNA, paternal = Y chromosome), `genomemo ancestry "
+                   "haplogroups`: status, haplogroup, path from the root of the tree, tool and tree version. Prefer "
+                   "the haplogroups tool. A haplogroup is one line of ancestors, not ethnicity, a share or a place; "
+                   "no_call, no_data, sex_unknown and not_run mean cannot tell.",
     "ancestry_sites": "The ancestry panel: common autosomal SNVs with reference-group frequencies (1000 Genomes, "
                       "WBBC). Sample-independent.",
     "ancestry_ref": "1000 Genomes East Asian reference people used by the ancestry module: population, "
@@ -139,6 +148,17 @@ TABLE_NOTES = {
     "cyp2d6": "Per sample, CYP2D6 called from the reads (Cyrius; PyPGx as a second opinion): status called|"
               "low_confidence|ambiguous|no_call, diplotype, copy_number, structural_alleles, agreement, flags. "
               "Only 'called' reaches PharmCAT. Not a clinical test.",
+    "smn": "Per sample, SMN1 and SMN2 copy number from the reads (SMNCopyNumberCaller), for spinal muscular atrophy "
+           "carrier status: status called|low_confidence|no_call, smn1_copies (1 = carrier, 0 = no SMN1), smn2_copies, "
+           "reasons, flags. no_call or no row is unknown, never 'two copies'. Two copies do not rule a carrier out "
+           "(both on one chromosome, or a small variant). SMN2 does not change carrier status. An inferred copy "
+           "number, not a clinical test: a carrier or zero-copy result needs MLPA or qPCR in a clinical lab.",
+    "hba": "Per sample, alpha-thalassaemia deletions in HBA1/HBA2 from the reads (depth and breakpoint reads): status "
+           "called|low_confidence|no_call, genotype (e.g. --SEA/αα, -α3.7/αα, αα/αα), alpha_genes, clinical_class, "
+           "alpha0_chromosomes (a chromosome with both genes deleted: what matters for children), reasons, "
+           "not_assessed. no_call or no row is unknown, never 'four genes'. αα/αα means none of the assessed "
+           "deletions was found; point mutations and rare deletions are not covered. Not a clinical test: confirm "
+           "with a blood count, haemoglobin analysis and gap-PCR or MLPA.",
     "hla_types": "Per sample and gene, HLA class I and II typed from the reads (T1K, IPD-IMGT/HLA): status typed|"
                  "low_confidence|not_typed, allele1/allele2 at two fields, reasons. A gene without a row or not "
                  "typed is unknown, never negative. Not a clinical HLA test, not for transplant matching.",
@@ -1037,7 +1057,7 @@ ANCESTRY_NOTES = [
      "'towards the southern end', not 'you are from X'."),
     ("Only sites whose genotype is known were used (n_assessed of n_panel). status too_few_sites or no_callable "
      "means no estimate was made: report it as cannot tell, not as a result."),
-    "Y-chromosome and mitochondrial haplogroups are not part of this analysis.",
+    "Y-chromosome and mitochondrial haplogroups are a separate analysis: the haplogroups tool.",
 ]
 
 
@@ -1051,8 +1071,8 @@ ANCESTRY_NOTES = [
     lingnan). `populations`, `regions` and `limits` say who the reference groups are and what the
     result cannot show; `validation` gives how often the method is right on reference people. Use
     for questions such as "where in China are my ancestors from". Returns available=false when the
-    reference has not been built or the sample not run. It cannot name a province, and it does not
-    cover paternal / maternal haplogroups.
+    reference has not been built or the sample not run. It cannot name a province. The paternal
+    and maternal lines are in the haplogroups tool.
     """,
     {"sample": SAMPLE_PROP},
 )
@@ -1069,6 +1089,51 @@ def ancestry(sample: str | None = None) -> dict[str, Any]:
         return {"sample": s, "available": False, "reason": why.get(out.get("reason"), out.get("reason"))}
     out["notes"] = [*out.get("notes", []), *ANCESTRY_NOTES]
     return out
+
+
+HAPLOGROUP_NOTES = [
+    ("A haplogroup names one line of ancestors (maternal: mother's mother's mother...; paternal: father's father's "
+     "father...) out of the thousands a person has. Never word it as ethnicity, a share of ancestry, a place of "
+     "origin or a health fact, and do not say how common it is in a population: this data holds no such number."),
+    ("status called = a tool's inference with no laboratory check: fairly sure at most. low_confidence = a hint; "
+     "give the reasons. deeper_branch is a hint beside the call, never the call. no_call, no_data, sex_unknown and "
+     "not_run = cannot tell, never 'no haplogroup'. not_applicable = the paternal line of a woman (it is on the Y "
+     "chromosome of her father or brothers)."),
+    ("Names depend on the tree and its version (`tree`): quote them together. Paternal names are YFull's marker "
+     "form; long ISOGG-style names are not given."),
+    "Not covered: heteroplasmy as a finding, mitochondrial disease variants, Y deletions, Y-STR matching.",
+]
+HAPLOGROUP_FIELDS = (
+    "line", "status", "reasons", "haplogroup", "marker_form", "clade", "path", "depth", "subclades_below",
+    "defining_markers", "excluded_subclades", "quality", "second_haplogroup", "second_quality", "markers_total",
+    "markers_known", "path_support", "path_conflicts", "unread_defining", "mixed_positions", "deeper_branch", "notes",
+    "input", "tool", "tool_version", "tree",
+)  # fmt: skip
+
+
+@_tool(
+    "haplogroups",
+    """
+    The maternal line (mitochondrial DNA haplogroup; Haplogrep 3 on PhyloTree) and the paternal line
+    (Y-chromosome haplogroup; Yleaf on the YFull tree) of one sample (`genomemo ancestry haplogroups`).
+    One row per line: status, haplogroup, the path from the root of the tree, how many positions
+    support it and what leaves it open. Use for questions about 母系, 父系, 单倍群, mtDNA or Y-DNA.
+    Returns available=false when the sample was never run. A haplogroup is one line of ancestors:
+    for shares of ancestry and reference populations use the ancestry tool.
+    """,
+    {"sample": SAMPLE_PROP},
+)
+def haplogroups(sample: str | None = None) -> dict[str, Any]:
+    from .ancestry.haplogroups import read_rows
+
+    s = _sample(sample)
+    with _lake() as con:
+        rows = read_rows(con, s)
+    if rows is None:
+        return {"sample": s, "available": False,
+                "reason": f"Not run for {s}: `genomemo ancestry haplogroups {s}`. This is not a result."}  # fmt: skip
+    lines = [{k: _clip_list(r.get(k), 12) if k != "path" else r.get(k) for k in HAPLOGROUP_FIELDS} for r in rows]
+    return {"sample": s, "available": True, "lines": lines, "notes": HAPLOGROUP_NOTES}
 
 
 PRS_NOTES = [
@@ -1595,8 +1660,14 @@ Blind spots of a short-read VCF: copy number and structural variants (CYP2D6, SM
 repeat expansions, mitochondrial heteroplasmy, genes with close pseudogenes (GBA1, PMS2, CYP21A2, \
 CYP2D6). Say they cannot be assessed from this data; never report a negative. Exception: CYP2D6 and \
 HLA-A/B may have been called from the reads by another tool (pharmacogenomics_genes, call_from = \
-'reads'). Word such a call as inferred, name the tool, say it is not a clinical test; an HLA \
-allele is "not found" only when the gene was typed.
+'reads'), and SMN1 copy number and alpha-thalassaemia deletions may be in tables smn and hba. Word \
+such a result as inferred, name the method, say it is not a clinical test; an HLA allele is "not \
+found" only when the gene was typed, two SMN1 copies do not rule out a carrier, and αα/αα covers \
+only the assessed deletions.
+
+Haplogroups (tool haplogroups): each is one line of ancestors out of thousands. Never word one as \
+ethnicity, a share of ancestry, a place of origin or a health fact; deeper_branch is a hint; no_call, \
+no_data and not_run mean cannot tell.
 
 Strand: ref/alt are GRCh38 plus strand; papers and SNPedia often quote the minus strand. Match \
 through the rsID, never by letters.

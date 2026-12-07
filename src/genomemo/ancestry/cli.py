@@ -3,6 +3,8 @@
 build             choose the panel sites and extract the reference people (needs `genomemo fetch 1000g`,
                   `genomemo fetch wbbc` and plink2); about ten minutes, writes ancestry_sites, ancestry_ref
 run <sample>      place one sample -> data/lake/ancestry/sample=<id>/
+haplogroups <sample>   the maternal line (mitochondrial DNA, Haplogrep 3) and the paternal line (Y chromosome,
+                  Yleaf) -> data/lake/haplogroups/sample=<id>/. Needs neither the reference above nor plink2.
 """
 
 from __future__ import annotations
@@ -37,3 +39,20 @@ def run(sample_id: str) -> None:
     except ReferenceMissing as e:
         # Not an error for `genomemo pipeline`: the reference is an optional, separate download.
         console.print(f"[yellow]ancestry skipped:[/yellow] {e}")
+
+
+@app.command()
+def haplogroups(
+    sample_id: str,
+    input: Annotated[
+        str,
+        typer.Option(help="Where the Y chromosome is read from: auto (the reads when the sample has a CRAM, else the VCF), reads, vcf."),
+    ] = "auto",
+) -> None:
+    """Maternal (mtDNA) and paternal (Y) haplogroups: one line of ancestors each, not a place and not a share."""
+    from ..config import get_sample
+    from .haplogroups import build_haplogroups
+
+    if input not in ("auto", "reads", "vcf"):
+        raise typer.BadParameter("input must be auto, reads or vcf")
+    print(json.dumps(build_haplogroups(get_sample(sample_id), input=input), ensure_ascii=False, indent=1))

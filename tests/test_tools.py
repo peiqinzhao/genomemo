@@ -367,6 +367,7 @@ def test_every_result_is_bounded_json(s1, monkeypatch):
     calls = {"list_samples": {}, "list_tables": {}, "describe_table": {"table": "findings"},
              "genotype_rsid": {"rsid": "rs1001"}, "genotype_site": {"chrom": "chr1", "pos": 1, "ref": "A", "alt": "C"},
              "gene_report": {"gene": "GENEA"}, "find_variants": {}, "clinical_findings": {}, "rare_candidates": {}, "ancestry": {},
+             "haplogroups": {},
              "polygenic_scores": {},
              "pharmacogenomics_genes": {}, "pharmacogenomics_drugs": {}, "traits": {}, "plain_language_report": {},
              "notebook_list": {}, "notebook_read": {"slug": "2026-01-01-synthetic"},
@@ -378,3 +379,28 @@ def test_every_result_is_bounded_json(s1, monkeypatch):
         text = tools.to_json(payload)
         assert len(text) <= tools.MAX_RESULT_CHARS
         json.loads(text, parse_constant=lambda c: math.nan)
+
+
+# --- maternal and paternal lines ---------------------------------------------------------------
+
+
+def test_haplogroups_tool_says_not_run_then_returns_both_lines_with_their_limits(s1, monkeypatch):
+    from genomemo.ancestry import haplogroups as hg
+
+    out = call_tool("haplogroups", {})
+    assert out["available"] is False and "not a result" in out["reason"]
+    monkeypatch.setattr(hg, "LAKE", s1 / "lake")
+    hg.write_table("S1", [
+        hg.empty_row("maternal") | {"status": "called", "haplogroup": "R1", "clade": "R", "path": ["N", "R", "R1"],
+                                    "depth": 3, "tool": "Haplogrep 3", "tree": "Test tree 1"},
+        hg.empty_row("paternal") | {"status": "no_data", "reasons": ["the data has no Y chromosome"],
+                                    "defining_markers": [f"M{i}" for i in range(40)]},
+    ])  # fmt: skip
+    out = call_tool("haplogroups", {})
+    mt, y = out["lines"]
+    assert (mt["line"], mt["status"], mt["haplogroup"], mt["path"]) == ("maternal", "called", "R1", ["N", "R", "R1"])
+    assert (y["status"], y["haplogroup"]) == ("no_data", None) and len(y["defining_markers"]) == 13  # capped
+    notes = " ".join(out["notes"])
+    assert "one line of ancestors" in notes and "cannot tell" in notes and "place of" in notes
+    assert len(tools.to_json(out)) < tools.MAX_RESULT_CHARS
+    assert "haplogroups" in tools.INSTRUCTIONS and len(tools.INSTRUCTIONS) <= 4096

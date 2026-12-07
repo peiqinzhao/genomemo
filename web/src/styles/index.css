@@ -4236,6 +4236,12 @@ a.gene-sym:hover {
   margin-top: 4px;
 }
 
+.r-sub-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
 .r-plain-list {
   margin: 0;
   padding-left: 18px;
@@ -5034,6 +5040,45 @@ a.gene-sym:hover {
 #anc-cline .table-wrap,
 #anc-east-asia .table-wrap {
   margin-top: 10px;
+}
+
+/* Maternal and paternal lines (祖源 page and the report). */
+.conf-chip.conf-na {
+  color: var(--text-3);
+}
+
+.r-item.conf-na {
+  --tc: var(--line-strong);
+}
+
+.lin-hint {
+  color: var(--text-2);
+}
+
+.lin-facts {
+  font-size: 13.5px;
+}
+
+.lin-path {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.lin-path-label {
+  color: var(--text-3);
+}
+
+.lin-raw {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.r-lineages {
+  margin-top: 14px;
 }
 
 .r-ancestry {

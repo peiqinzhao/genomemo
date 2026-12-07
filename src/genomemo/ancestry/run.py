@@ -221,7 +221,7 @@ LIMITS = [
      "about which population a genome belongs to."),
     ("Reference groups are limited to the 26 populations of the 1000 Genomes Project; Koreans, Mongolians, "
      "Tibetans and most Chinese minority groups are not among them."),
-    "Paternal (Y) and maternal (mitochondrial) haplogroups are a separate analysis, not included here.",
+    "Paternal (Y) and maternal (mitochondrial) haplogroups are a separate analysis (`genomemo ancestry haplogroups`).",
 ]  # fmt: skip
 
 

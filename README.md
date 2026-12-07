@@ -47,7 +47,7 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 | 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异。全部只是线索，不是诊断 |
 | 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它 |
 | 性状 | 37 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、几种常见遗传病位点等，每条带证据等级 |
-| 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份 |
+| 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份。另有母系（线粒体 DNA）和父系（Y 染色体）单倍群：各代表一条祖先线 |
 | 多基因评分 | 8 项常见病和性状（冠心病、2 型糖尿病、中风、房颤、乳腺癌、前列腺癌、结直肠癌、身高）的评分在东亚参考人群里排在什么位置。全部只是线索，不给个人的患病概率 |
 | 基因、位点查询 | 任意基因或 rsID 的基因型、覆盖情况、ClinVar 背景和人群频率 |
 | 提问 | 直接问问题，AI 查数据后回答，可以追问，回答可以存为笔记 |
@@ -143,13 +143,18 @@ cram = "raw/me/me.cram"
 | `genomemo reads callable <id>` | 算出可评估区域：读段够深、不是深得离谱、读段里没有 VCF 漏报的变异 | mosdepth、bcftools | 37 分钟，最大的进程占 1 GB 内存 |
 | `genomemo reads cyp2d6 <id>` | CYP2D6 分型，包括整基因缺失、重复和与假基因 CYP2D7 的杂合 | Cyrius；PyPGx 可选，作为第二意见 | 1 到 3 分钟 |
 | `genomemo reads hla <id>` | HLA-A、-B、-C、-DRB1、-DQA1、-DQB1、-DPA1、-DPB1 分型，精确到两段编号 | T1K | 10 到 30 分钟 |
+| `genomemo reads smn <id>` | SMN1、SMN2 各有几份拷贝：脊髓性肌萎缩症（SMA）的携带者筛查 | SMNCopyNumberCaller | 半分钟 |
+| `genomemo reads hba <id>` | α-地中海贫血的基因缺失：-α3.7、-α4.2、--SEA 等 | 只需要 samtools | 1 秒 |
 
-`genomemo pipeline` 在样本有 `cram` 时会自动跑这三步；后两个工具没装的话跳过并提示，对应的基因保持「没能判定」。
+`genomemo pipeline` 在样本有 `cram` 时会自动跑这几步；哪个工具没装就跳过并提示，对应的结果保持「没能判定」。
 CYP2D6 和 HLA-A、HLA-B 的结果会交给 PharmCAT，所以可待因、他莫昔芬、卡马西平、别嘌醇这些药的建议才出得来。
+SMN1 和 α-地中海贫血的结果出现在报告的「携带者状态」一节：查到的列为携带者；没查到的写明「没有发现」以及这一项查不到什么；
+定不出来就是「无法判断」，从不写成正常。
 
 这些结果是从读段推断的，不是临床检测：报告里最多标「比较确定」，涉及用药决定前需要由临床实验室确认。
 准确度是在公开样本上测的，写在各模块文件开头（`src/genomemo/reads/*.py`）：可评估区域对 SNV 接近测序公司自己的 gVCF，
-对插入缺失差一些；CYP2D6 和 HLA 各自对照了公开的参考分型。
+对插入缺失差一些；CYP2D6 和 HLA 各自对照了公开的参考分型；SMN1 对照了公开样本的实验室结果（MLPA）；
+α-地中海贫血的缺失对照了同一批人的长读长测序。后两项都在两种比对软件（DRAGEN、BWA-MEM）的数据上各跑了一遍。
 
 外部工具由你自己安装，本项目不附带也不修改它们（Cyrius 的许可只允许个人和非商业使用，见 `DATA_SOURCES.md`）：
 
@@ -158,6 +163,10 @@ CYP2D6 和 HLA-A、HLA-B 的结果会交给 PharmCAT，所以可待因、他莫�
 uv venv data/tools/cyrius/venv && uv pip install --python data/tools/cyrius/venv/bin/python cyrius==1.1.1
 # T1K（从源码编译，需要 C++ 编译器和 zlib；放到 data/tools/t1k/<版本>/，或用 GENOMEMO_T1K 指向 run-t1k）
 git clone --branch v1.0.10 https://github.com/mourisl/T1K && cd T1K && make genotyper analyzer fastq-extractor
+# SMNCopyNumberCaller（v1.1.2 这个版本是 Apache-2.0；主分支后来改成了只许非商业使用的许可）
+git clone --depth 1 --branch v1.1.2 https://github.com/Illumina/SMNCopyNumberCaller data/tools/smncopynumbercaller/v1.1.2
+uv venv --python 3.13 data/tools/smncopynumbercaller/venv
+uv pip install --python data/tools/smncopynumbercaller/venv/bin/python numpy scipy statsmodels pysam
 ```
 
 HLA 分型第一次运行时会下载 IPD-IMGT/HLA 的等位基因库，并按校验和从 EBI 取回 CRAM 参考序列里的 HLA 等附加序列
@@ -165,6 +174,37 @@ HLA 分型第一次运行时会下载 IPD-IMGT/HLA 的等位基因库，并按�
 
 想先看效果，可以用一份公开的、带 CRAM 的基因组：`uv run genomemo fetch dragen_hg00465`（1000 Genomes 的一位南方汉族男性，
 Illumina 公开的 DRAGEN 重分析，约 15 GB），然后照上面的方式登记 `vcf` 和 `cram`。
+
+### 母系和父系（单倍群）
+
+```
+uv run genomemo ancestry haplogroups <id>   # 母系约 1 秒，父系约 15 秒；`genomemo pipeline` 会自动跑
+```
+
+线粒体 DNA 只由母亲传给孩子，Y 染色体只由父亲传给儿子。按它们带的变异，可以把一个人放到人类谱系树的某一支上，
+这一支的名字叫单倍群。结果在祖源页的「母系和父系」一节，报告里也有两行。
+
+- **它只代表一条祖先线**（母亲的母亲的母亲……，或父亲的父亲的父亲……），是成千上万位祖先里的一条。
+  它说明不了民族、各种血统的比例或祖籍，也与健康无关。
+- **需要的数据**：母系要 VCF 里有线粒体（chrM）的变异和可评估区域；父系只有男性样本有，默认从 CRAM 读，没有 CRAM 时从 VCF 读。
+  只覆盖 1 到 22 号染色体的数据（如 GIAB 的基准文件）两条线都是「无法判断」。
+- **把握程度**：分类是软件按谱系树推断的，没有实验室结果可对照，报告里最多标「比较确定」。
+  父系只报告到至少两个位点支持的那一层，更细的一层作为线索附在旁边。检验数字见[路线图](ROADMAP.md)。
+- **名字跟着谱系树的版本走**：同一支在不同的树里名字可能不同，页面上会写明用的是哪棵树、哪个版本。
+
+两个工具由你自己安装（没装的那条线显示「未运行」，另一条照常）：
+
+```
+# Haplogrep 3（MIT；用 PharmCAT 的那个 Java 运行）。第二行会从 GitHub 下载公开的谱系树，只需一次
+mkdir -p data/tools/haplogrep3/3.3.2 && curl -L https://github.com/genepi/haplogrep3/releases/download/v3.3.2/haplogrep3-3.3.2-linux.tar.gz | tar xz -C data/tools/haplogrep3/3.3.2
+(cd data/tools/haplogrep3/3.3.2 && java -jar haplogrep3.jar trees)
+# Yleaf（GPL-3.0；自带 YFull 的谱系树）
+git clone --depth 1 --branch v4.1.7 https://github.com/genid/Yleaf data/tools/yleaf/v4.1.7
+uv venv --python 3.13 data/tools/yleaf/venv
+uv pip install --python data/tools/yleaf/venv/bin/python numpy pandas networkx
+```
+
+运行时两个工具都不联网：读段和基因型不离开本机。
 
 ## 让 AI 回答问题
 
@@ -280,11 +320,11 @@ uv run genomemo mcp                        # MCP 服务
 uv run pytest                              # 测试（只用合成数据）
 ```
 
-单独的步骤：`genomemo reads callable|cyp2d6|hla`、`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint`、`genomemo screen`、
-`genomemo candidates run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run`、`genomemo prs fetch|validate|build|run`。
+单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba`、`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint`、`genomemo screen`、
+`genomemo candidates run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|haplogroups`、`genomemo prs fetch|validate|build|run`。
 
 可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、
-`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
+`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`、`GENOMEMO_SMNCOPYNUMBERCALLER`、`GENOMEMO_HAPLOGREP`、`GENOMEMO_YLEAF`。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
 
 ## 在 Linux 上
 

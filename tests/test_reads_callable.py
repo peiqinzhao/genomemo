@@ -128,6 +128,39 @@ def test_pileup_lines_count_only_real_support():
     assert parse_evidence("chr1\t300\tG\tA,C,<*>\t10,9,1,0\n")[4] == "A"
 
 
+def test_reads_of_every_read_group_count_as_one_person(tmp_path):
+    """A file whose read groups carry two sample names is still one person's: the pileup must add their reads
+    up. Counted per name, neither group reaches the threshold and the allele would go unseen."""
+    import random
+    import shutil
+    import subprocess
+
+    from genomemo.reads.callable import EVIDENCE_MIN_READS, _pileup, parse_evidence
+
+    if not (shutil.which("samtools") and shutil.which("bcftools")):
+        pytest.skip("samtools and bcftools not on PATH")
+    rng = random.Random(7)
+    seq = "".join(rng.choice("ACGT") for _ in range(300))
+    fasta = tmp_path / "ref.fa"
+    fasta.write_text(">chr1\n" + seq + "\n")
+    subprocess.run(["samtools", "faidx", str(fasta)], check=True)
+    ref_base = seq[99]
+    alt_base = "A" if ref_base != "A" else "C"
+    read = seq[75:99] + alt_base + seq[100:125]  # 50 bases from position 76, another base at position 100
+    per_group = EVIDENCE_MIN_READS - 1  # too few alone, enough together
+    lines = ["@HD\tVN:1.6\tSO:coordinate", "@SQ\tSN:chr1\tLN:300", "@RG\tID:g1\tSM:first", "@RG\tID:g2\tSM:second"]
+    for rg in ("g1", "g2"):
+        lines += [f"{rg}r{i}\t0\tchr1\t76\t60\t50M\t*\t0\t0\t{read}\t{'I' * 50}\tRG:Z:{rg}" for i in range(per_group)]
+    sam = tmp_path / "reads.sam"
+    sam.write_text("\n".join(lines) + "\n")
+    bam = tmp_path / "reads.bam"
+    subprocess.run(["samtools", "view", "-b", "-o", str(bam), str(sam)], check=True)
+    subprocess.run(["samtools", "index", str(bam)], check=True)
+    rows = _pileup(("chr1", 1, 300), bam, tmp_path, fasta).read_text().splitlines()
+    assert len(rows) == 1 and len(rows[0].split("\t")) == 5  # one line, one column of read counts
+    assert parse_evidence(rows[0] + "\n") == ("chr1", 99, 100, ref_base, alt_base, 0, 2 * per_group)
+
+
 def test_a_position_the_vcf_speaks_about_is_not_unreported(tmp_path):
     import numpy as np
 

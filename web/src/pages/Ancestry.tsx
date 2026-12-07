@@ -2,9 +2,12 @@
 // Three questions with three different certainties. The sentences come from the backend
 // (report.ancestry_plain), so this page and the report say the same thing; this file lays them out
 // and draws the figures. No sentence or figure names a province.
+// The last block, 母系和父系, is a separate analysis (lake table `haplogroups`, `genomemo ancestry haplogroups <id>`):
+// one line of ancestors each, worded by report.lineages_plain. It needs no ancestry reference, so it shows
+// whatever the state of the rest of the page.
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useApi } from "../api/client";
-import type { AncestryPoint, AncestryResponse } from "../api/types";
+import type { AncestryPoint, AncestryResponse, LineageLine, LineagesPlain } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Marked } from "../components/Term";
 import { Collapsible, ErrorState, Loading, NotGenerated, PageHeader, Section } from "../components/ui";
@@ -18,7 +21,7 @@ import {
   ANCESTRY_REGIONS,
 } from "../lib/labels";
 import { useSample } from "../lib/sample";
-import { ConfidenceChip } from "./Report";
+import { ConfidenceChip, LineageChip } from "./Report";
 
 // ---------------------------------------------------------------- small helpers
 
@@ -619,6 +622,95 @@ function Method({ a }: { a: AncestryResponse }) {
   );
 }
 
+// ---------------------------------------------------------------- maternal and paternal lines
+
+function LineageCard({ l }: { l: LineageLine }) {
+  const f = l.facts;
+  const raw = [...f.reasons, ...f.notes];
+  // Names are set in the text font, not the monospace one: there the letter O of a Y haplogroup reads as a zero.
+  const facts: [string, string, ReactNode][] = [
+    ["大类", "这一支所属的大分支。", f.clade],
+    ["在谱系树上的层数", "从谱系树的根数到这一支，一共分了多少次岔。层数越多，分得越细。", f.depth],
+    ["下面还有的分支", "谱系树在这一支下面还分出了几支。0 表示已经到了树的末端。", f.subclades_below],
+    ["读自", "这一条线是从哪种数据读出来的。", f.input],
+    ["工具", "给出这个分类的软件和版本。", f.tool],
+    ["谱系树", "分类所依据的谱系树和版本。同一支在不同版本里名字可能不同。", f.tree],
+  ];
+  const shown = l.haplogroup ? facts.filter(([, , v]) => v !== null && v !== undefined && v !== "") : [];
+  return (
+    <article className={`r-item ${l.confidence ? `conf-${l.confidence}` : "conf-na"}`}>
+      <header className="r-item-head">
+        <h3 className="r-item-title">
+          {l.title}
+          {l.haplogroup ? `：${l.haplogroup}` : null}
+        </h3>
+        <LineageChip l={l} />
+      </header>
+      <p className="r-what">
+        <Marked text={l.text} />
+      </p>
+      {l.hint ? <p className="r-what lin-hint">{l.hint}</p> : null}
+      {l.note ? <p className="r-note">{l.note}</p> : null}
+      {l.command ? <pre className="cmd">{l.command}</pre> : null}
+      {shown.length ? (
+        <dl className="kv kv-inline lin-facts">
+          {shown.map(([k, tip, v]) => (
+            <div key={k} className="kv-row">
+              <dt title={tip}>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {f.path.length || raw.length ? (
+        <Collapsible summary="技术细节" level={4}>
+          {f.path.length ? (
+            <p className="lin-path">
+              <span className="lin-path-label">从谱系树的根到这一支：</span>
+              {f.path.join(" → ")}
+            </p>
+          ) : null}
+          {raw.length ? (
+            <>
+              <p className="r-note">软件给出的原始说明（英文）：</p>
+              <ul className="lin-raw">
+                {raw.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </Collapsible>
+      ) : null}
+    </article>
+  );
+}
+
+function Lineages({ p, onRecheck }: { p: LineagesPlain; onRecheck: () => void }) {
+  return (
+    <Section
+      id="anc-lines"
+      title="母系和父系"
+      sub="两条单独的祖先线，和上面按全基因组算的结果是两回事：线粒体 DNA 只由母亲传给孩子，Y 染色体只由父亲传给儿子。"
+    >
+      {p.status === "not_run" ? (
+        <NotGenerated what="母系和父系" command={p.command} onRecheck={onRecheck} />
+      ) : (
+        <>
+          <div className="r-items">
+            {(p.lines ?? []).map((l) => (
+              <LineageCard key={l.id} l={l} />
+            ))}
+          </div>
+          <p className="r-note">
+            <Marked text={p.limits} />
+          </p>
+        </>
+      )}
+    </Section>
+  );
+}
+
 export default function Ancestry() {
   const { sample } = useSample();
   const id = sample!.id;
@@ -746,8 +838,10 @@ export default function Ancestry() {
         </p>
       ) : null}
 
+      {data?.lineages ? <Lineages p={data.lineages} onRecheck={reload} /> : null}
+
       {ok ? (
-        <Section id="anc-limits" title="这个结果不能说明什么">
+        <Section id="anc-limits" title="上面按全基因组算的结果不能说明什么">
           <ul className="anc-limits">
             {ANCESTRY_LIMITS.map((t) => (
               <li key={t}>{t}</li>

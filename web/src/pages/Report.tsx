@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "../api/client";
 import type {
   Confidence,
+  LineageLine,
+  LineagesPlain,
   Report as ReportData,
   ReportDrug,
   ReportDrugRow,
@@ -13,6 +15,7 @@ import type {
 import { Icon } from "../components/Icon";
 import { Marked, Term, useGlossary } from "../components/Term";
 import { ErrorState, ExtLink, Loading, PageHeader, Section } from "../components/ui";
+import { LINEAGE_STATE } from "../lib/labels";
 import { SLink, useSample } from "../lib/sample";
 
 // The landing page: what the results mean, in plain Chinese, composed by genomemo.report.
@@ -113,6 +116,7 @@ function ReportBody({ r, reveal, setReveal }: { r: ReportData; reveal: boolean; 
     const add = (list?: ReportItem[]) => list?.forEach((i) => m.set(i.id, i));
     if (!notRun(r.health)) add(r.health.items);
     if (!notRun(r.carrier)) add(r.carrier.items);
+    add(r.carrier.checks);
     if (!notRun(r.drugs)) {
       add(r.drugs.items);
       add(r.drugs.uncalled);
@@ -169,6 +173,12 @@ export function ConfidenceChip({ c }: { c: Confidence }) {
       <Term k={info.term}>{info.label}</Term>
     </span>
   );
+}
+
+/** The chip of a maternal / paternal line: its confidence, or a plain label when it has none. */
+export function LineageChip({ l }: { l: LineageLine }) {
+  if (l.confidence) return <ConfidenceChip c={l.confidence} />;
+  return <span className="conf-chip conf-na">{LINEAGE_STATE[l.state] ?? l.state}</span>;
 }
 
 function Links({ links, ask }: { links?: ReportLink[]; ask?: string }) {
@@ -560,6 +570,19 @@ function CarrierSection({ r }: { r: ReportData }) {
       ) : (
         <EmptyKnown text={p.empty} scope={p.scope} />
       )}
+      {p.checks?.length ? (
+        <div className="r-sub">
+          <h3 className="h3">从原始测序读段补查的项目</h3>
+          <p className="r-sub-note">
+            有些携带者项目要看基因有几份拷贝，变异列表里看不到，所以用专门工具回到原始测序读段去数。结果是推断，不是临床检测。
+          </p>
+          <div className="r-items">
+            {p.checks.map((i) => (
+              <ItemCard key={i.id} item={i} />
+            ))}
+          </div>
+        </div>
+      ) : null}
     </Section>
   );
 }
@@ -849,6 +872,39 @@ function TraitRow({ item, hidden, onShow }: { item: ReportItem; hidden: boolean;
   );
 }
 
+function LineageLines({ p }: { p: LineagesPlain }) {
+  return (
+    <div className="r-sub r-lineages">
+      <h3 className="h3">母系和父系</h3>
+      {p.status === "not_run" ? (
+        <NotRun p={{ status: "not_run", text: p.text ?? "", command: p.command }} />
+      ) : (
+        <>
+          <p className="r-sub-note">两条单独的祖先线，和上面按全基因组算的结果是两回事。</p>
+          <ul className="r-ancestry">
+            {(p.lines ?? []).map((l) => (
+              <li key={l.id} className={l.confidence ? `conf-${l.confidence}` : undefined}>
+                <LineageChip l={l} />
+                <span>
+                  <strong>{l.title}：</strong>
+                  <Marked text={l.text} />
+                  {l.hint ? ` ${l.hint}` : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="r-lower">
+            <Marked text={p.limits} />{" "}
+            <SLink to="/ancestry" className="no-print r-lower-link">
+              祖源页
+            </SLink>
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function AncestrySection({ r }: { r: ReportData }) {
   const p = r.ancestry;
   if (!p) return null;
@@ -885,6 +941,7 @@ function AncestrySection({ r }: { r: ReportData }) {
           </p>
         </>
       )}
+      {p.lineages ? <LineageLines p={p.lineages} /> : null}
     </Section>
   );
 }
