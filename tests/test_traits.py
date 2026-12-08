@@ -429,7 +429,7 @@ def test_clean_text_joins_folded_chinese_without_spaces():
 
 def test_shipped_panel_loads():
     p = load_panel()
-    assert 30 <= len(p.entries) <= 45
+    assert 50 <= len(p.entries) <= 70
     assert p.entry("apoe").sensitive is True
     assert {"aldh2_rs671", "adh1b_rs1229984", "abcc11_rs17822931", "edar_rs3827760", "lct_rs4988235",
             "tas2r38", "actn3_rs1815739", "cyp1a2_rs762551", "apoe"} <= {e.id for e in p.entries}  # fmt: skip

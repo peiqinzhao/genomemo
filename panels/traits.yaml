@@ -18,8 +18,9 @@
 #     A key "A/B|C/D" is the text for an unphased result that fits both pairs.
 #     When phase is unknown the evaluator lists every pair consistent with the genotypes.
 #   * eas_af: ALT allele frequency in East Asians, gnomAD genomes (EAS) as served by the
-#     Ensembl REST API (retrieved 2026-12-05). Population notes also quote 1000 Genomes
-#     CHB (Han Chinese in Beijing) and CHS (Southern Han Chinese).
+#     Ensembl REST API (retrieved 2026-12-05; for the entries added in panel version 2026.12.08,
+#     retrieved 2026-12-08). Population notes also quote 1000 Genomes CHB (Han Chinese in
+#     Beijing), CHS (Southern Han Chinese) and, where it differs, JPT (Japanese in Tokyo).
 #   * sensitive: true marks results a person may not want to see unprompted.
 #
 # Evidence grades (also under `evidence_grades` below)
@@ -35,13 +36,17 @@
 # overlap with OwnGenome's assets/traits.tsv and assets/genotype_rules.tsv
 # (GPL-3.0-or-later); they were re-verified against dbSNP (Ensembl REST), the GRCh38 FASTA
 # and PubMed. No interpretation text was taken from that repository or from SNPedia.
+# The entries added in panel version 2026.12.08 (blood_type, bco1, the two lrrk2 entries, and the
+# health entries from cetp_d442g to ccr5_delta32) were written from the PubMed abstracts in `pmids` and, where a
+# number is not in the abstract, from the PubMed Central full text; their alleles were resolved
+# through Ensembl and checked against the FASTA. Nothing in them comes from OwnGenome or SNPedia.
 #
 # This is not a clinical test. Results that could change medical care say so and recommend
 # confirmation in a clinical laboratory and a discussion with a doctor.
 
 panel:
   id: traits
-  version: "2026.12.05"
+  version: "2026.12.08"
   title: 性状与常见知名变异
 
 evidence_grades:
@@ -56,6 +61,7 @@ categories:
   alcohol_diet: 酒精与饮食代谢
   taste_smell: 味觉与嗅觉
   appearance: 外貌与身体特征
+  blood_type: 血型与分泌型
   caffeine_sleep: 咖啡因与睡眠
   exercise_weight: 运动与体重
   nutrition: 营养与维生素
@@ -381,6 +387,138 @@ entries:
     pmids: [20221248]
     sensitive: false
 
+  # ------------------------------------------------------------------ blood type and secretor status
+  - id: abo_blood_group
+    category: blood_type
+    title: ABO 血型（由基因推断，不能代替血型鉴定）
+    gene: ABO
+    sites:
+      - {rsid: rs8176719, chrom: chr9, pos: 133257521, ref: T, alt: TC, name: "c.261delG, the O allele (legacy name on NM_020469.4); GRCh38 REF T = the deletion (O), ALT TC = the G present (A or B)"}
+      - {rsid: rs8176746, chrom: chr9, pos: 133255935, ref: G, alt: T, name: "c.796C>A p.Leu266Met (NM_020469.4); ALT T = B"}
+      - {rsid: rs8176747, chrom: chr9, pos: 133255928, ref: C, alt: G, name: "c.803G>C p.Gly268Ala (NM_020469.4); ALT G = B"}
+    haplotypes:
+      A: [TC, G, C]
+      B: [TC, T, G]
+      O: [T, G, C]
+    readings:
+      A/A:
+        label: "推断为 A 型（两份 A）"
+        text: >-
+          两份 A 型等位基因，按这三个位点推断血型为 A 型。
+          这是由基因推断的结果，不是血型鉴定：输血、备血、怀孕和新生儿溶血风险评估都必须以医院的血型检测为准。
+      A/B:
+        label: "推断为 AB 型"
+        text: >-
+          一份 A、一份 B，A 抗原和 B 抗原都会产生，推断血型为 AB 型。
+          这是由基因推断的结果，不是血型鉴定：输血、备血、怀孕和新生儿溶血风险评估都必须以医院的血型检测为准。
+      A/O:
+        label: "推断为 A 型（A 与 O 各一份）"
+        text: >-
+          一份 A、一份 O（O 型等位基因不产生抗原），推断血型为 A 型；这份 O 可以遗传给孩子。
+          这是由基因推断的结果，不是血型鉴定：输血、备血、怀孕和新生儿溶血风险评估都必须以医院的血型检测为准。
+      B/B:
+        label: "推断为 B 型（两份 B）"
+        text: >-
+          两份 B 型等位基因，推断血型为 B 型。
+          这是由基因推断的结果，不是血型鉴定：输血、备血、怀孕和新生儿溶血风险评估都必须以医院的血型检测为准。
+      B/O:
+        label: "推断为 B 型（B 与 O 各一份）"
+        text: >-
+          一份 B、一份 O，推断血型为 B 型；这份 O 可以遗传给孩子。
+          这是由基因推断的结果，不是血型鉴定：输血、备血、怀孕和新生儿溶血风险评估都必须以医院的血型检测为准。
+      O/O:
+        label: "推断为 O 型（两份 O）"
+        text: >-
+          两份 O 型等位基因，都带有使酶失活的单碱基缺失，推断血型为 O 型（GRCh38 参考序列恰好是 O 型）。
+          这是由基因推断的结果，不是血型鉴定：输血、备血、怀孕和新生儿溶血风险评估都必须以医院的血型检测为准。
+    evidence: strong
+    effect: >-
+      Yamamoto 1990 阐明了 ABO 血型的分子基础：O 等位基因带有一个关键的单碱基缺失，产生没有活性的蛋白；A 与 B
+      只差几个碱基，改变四个氨基酸，决定酶加上的是 A 还是 B 糖基。Lane 2018 指出区分 A 与 B 的改变位于第 7 外显子
+      （c.526、c.703、c.796、c.803），O 型缺失（c.261）位于第 6 外显子；他们的全基因组血型分型（MedSeq 110 人、
+      INTERVAL 200 人）与血清学和芯片分型在 38 种红细胞抗原和 22 种血小板抗原上的一致率为 99.2–99.8%，但两个外显子之间的相位只能按
+      人群单倍型频率推定，ABO 亚型和杂合基因没有测试。Wolpin 2010（美国队列 187 人）：由两个位点推断的血型与自报
+      血型一致率 92%（自报血型本身与化验的一致率约 91%）。Dentali 2012 荟萃分析（38 项研究、10,305 例）：O 型的人
+      von Willebrand 因子和凝血因子 VIII 较低，非 O 型静脉血栓的比值比约 2.09。
+    population: >-
+      东亚人群中 O 等位基因最常见：gnomAD 东亚中带 c.261 缺失的 O 约 62%，B（rs8176746 T）约 18%，其余约 20% 为 A；
+      1000 Genomes 中 B 在 CHB 约 23%、CHS 约 18%。区分 A1 和 A2 的 c.1061delC 在 gnomAD 东亚约 0.04%，
+      欧洲人群约 7%。
+    caveat: >-
+      由三个位点推断，不是血型鉴定。O 型缺失与区分 A、B 的位点相距约 1.6 kb，短读长测序不能直接判断它们是否位于
+      同一条染色体上；O 与 B 同时杂合时按人群中常见的组合推定为 B/O（Lane 2018 也这样处理），推定会在结果中注明。
+      AB 型的判读同样默认两个 B 位点（相距 7 个碱基）在同一条染色体上；运行过读段定相时，这一点通常能由读段确认。
+      本条目识别不了：A2 等 ABO 亚型和抗原表达减弱的亚型、杂合 ABO 基因、其他罕见等位基因，以及少数不带 c.261 缺失
+      的 O 等位基因（如 c.802G>A，gnomAD 东亚样本中未见；遇到时会被误读为 A）。不符合 A、B、O 三种组合的结果显示为
+      “不符合已知单倍型组合”。条目不涉及 Rh 血型：RhD 涉及 RHD 基因的结构变化和拷贝数（Lane 2018），这份变异列表
+      无法判断。GRCh38 参考序列在这个位点是 O 型，所以三个位点都“与参考相同”就是 O/O。
+    eas_af: {rs8176719: 0.38, rs8176746: 0.18, rs8176747: 0.18}
+    pmids: [2333095, 29780001, 20103627, 22740183]
+    sensitive: false
+
+  - id: fut2_secretor
+    category: blood_type
+    title: 分泌型状态（FUT2，唾液等分泌物中的血型物质）
+    gene: FUT2
+    sites:
+      - {rsid: rs601338, chrom: chr19, pos: 48703417, ref: G, alt: A, name: "c.461G>A p.Trp154Ter on MANE NM_000511.6 (legacy 428G>A W143X, se428)"}
+      - {rsid: rs1047781, chrom: chr19, pos: 48703374, ref: A, alt: T, name: "c.418A>T p.Ile140Phe on MANE NM_000511.6 (legacy 385A>T I129F, weak-secretor allele Sew)"}
+    haplotypes:
+      Se: [G, A]
+      Sew: [G, T]
+      se428: [A, A]
+    readings:
+      Se/Se:
+        label: "分泌型（两份正常 FUT2）"
+        text: >-
+          按这两个位点，两份 FUT2 都是正常型，唾液、肠道黏液等分泌物中含有 ABH 血型物质，这称为“分泌型”，大多数人属于这一型。
+      Se/Sew:
+        label: "分泌型（另携带一份弱分泌型 385T）"
+        text: >-
+          分泌型是显性的，一份正常 FUT2 就足以让分泌物中含有 ABH 血型物质。
+          另一份是东亚人常见的弱分泌型 385T，可以遗传给孩子。
+      Se/se428:
+        label: "分泌型（另携带一份失活型 428A）"
+        text: >-
+          一份正常 FUT2 就足以成为分泌型。另一份是欧洲人常见、东亚人少见的失活型 428A，可以遗传给孩子。
+      Sew/Sew:
+        label: "弱分泌型（东亚常见）"
+        text: >-
+          两份 385T，这种 FUT2 酶只保留部分活性（细胞实验中约为正常的四分之一），分泌物中的 ABH 血型物质明显减少：
+          有的研究把这一型称为“部分分泌型”，日本的研究中这一型在检测中表现为非分泌型。
+          按频率估算约 15–20% 的东亚人是这一型，属于正常的人群差异，不是健康问题。
+      Sew/se428:
+        label: "弱分泌型（385T 与 428A 各一份）"
+        text: >-
+          一份弱分泌型 385T、一份完全失活的 428A，这种组合通常表现为弱分泌型，分泌物中的 ABH 血型物质较少。
+          属于正常的人群差异，不是健康问题。
+      se428/se428:
+        label: "非分泌型（两份 428A）"
+        text: >-
+          两份完全失活的 FUT2，分泌物中没有 ABH 血型物质。
+          志愿者感染实验中，这一型的人没有一个被诺沃克病毒（一种诺如病毒）感染，但研究只针对这一种病毒株；
+          美国女性的研究还发现，与 428A 高度连锁的等位基因纯合者血液维生素 B12 平均偏高。这一型在东亚人中很少见。
+    evidence: moderate
+    effect: >-
+      Kelly 1995 证明 FUT2 就是分泌型基因，W143X（428A）纯合是很多人非分泌型的原因。Kudo 1996（226 名日本人）发现
+      385T（Ile129Phe）使酶失活，两份都带它的人在 Lewis 血型检测中表现为非分泌型；Henry 1996 在波利尼西亚
+      人中发现 385T 与“部分分泌型”对应，细胞实验中酶的最大活性约为正常的四分之一（Vmax 230 对 1030）。
+      Soejima 2021（在引言中概括）：分泌型为显性；弱分泌型是 385T 纯合，或 385T 与失活型各一份。Lindesmith 2003（志愿者感染
+      实验）：FUT2 失活纯合者无一感染诺沃克病毒。Hazra 2008（美国护士健康研究）：与 W143X 连锁的等位基因纯合者
+      血浆维生素 B12 较高。中国的两项全基因组研究（Lin 2012 男性、Yao 2024 备孕女性）发现 rs1047781 是血清 B12
+      最强的遗传位点之一，但可读到的摘要没有给出方向，本面板因此不解读 385T 与 B12 的关系。证据等级“moderate”：
+      分泌型的机制明确，但 385T 纯合者表现为弱分泌还是非分泌，不同人群的研究描述不一，健康关联主要来自非东亚人群。
+    population: >-
+      弱分泌型 385T（rs1047781 T）在 gnomAD 东亚人群中约 45%（CHB 38%，CHS 39%，日本 40%），欧洲和非洲人群几乎
+      没有；失活型 428A（rs601338 A）在东亚约 0.4%，欧洲约 48%。
+    caveat: >-
+      只读取 FUT2 两个最常见的变异。台湾等人群报道过的其他失活等位基因（如 571C>T、628C>T、849G>A，见 Soejima 2021）
+      没有读取，所以“分泌型”只说明没有这两个变异。分泌型状态最终以唾液或 Lewis 血型检测为准。两个位点都杂合时默认
+      是 Sew/se428（另一种排列需要罕见单倍型）。
+    eas_af: {rs601338: 0.004, rs1047781: 0.45}
+    pmids: [7876235, 8621666, 8981090, 33542434, 12692541, 18776911, 22367966, 39374789]
+    sensitive: false
+
   # ------------------------------------------------------------------ caffeine and sleep
   - id: cyp1a2_rs762551
     category: caffeine_sleep
@@ -695,6 +833,39 @@ entries:
       C 在 gnomAD 东亚人群中约 55%（CHB 35%，CHS 59%），欧洲人群约 35%。
     eas_af: {rs174547: 0.55}
     pmids: [19148276, 21829377]
+    sensitive: false
+
+  - id: bco1_rs6564851
+    category: nutrition
+    title: 血液 β-胡萝卜素与叶黄素水平（BCO1）
+    gene: BCO1
+    sites:
+      - {rsid: rs6564851, chrom: chr16, pos: 81230992, ref: T, alt: G, name: "intergenic, upstream of BCO1 (BCMO1); ALT G = higher plasma beta-carotene"}
+    readings:
+      hom_ref:
+        label: "β-胡萝卜素偏低、叶黄素偏高的类型（T/T）"
+        text: >-
+          两份 T，研究中这一型血液 β-胡萝卜素偏低，叶黄素和玉米黄质偏高。
+          这可能说明 BCO1 把 β-胡萝卜素转化成维生素 A 的效率较高，但这是推断；血液维生素 A 水平与这个位点无关。
+      het:
+        label: "中间型（T/G）"
+        text: >-
+          一份 T、一份 G，血液中各种类胡萝卜素的平均水平介于两种纯合型之间。差异很小。
+      hom_alt:
+        label: "β-胡萝卜素偏高、叶黄素偏低的类型（G/G，东亚最常见）"
+        text: >-
+          两份 G，研究中这一型血液 β-胡萝卜素和 α-胡萝卜素偏高，叶黄素、玉米黄质和番茄红素偏低，可能说明 β-胡萝卜素转化成维生素 A 较慢（推断）。
+          但血液维生素 A 水平与这个位点无关，常见的“转化慢就要额外补充维生素 A”的说法没有研究支持，均衡饮食即可。
+    evidence: moderate
+    effect: >-
+      Ferrucci 2009（意大利 1,190 人的全基因组研究，并在另外两个队列共约 2,750 人中重复）：rs6564851 G 与较高的
+      β-胡萝卜素（P = 1.6×10⁻²⁴）和 α-胡萝卜素、较低的番茄红素、玉米黄质和叶黄素相关，每份 0.10–0.28 个标准差；
+      对血浆视黄醇（维生素 A）没有显著影响。说 G 意味着转化效率低，是根据 BCO1 的功能作出的推断，原文是关联研究；
+      没有找到东亚人群的直接数据。
+    population: >-
+      G 在 gnomAD 东亚人群中约 82%（CHB 82%，CHS 82%），欧洲人群约 51%；按频率估算约三分之二东亚人为 G/G。
+    eas_af: {rs6564851: 0.82}
+    pmids: [19185284]
     sensitive: false
 
   # ------------------------------------------------------------------ health-relevant common variants
@@ -1065,6 +1236,586 @@ entries:
     eas_af: {rs112735431: 0.003}
     pmids: [21048783, 21799892, 29752070, 33175469]
     sensitive: true
+
+  - id: lrrk2_g2385r
+    category: health
+    title: 帕金森病风险变异（LRRK2 G2385R）
+    gene: LRRK2
+    sites:
+      - {rsid: rs34778348, chrom: chr12, pos: 40363526, ref: G, alt: A, name: "c.7153G>A p.Gly2385Arg (G2385R); NM_198578.4"}
+    readings:
+      hom_ref:
+        label: "未携带 LRRK2 G2385R"
+        text: >-
+          没有这个东亚人群特有的帕金森病风险变异。
+          帕金森病还有很多其他遗传和非遗传因素，没有它不代表不会得帕金森病。
+      het:
+        label: "携带一份 LRRK2 G2385R（帕金森病风险变异）"
+        text: >-
+          一份 G2385R，它是东亚人群中常见的帕金森病风险变异：病例对照研究中携带者患病的比值比约为 2。
+          上海一项社区研究里，携带者到 80 岁约有 10% 患帕金森病，同一研究的非携带者约 4% 出现帕金森症，也就是说大多数携带者一生都不会发病。
+          它不是 LRRK2 的致病突变（如 G2019S）。目前没有已证实能预防帕金森病的办法，没有症状时不需要为此做额外检查；
+          如果出现静止时手抖、动作变慢或肢体僵硬，请到神经内科就诊。
+      hom_alt:
+        label: "两份 LRRK2 G2385R"
+        text: >-
+          两份 G2385R，很少见。研究中的纯合者人数太少，没有单独的风险估计，只能参照携带一份的情况来理解（比值比约 2，大多数携带者不发病），把握更低。
+          没有症状时不需要额外检查；出现静止时手抖、动作变慢或肢体僵硬时请到神经内科就诊。
+    evidence: strong
+    effect: >-
+      Di Fonzo 2006（台湾，608 例患者、373 名对照）：杂合携带者患病的校正比值比 2.24（95% CI 1.29–3.88）。Tan 2007（新加坡
+      华人，989 人）：携带者占患者 7.3%、对照 3.6%，校正比值比 2.67（1.43–4.99）。Xie 2014 荟萃分析（23 项研究，12,915 例
+      患者、12,451 名对照）：携带者比值比 2.4（1.97–2.92），华人 2.69、非华人 2.17，早发和晚发患者中都成立。Ross 2011
+      （多中心，亚洲 1,376 例患者、962 名对照）：1.73（1.20–2.49）。Wan 2026（中国 7,562 例患者、9,880 名对照，测序）：
+      逻辑回归的对数比值比 0.574，即比值比约 1.8。Wang 2022（上海社区队列，50 岁以上 6,386 人中的 396 名携带者和 415 名
+      匹配的非携带者）：携带者患帕金森病的累计比例到 70、80、90 岁为 1.6%、10.3%、18.5%，到 95 岁为 25.9%；非携带者出现
+      帕金森症的比例到 70、80、90 岁为 0%、3.7%、9.7%。同一队列随访 10 年：329 名携带者中 26 人（7.9%）、345 名非携带者
+      中 9 人（2.6%）发病，风险比 3.3（1.55–7.08）。这些都是人群统计，不是个人的患病概率。
+    population: >-
+      只见于东亚：gnomAD 东亚基因组约 2.4%、外显子约 2.7%（CHB 5.3%，CHS 1.9%，日本 JPT 2.9%），欧洲人群为 0。按 gnomAD
+      频率估算约每 20 名东亚人中有一名携带者；新加坡华人对照中携带者占 3.6%（Tan 2007）。Farrer 2007 推断携带者来自
+      约 4,800 年前的同一位祖先。
+    caveat: >-
+      累计发病比例只来自上海的一个社区队列，没有在其他人群中重复；其中非携带者的数字统计的是帕金森症，范围比帕金森病宽。
+      同一基因的另一个风险变异 R1628P 见单独的条目，两者可以同时携带，同时携带时的风险没有可靠的估计。
+    eas_af: {rs34778348: 0.024}
+    pmids: [16633828, 17019612, 17222580, 25027012, 21885347, 41904258, 35608967, 35733392]
+    sensitive: true
+
+  - id: lrrk2_r1628p
+    category: health
+    title: 帕金森病风险变异（LRRK2 R1628P）
+    gene: LRRK2
+    sites:
+      - {rsid: rs33949390, chrom: chr12, pos: 40320043, ref: G, alt: C, name: "c.4883G>C p.Arg1628Pro (R1628P); NM_198578.4"}
+    readings:
+      hom_ref:
+        label: "未携带 LRRK2 R1628P"
+        text: >-
+          没有这个主要见于华人的帕金森病风险变异。
+          帕金森病还有很多其他遗传和非遗传因素，没有它不代表不会得帕金森病。
+      het:
+        label: "携带一份 LRRK2 R1628P（帕金森病风险变异）"
+        text: >-
+          一份 R1628P。多项华人病例对照研究和荟萃分析中，携带者患帕金森病的比值比约为 2；但有一项多中心研究的亚洲样本没有看到这一关联，
+          证据不如同一基因的 G2385R 一致。携带者中有多大比例会发病没有研究直接测量过；按比值比约 2 推算，大多数携带者一生都不会发病
+          （参照：上海一项社区研究中，普通老人到 80 岁约 4% 出现帕金森症）。
+          它不是 LRRK2 的致病突变（如 G2019S）。目前没有已证实能预防帕金森病的办法，没有症状时不需要为此做额外检查；
+          如果出现静止时手抖、动作变慢或肢体僵硬，请到神经内科就诊。
+      hom_alt:
+        label: "两份 LRRK2 R1628P"
+        text: >-
+          两份 R1628P，很少见（大陆一项研究的 600 名患者中有 3 人，459 名对照中没有）。没有针对纯合者的风险估计，
+          只能参照携带一份的情况来理解，把握更低。
+          没有症状时不需要额外检查；出现静止时手抖、动作变慢或肢体僵硬时请到神经内科就诊。
+    evidence: moderate
+    effect: >-
+      Ross 2008（台湾和新加坡 3 个中心，共 1,986 人）：比值比 1.84（95% CI 1.20–2.83）。Lu 2008（台湾，834 例患者、543 名
+      对照）：等位基因频率患者 3.8%、对照 1.8%，比值比 2.13（1.29–3.52），发病年龄与非携带者相近。Tan 2008（华人）：携带者
+      占患者 8.4%、对照 3.4%，比值比 2.5（1.1–5.6）。Zhang 2009（大陆汉族，600 例患者、459 名对照）：比值比 3.14
+      （1.60–6.17），差别只见于 50 岁以后发病的患者。Wang 2016 荟萃分析（14 项研究，5,736 例患者、4,786 名对照）：携带者
+      比值比 1.97（1.63–2.39），华人 1.96（1.60–2.41）；Zhang 2016 荟萃分析（汉族）：1.86。Wan 2026（中国 7,562 例患者、
+      9,880 名对照，测序）：逻辑回归的对数比值比 0.493，即比值比约 1.6，与 G2385R 相互独立。反例：Ross 2011（多中心，
+      亚洲 1,376 例患者、962 名对照）没有看到关联（比值比 0.62，0.36–1.07）。携带者一生中的发病比例没有研究直接测量；
+      解读里的“大多数不发病”是按比值比和 Wang 2022 中非携带 G2385R 者的数字推算的。
+    population: >-
+      主要见于华人和东南亚人群：CHB 1.9%，CHS 3.3%，日本 JPT 样本中未检出，欧洲人群约 0.06%。gnomAD 东亚基因组约 2.4%、
+      外显子约 0.8%，两者相差较大，可能与样本的人群构成不同有关（这是推测）。按 CHB 和 CHS 的频率估算约每 15–25 名汉族人
+      中有一名携带者；大陆汉族对照中杂合携带者占 2.4%（Zhang 2009）。Ross 2008 推断携带者来自约 2,500 年前的同一位祖先。
+    caveat: >-
+      这个位点还有其他少见的变化（如 p.Arg1628His），本条目不解读。同一基因的另一个风险变异 G2385R 见单独的条目，
+      两者可以同时携带，同时携带时的风险没有可靠的估计。
+    eas_af: {rs33949390: 0.024}
+    pmids: [18412265, 18716801, 18781329, 19672984, 27133195, 27812003, 41904258, 21885347, 35608967]
+    sensitive: true
+
+  - id: cetp_d442g
+    category: health
+    title: 高密度脂蛋白胆固醇偏高（CETP D442G）
+    gene: CETP
+    sites:
+      - {rsid: rs2303790, chrom: chr16, pos: 56983380, ref: A, alt: G, name: "c.1376A>G p.Asp459Gly on NM_000078.3 (legacy D442G)"}
+    readings:
+      hom_ref:
+        label: "未携带 CETP D442G"
+        text: >-
+          两份常见型 CETP，这个位点不影响高密度脂蛋白胆固醇（HDL-C）。这是绝大多数人的类型。
+      het:
+        label: "携带一份 CETP D442G（HDL-C 偏高）"
+        text: >-
+          一份 D442G，CETP 活性部分下降，体检时 HDL-C（常说的“好胆固醇”）通常偏高，中国约 15 万人的研究中每份平均高约 6 mg/dL（约 0.16 mmol/L）。
+          但同一研究没有发现它降低 LDL-C，也没有发现它与冠心病、脑卒中或颈动脉斑块有关，所以 HDL-C 偏高不能当作心血管更安全的证据，血脂管理仍以 LDL-C 和其他危险因素为准。
+      hom_alt:
+        label: "两份 CETP D442G（HDL-C 明显偏高）"
+        text: >-
+          两份 D442G，HDL-C 通常偏高；日本一项研究中 4 名纯合者平均 HDL-C 约 86 mg/dL，与杂合者（约 91 mg/dL）相近，因为这个变异只是部分失活。
+          与杂合者一样，目前没有证据表明这会降低心血管疾病风险，血脂管理仍以 LDL-C 和其他危险因素为准。
+    evidence: strong
+    effect: >-
+      Inazu 1994：D442G 是日本人 HDL-C 偏高的常见原因，日本男性一般人群中杂合者约 7%；它是部分失活的等位基因，
+      一份就有明显作用。Millwood 2018（中国嘉道理生物库 151,217 人，随访约 9 年）：每份 G 使 HDL-C 平均升高
+      6.1 mg/dL，但不降低 LDL-C，与任何血管疾病（包括冠心病事件、心肌梗死和脑卒中）及颈动脉斑块都没有关联；唯一的意外发现
+      是眼病风险升高（OR 1.43），尚待重复。Zhong 1996 在夏威夷日裔男性中反而观察到携带者冠心病略多（相对风险约
+      1.4–1.7）；Hsu 2002 在台湾华人中发现肥胖或甘油三酯高的人 HDL-C 升高的作用减弱。证据等级“strong”针对
+      HDL-C；现有证据不支持它对心血管疾病有保护作用。
+    population: >-
+      G 只见于东亚：gnomAD 东亚约 2.7%（CHB 2.4%，CHS 3.3%，日本 3.4%），欧洲和非洲人群几乎没有；按频率估算约每
+      20 名东亚人中有一名携带者，台湾华人样本中携带者 6.7%。
+    eas_af: {rs2303790: 0.027}
+    pmids: [7962532, 29141072, 8675707, 11810297]
+    sensitive: false
+
+  - id: pcsk9_r93c
+    category: health
+    title: 低密度脂蛋白胆固醇偏低（PCSK9 R93C）
+    gene: PCSK9
+    sites:
+      - {rsid: rs151193009, chrom: chr1, pos: 55043912, ref: C, alt: T, name: "c.277C>T p.Arg93Cys (R93C); NM_174936.4"}
+    readings:
+      hom_ref:
+        label: "未携带 PCSK9 R93C"
+        text: >-
+          两份常见型 PCSK9，这个位点不影响低密度脂蛋白胆固醇（LDL-C）。这是绝大多数人的类型。
+      het:
+        label: "携带一份 PCSK9 R93C（LDL-C 偏低倾向）"
+        text: >-
+          一份 R93C，PCSK9 功能下降，血液中的低密度脂蛋白胆固醇（LDL-C，常说的“坏胆固醇”）更容易被肝脏清除。
+          日本约 1.8 万人的研究中携带者 LDL-C 平均低约 12 mg/dL（约 0.3 mmol/L），心肌梗死也较少。
+          这是有利的变异，但效应不大，血脂仍要按常规检查。
+      hom_alt:
+        label: "两份 PCSK9 R93C"
+        text: >-
+          两份 R93C，非常少见，LDL-C 可能更低。本面板没有找到纯合者的研究数据。
+    evidence: moderate
+    effect: >-
+      Miyake 2008（日本一般人群 3,655 人中对 LDL-C 两端的人测序）：R93C 与低 LDL-C 相关。Tajima 2018（日本 9,956 例
+      心肌梗死、8,373 名对照）：携带者 LDL-C 平均低 12.4 mg/dL（95% CI 6.4–18.5），单变异分析中对心肌梗死有保护
+      作用，作者把它归入功能丧失组；心肌梗死的发病年龄没有显著差别。Lee 2017 在 LDL-C 处于全国最低 1% 的韩国人中也
+      发现了 R93C。证据主要来自日本人群。
+    population: >-
+      T 只见于东亚：gnomAD 东亚基因组约 0.8%、外显子约 1.0%（CHB 1.9%，CHS 1.4%，日本 1.9%），欧洲和非洲人群为 0；
+      按频率估算约每 50–60 名东亚人中有一名携带者。
+    eas_af: {rs151193009: 0.008}
+    pmids: [17316651, 29802317, 29036232]
+    sensitive: false
+
+  - id: gckr_p446l
+    category: health
+    title: 甘油三酯与空腹血糖（GCKR P446L）
+    gene: GCKR
+    sites:
+      - {rsid: rs1260326, chrom: chr2, pos: 27508073, ref: T, alt: C, name: "c.1337T>C p.Leu446Pro on NM_001486.4 (published as P446L); GRCh38 REF T = Leu446, ALT C = Pro446"}
+    readings:
+      hom_ref:
+        label: "甘油三酯略高、血糖略低的倾向（446Leu/Leu）"
+        text: >-
+          两份 446Leu（GRCh38 参考序列恰好是这个等位基因）。这一型肝脏中的葡萄糖激酶更活跃，研究中空腹血糖和胰岛素抵抗略低，而血液甘油三酯和 C 反应蛋白略高，每份 446Leu 甘油三酯平均约高 4 mg/dL（约 0.05 mmol/L）。
+          效应很小，甘油三酯主要受饮食、饮酒和体重影响。
+      het:
+        label: "中间型（446Pro/Leu）"
+        text: >-
+          一份 446Pro、一份 446Leu，甘油三酯和血糖的平均值介于两种纯合型之间，效应很小。
+      hom_alt:
+        label: "甘油三酯略低、血糖略高的倾向（446Pro/Pro）"
+        text: >-
+          两份 446Pro，与 446Leu 携带者相比，研究中甘油三酯平均略低，空腹血糖略高。效应很小。
+    evidence: strong
+    effect: >-
+      Orho-Melander 2008（12 个队列 4.5 万多人，包括新加坡华人、马来人和印度人）：GCKR 位点使空腹甘油三酯升高、空腹
+      血糖降低（方向相反），精细定位显示 Pro446Leu（rs1260326）是最强信号；以与它高度连锁的 rs780094 估计，每份
+      升高甘油三酯的等位基因平均使甘油三酯高约 4.2 mg/dL。Beer 2009：446Leu 型调节蛋白对葡萄糖激酶的抑制减弱，肝脏
+      糖酵解和脂肪合成增加，解释了“甘油三酯高、血糖低”的组合。Shen 2013（中国儿童和成人）：同一等位基因与甘油
+      三酯升高相关，儿童中每份使胰岛素抵抗的比值比约 0.85。
+    population: >-
+      两种等位基因在东亚人群中各约一半：gnomAD 东亚 446Leu（T）约 50%（CHB 59%，CHS 50%）；欧洲人群约 41%。
+    caveat: >-
+      GRCh38 参考碱基 T 是使甘油三酯升高的 446Leu，所以“与参考相同”（T/T）恰好是甘油三酯偏高倾向的类型。
+    eas_af: {rs1260326: 0.50}
+    pmids: [18678614, 19643913, 23383164]
+    sensitive: false
+
+  - id: tm6sf2_e167k
+    category: health
+    title: 脂肪肝倾向与血脂（TM6SF2 E167K）
+    gene: TM6SF2
+    sites:
+      - {rsid: rs58542926, chrom: chr19, pos: 19268740, ref: C, alt: T, name: "c.499G>A p.Glu167Lys (E167K); NM_001001524.3"}
+    readings:
+      hom_ref:
+        label: "未携带 TM6SF2 167K"
+        text: >-
+          两份 167Glu，这个位点不增加脂肪肝倾向。脂肪肝主要与体重、饮食、饮酒和血糖有关。
+      het:
+        label: "携带一份 TM6SF2 167K（肝脏脂肪偏多、血脂偏低）"
+        text: >-
+          一份 167K，肝脏把脂肪装进脂蛋白送入血液的能力下降，于是肝内脂肪偏多，而血液中的胆固醇和甘油三酯反而偏低。
+          荟萃分析中携带者非酒精性脂肪肝的比值比约 2.1，总胆固醇平均低约 8 mg/dL（约 0.2 mmol/L）。
+          血脂偏低不代表肝脏情况好，体检时可留意肝功能和肝脏超声。
+      hom_alt:
+        label: "两份 TM6SF2 167K（脂肪肝倾向较高）"
+        text: >-
+          两份 167K，作用方向与杂合者相同、可能更明显：肝脏脂肪偏多，血脂偏低。
+          控制体重、限制饮酒，体检时留意肝功能和肝脏超声，如有异常请咨询医生。
+    evidence: strong
+    effect: >-
+      Kozlitina 2014（外显子组关联研究，在 3 个独立人群共 8 万多人中验证）：167K 与肝脏脂肪和 ALT 升高、LDL-C、
+      甘油三酯和碱性磷酸酶降低相关；细胞中 167K 蛋白产量减少约 50%，小鼠敲低 Tm6sf2 后肝脏甘油三酯增加三倍、
+      VLDL 分泌减少一半。Pirola 2015 荟萃分析（101,326 人，多个人群）：携带者总胆固醇、LDL-C、甘油三酯分别低约
+      8.4、3.7、9.4 mg/dL，心血管疾病较少，但非酒精性脂肪肝比值比约 2.13。Li 2019 在中国汉族病例对照研究中也发现
+      T 与脂肪肝相关。
+    population: >-
+      167K（T）在 gnomAD 东亚人群中约 7.5%（CHB 4.4%，CHS 11.4%），与欧洲人群（约 7%）相近；按频率估算约每 7 名
+      东亚人中有一名携带者。
+    eas_af: {rs58542926: 0.075}
+    pmids: [24531328, 26331730, 30727943]
+    sensitive: false
+
+  - id: hsd17b13_rs72613567
+    category: health
+    title: 慢性肝病的保护性变异（HSD17B13）
+    gene: HSD17B13
+    sites:
+      - {rsid: rs72613567, chrom: chr4, pos: 87310240, ref: T, alt: TA, name: "c.812+2dup on NM_178135.5, splice donor (rs72613567:TA); ALT TA = protective, truncated protein"}
+    readings:
+      hom_ref:
+        label: "未携带 HSD17B13 保护性变异"
+        text: >-
+          两份常见型 HSD17B13，这个位点不提供额外的肝脏保护，这是多数人的类型。
+          慢性肝病风险主要取决于饮酒、体重、血糖和病毒性肝炎。
+      het:
+        label: "携带一份 HSD17B13 保护性变异（慢性肝病风险较低）"
+        text: >-
+          一份 rs72613567 TA，它使肝脏中的 HSD17B13 蛋白截短、失去功能。研究中携带者转氨酶略低，酒精性和非酒精性肝病及肝硬化的风险较低：美国研究中杂合者酒精性肝病风险约低 42%，中国汉族研究中每份约低 19%。
+          这种保护不足以抵消大量饮酒、肥胖或病毒性肝炎的危害。
+      hom_alt:
+        label: "两份 HSD17B13 保护性变异（慢性肝病风险较低）"
+        text: >-
+          两份 TA，保护作用更明显：美国研究中纯合者酒精性肝硬化风险约低 73%，非酒精性肝硬化约低 49%。
+          但这不等于不会得肝病，饮酒、体重和肝炎仍是决定性因素。
+    evidence: strong
+    effect: >-
+      Abul-Husn 2018（美国 DiscovEHR 46,544 人，并在多个独立队列验证）：rs72613567:TA 使 ALT、AST 降低；杂合和纯合者
+      酒精性肝病风险分别降低 42% 和 53%，非酒精性肝病 17% 和 30%，酒精性肝硬化 42% 和 73%，非酒精性肝硬化 26% 和
+      49%；它降低脂肪性肝炎而不降低单纯脂肪变的风险，并减轻 PNPLA3 148M 相关的肝损伤。Chen 2020（中国汉族 769 例
+      酒精性肝病、767 名对照）：每份 TA 风险约降低 19%，并与较低的 ALT、AST、GGT 相关，但没有重复与 PNPLA3 的
+      交互作用。Ting 2021（马来西亚多民族活检队列）：TA 与较低的非酒精性脂肪肝风险相关（OR 0.59），在华人中与较轻的
+      肝细胞气球样变相关。
+    population: >-
+      TA 在 gnomAD 东亚人群中约 34%（CHB 34%，CHS 27%），欧洲人群约 27%；按频率估算一半以上东亚人至少携带一份。
+    eas_af: {rs72613567: 0.34}
+    pmids: [29562163, 33151633, 33618508]
+    sensitive: false
+
+  - id: kcnq1_rs2237892
+    category: health
+    title: 2 型糖尿病常见风险位点（KCNQ1）
+    gene: KCNQ1
+    sites:
+      - {rsid: rs2237892, chrom: chr11, pos: 2818521, ref: C, alt: T, name: "intron 15 (c.1795-29246C>T on NM_000218.3); GRCh38 REF C = risk allele"}
+    readings:
+      hom_ref:
+        label: "两份 KCNQ1 风险等位基因（东亚最常见）"
+        text: >-
+          两份 C（GRCh38 参考序列恰好是这个风险等位基因），研究中这一型 2 型糖尿病风险略高，胰岛素分泌能力略低。
+          约四成东亚人是这一型；单个位点作用有限，体重、饮食和运动的影响大得多。
+      het:
+        label: "携带一份 KCNQ1 风险等位基因"
+        text: >-
+          一份 C，风险介于两种纯合型之间；亚洲人群荟萃分析中每份 C 使 2 型糖尿病风险约增加 35%（比值比约 1.35）。效应仍较小。
+      hom_alt:
+        label: "未携带 KCNQ1 风险等位基因"
+        text: >-
+          两份 T，这个位点上没有使 2 型糖尿病风险升高的等位基因，约一成东亚人是这一型。
+          这不说明糖尿病风险低，其他位点和生活方式的作用更大。
+    evidence: strong
+    effect: >-
+      Yasuda 2008（日本全基因组研究，在韩国、中国和欧洲人群中重复，合计 19,930 人）：rs2237892 每份风险等位基因
+      比值比约 1.40，并在对照中与胰岛素分泌受损相关；Unoki 2008 在日本人中独立发现了同一基因。Li 2014 亚洲荟萃分析
+      （15,736 名患者）：每份 C 的比值比约 1.35，在中国、韩国和马来西亚人群中显著，在印度人群中不显著。
+    population: >-
+      风险等位基因 C 在 gnomAD 东亚人群中约 66%（CHB 66%，CHS 65%），欧洲人群约 94%。
+    caveat: >-
+      GRCh38 参考碱基 C 就是风险等位基因，所以“与参考相同”（C/C）是风险较高的类型。
+    eas_af: {rs2237892: 0.34}
+    pmids: [18711367, 18711366, 24373634]
+    sensitive: false
+
+  - id: pax4_r192h
+    category: health
+    title: 东亚特有的 2 型糖尿病风险变异（PAX4 R192H）
+    gene: PAX4
+    sites:
+      - {rsid: rs2233580, chrom: chr7, pos: 127613496, ref: C, alt: T, name: "p.Arg192His (R192H in the literature) = c.599G>A p.Arg200His on MANE NM_001366110.1; ALT T = His"}
+    readings:
+      hom_ref:
+        label: "未携带 PAX4 R192H"
+        text: >-
+          两份 192Arg，没有这个东亚人特有的糖尿病风险变异。这是大多数东亚人的类型。
+      het:
+        label: "携带一份 PAX4 R192H（2 型糖尿病风险增加）"
+        text: >-
+          一份 192His，韩国约 1.4 万人的研究中每份使 2 型糖尿病风险约增加一半（比值比约 1.5），中国研究中它还与较早的诊断年龄相关。
+          保持健康体重、规律运动、定期查血糖比基因型更重要。
+      hom_alt:
+        label: "两份 PAX4 R192H（2 型糖尿病风险增加、可能较早发病）"
+        text: >-
+          两份 192His，新加坡华人糖尿病患者中这一型诊断时平均 42.6 岁，比不携带者（47.1 岁）早约 4–5 年。
+          建议更早开始定期检查空腹血糖或糖化血红蛋白，如有异常请咨询医生。
+    evidence: moderate
+    effect: >-
+      Cheung 2017（香港和广州华人，合计 7,189 例 2 型糖尿病、10,813 名对照）：这个亚洲特有的错义变异与 2 型糖尿病
+      相关（合并 P = 3.7×10⁻¹⁵），风险等位基因 T 与较早诊断相关。Cho 2021（14,026 名韩国人）：每份 T 比值比约
+      1.48。Ang 2019（新加坡华人 2 型糖尿病患者）：诊断年龄 CC 47.1 岁、CT 46.0 岁、TT 42.6 岁。证据只来自东亚人群。
+    population: >-
+      T 只见于东亚：gnomAD 东亚约 9%（CHB 7%，CHS 9%，日本 11%），欧洲和非洲人群为 0；按频率估算约每 5–6 名东亚人中
+      有一名携带者。
+    eas_af: {rs2233580: 0.093}
+    pmids: [27744525, 32794382, 30528630]
+    sensitive: false
+
+  - id: mtnr1b_rs10830963
+    category: health
+    title: 空腹血糖（MTNR1B 褪黑素受体）
+    gene: MTNR1B
+    sites:
+      - {rsid: rs10830963, chrom: chr11, pos: 92975544, ref: C, alt: G, name: "intron (c.223+5596C>G on NM_005959.5); ALT G = glucose-raising allele"}
+    readings:
+      hom_ref:
+        label: "未携带 MTNR1B 升糖等位基因"
+        text: >-
+          两份 C，这个位点不升高空腹血糖。
+      het:
+        label: "携带一份 MTNR1B G（空腹血糖略高）"
+        text: >-
+          一份 G，研究中每份 G 使空腹血糖平均升高约 0.07 mmol/L，2 型糖尿病风险略增（上海汉族研究中比值比约 1.16）。效应很小。
+      hom_alt:
+        label: "两份 MTNR1B G（空腹血糖略高）"
+        text: >-
+          两份 G，按每份累加估算空腹血糖平均约高 0.14 mmol/L，2 型糖尿病风险略增。
+          效应仍很小，体重和生活方式的作用大得多。
+    evidence: moderate
+    effect: >-
+      Prokopenko 2009（10 项全基因组研究，36,610 名欧洲人）：每份 G 使空腹血糖升高 0.07 mmol/L，β 细胞功能（HOMA-B）
+      下降，2 型糖尿病比值比 1.09。Rönn 2009（居住在上海的南方汉族，1,165 例 2 型糖尿病、1,105 名对照）：比值比 1.16，空腹血糖
+      每份升高 0.068 mmol/L。MTNR1B 编码褪黑素受体 1B。
+    population: >-
+      G 在 gnomAD 东亚人群中约 43%（CHB 44%，CHS 39%），欧洲人群约 28%。
+    eas_af: {rs10830963: 0.43}
+    pmids: [19060907, 19241057]
+    sensitive: false
+
+  - id: tcf7l2_rs7903146
+    category: health
+    title: 2 型糖尿病风险位点（TCF7L2，欧洲常见、东亚少见）
+    gene: TCF7L2
+    sites:
+      - {rsid: rs7903146, chrom: chr10, pos: 112998590, ref: C, alt: T, name: "intron (c.450+33966C>T on NM_001367943.1); ALT T = risk allele"}
+    readings:
+      hom_ref:
+        label: "未携带 TCF7L2 风险等位基因（东亚常态）"
+        text: >-
+          两份 C。rs7903146 的 T 在欧洲人中很常见（约 29%），是研究最多的 2 型糖尿病风险等位基因之一，但在东亚人中只有约 3%，所以 C/C 是汉族人的常态。
+          这不说明糖尿病风险低：东亚人的糖尿病风险更多来自其他位点和生活方式。
+      het:
+        label: "携带一份 TCF7L2 风险等位基因（2 型糖尿病风险增加）"
+        text: >-
+          一份 T，东亚研究的荟萃分析中每份 T 使 2 型糖尿病风险约增加 37%（比值比约 1.37）。
+          它在东亚人中少见；保持健康体重、规律运动，定期查血糖。
+      hom_alt:
+        label: "两份 TCF7L2 风险等位基因"
+        text: >-
+          两份 T，多人群荟萃分析中 TT 的 2 型糖尿病风险约为 CC 的 1.8 倍（比值比）。
+          这在东亚人中极少见（按频率估算不到千分之一），建议定期检查血糖。
+    evidence: strong
+    effect: >-
+      Ding 2018 荟萃分析（28 项研究，56,628 人）：每份 T 比值比约 1.35，东亚亚组（5 项研究）约 1.37，TT 对
+      CC 约 1.81。Luo 2009 东亚荟萃分析：TCF7L2 位点在东亚人群中显著相关，但因为风险等位基因少见，对东亚糖尿病总
+      负担的贡献较低（人群归因风险 2–7%）。
+    population: >-
+      T 在 gnomAD 东亚人群中约 2.7%（CHB 2.4%，CHS 2.9%），欧洲人群约 29%。
+    eas_af: {rs7903146: 0.027}
+    pmids: [29514658, 19482368]
+    sensitive: false
+
+  - id: proc_k193del
+    category: health
+    title: 东亚人群的静脉血栓风险变异（蛋白 C，PROC p.Lys193del）
+    gene: PROC
+    sites:
+      - {rsid: rs199469469, chrom: chr2, pos: 127426120, ref: GAGA, alt: G, name: "c.577_579del p.Lys193del on NM_000312.4 (published as c.574_576del; K150del in mature-protein numbering)"}
+    readings:
+      hom_ref:
+        label: "未携带 PROC p.Lys193del"
+        text: >-
+          没有这一中国人中较常见的静脉血栓风险变异。
+          它不能排除其他原因（如蛋白 C、蛋白 S、抗凝血酶的其他变异，或手术、制动等后天因素）导致的血栓倾向。
+      het:
+        label: "携带一份 PROC p.Lys193del（静脉血栓风险增加）"
+        text: >-
+          一份 p.Lys193del，蛋白 C 的抗凝作用部分下降（体外约为正常的 44%）。中国的病例对照研究中携带者静脉血栓风险约为不携带者的 2.7 倍（武汉）到 4.4 倍（上海）；上海研究中约七成携带这类变异的血栓患者同时还有其他危险因素。
+          在手术、长时间制动（长途飞行、卧床）、怀孕或使用含雌激素的药物前请告知医生。这不是临床检测，建议请临床实验室复核（可查蛋白 C 活性）。
+      hom_alt:
+        label: "两份 PROC p.Lys193del"
+        text: >-
+          两份 p.Lys193del，非常少见，蛋白 C 抗凝活性可能明显下降；本面板没有找到纯合者的研究数据。
+          必须先由临床实验室复核，若属实请与血液科医生讨论。
+    evidence: moderate
+    effect: >-
+      Tang 2012（武汉 1,003 例静脉血栓、1,031 名对照）：携带率 6.8% 对 2.4%，校正比值比 2.71（1.68–4.36），突变蛋白 C
+      体外抗凝活性为正常的 43.6%，作者称它是当时发现的中国人最常见的静脉血栓遗传危险因素。Li 2023（上海 490 例、
+      410 名对照）：携带率 8.8% 对 1.7%，校正比值比 4.37；约七成携带者患者同时有其他遗传或后天危险因素，作者认为它
+      的独立作用有限，与其他因素叠加时作用更大。Tsuda 2020（五国七中心）：只见于东亚和东南亚人群，在日本和韩国
+      样本中与静脉血栓的关联不显著。
+    population: >-
+      gnomAD 东亚约 0.7%（CHB 0.5%，CHS 0.5%，日本 1.0%），欧洲和非洲人群为 0；中国研究的对照中携带者约 1.7–2.4%。
+    caveat: >-
+      Factor V Leiden 和凝血酶原 G20210A 在东亚人群中几乎不存在，这个变异和 PROC p.Arg189Trp 是中国研究中最常见的
+      遗传性血栓风险变异，但仍只是众多原因之一。
+    eas_af: {rs199469469: 0.0073}
+    pmids: [22817391, 37789321, 33313468]
+    sensitive: false
+
+  - id: proc_r189w
+    category: health
+    title: 东亚人群的静脉血栓风险变异（蛋白 C，PROC p.Arg189Trp）
+    gene: PROC
+    sites:
+      - {rsid: rs146922325, chrom: chr2, pos: 127426114, ref: C, alt: T, name: "c.565C>T p.Arg189Trp on NM_000312.4 (R147W in mature-protein numbering)"}
+    readings:
+      hom_ref:
+        label: "未携带 PROC p.Arg189Trp"
+        text: >-
+          没有这一中国人中较常见的蛋白 C 缺乏变异。
+          它不能排除其他原因（如蛋白 C、蛋白 S、抗凝血酶的其他变异，或手术、制动等后天因素）导致的血栓倾向。
+      het:
+        label: "携带一份 PROC p.Arg189Trp（静脉血栓风险增加）"
+        text: >-
+          一份 p.Arg189Trp，这是中国人蛋白 C 缺乏最常见的变异之一。台湾和上海的病例对照研究中携带者静脉血栓风险约为不携带者的 5–6 倍，但对照中携带者很少，估计并不精确；多数患者同时还有其他危险因素。
+          在手术、长时间制动（长途飞行、卧床）、怀孕或使用含雌激素的药物前请告知医生。这不是临床检测，建议请临床实验室复核（可查蛋白 C 活性）。
+      hom_alt:
+        label: "两份 PROC p.Arg189Trp"
+        text: >-
+          两份 p.Arg189Trp，非常少见，蛋白 C 活性可能明显下降；本面板没有找到纯合者的研究数据。
+          必须先由临床实验室复核，若属实请与血液科医生讨论。
+    evidence: moderate
+    effect: >-
+      Tsay 2004（台湾华人）：R147W（即 p.Arg189Trp 的旧编号）见于 43% 的遗传性蛋白 C 缺乏血栓家系，健康人群携带率约
+      0.85%，血栓比值比 5.1（1.7–14.8），属于 II 型（功能型）缺乏，单倍型提示奠基者效应。Li 2023（上海 490 例静脉
+      血栓、410 名对照）：携带率 5.5% 对 0.7%（对照中只有 3 人），校正比值比 5.78；作者认为它的独立作用比罕见的
+      PROC 突变小，与其他危险因素同时存在时作用叠加。Tsuda 2020：在新加坡的华人和马来人静脉血栓患者中较常见，欧洲
+      和巴西样本中未见。“R147W 与 p.Arg189Trp 是同一变异”是按编号差（信号肽和前肽共 42 个氨基酸）推断的，Li 2023
+      也把 Tsay 2004 作为这一变异的文献引用。
+    population: >-
+      gnomAD 东亚约 0.9%（CHB 1.0%，CHS 1.0%），日本样本中未见，欧洲和非洲人群几乎为 0。
+    caveat: >-
+      Factor V Leiden 和凝血酶原 G20210A 在东亚人群中几乎不存在，这个变异和 PROC p.Lys193del 是中国研究中最常见的
+      遗传性血栓风险变异，但仍只是众多原因之一。
+    eas_af: {rs146922325: 0.0089}
+    pmids: [15114590, 37789321, 33313468]
+    sensitive: false
+
+  - id: arms2_a69s
+    category: health
+    title: 年龄相关性黄斑变性风险（ARMS2 A69S）
+    gene: ARMS2
+    sites:
+      - {rsid: rs10490924, chrom: chr10, pos: 122454932, ref: G, alt: T, name: "c.205G>T p.Ala69Ser (A69S); NM_001099667.3; ALT T = risk allele"}
+    readings:
+      hom_ref:
+        label: "未携带 ARMS2 69S"
+        text: >-
+          两份 69Ala，这个位点不增加年龄相关性黄斑变性（AMD，视网膜中央“黄斑”随年龄发生的病变）的风险。年龄和其他基因仍有影响。
+      het:
+        label: "携带一份 ARMS2 69S（黄斑变性风险增加）"
+        text: >-
+          一份 69S，荟萃分析中这一型 AMD 风险约为 GG 型的 2.4 倍（比值比），它也与息肉状脉络膜血管病变（PCV，一种相近的眼底血管病）相关。
+          比值比不等于个人患病概率。50 岁以后可定期检查眼底，出现看东西变形、中心视力下降时及时就医。
+      hom_alt:
+        label: "两份 ARMS2 69S（黄斑变性风险明显增加）"
+        text: >-
+          两份 69S，荟萃分析中这一型 AMD 风险约为 GG 型的 7.5 倍（比值比）。这是群体研究的相对风险，不是个人一定会发病。
+          建议 50 岁以后定期检查眼底，出现看东西变形、中心视力下降时尽早就医。
+    evidence: strong
+    effect: >-
+      Tong 2010 荟萃分析（含东亚和欧洲研究）：每份 T 比值比约 2.7（亚洲 2.69，欧洲 2.79），TG 和 TT 相对 GG 分别约
+      2.35 和 7.51；亚洲对照中 T 约 39%。Chen 2012 荟萃分析：rs10490924 与息肉状脉络膜血管病变相关（每份比值比
+      2.27），风险基因型与病灶更大、玻璃体积血更多和治疗反应较差相关。Liang 2012（香港华人）：与湿性 AMD 和 PCV
+      都相关。ARMS2 与相邻的 HTRA1 的变异高度相关，研究中常作为一个位点（ARMS2/HTRA1）。
+    population: >-
+      T 在 gnomAD 东亚人群中约 41%（CHB 43%，CHS 39%），高于欧洲人群（约 22%）；按频率估算约 17% 的东亚人为 TT。
+    eas_af: {rs10490924: 0.41}
+    pmids: [21031019, 22509112, 22491416]
+    sensitive: false
+
+  - id: psca_rs2294008
+    category: health
+    title: 胃癌与十二指肠溃疡（PSCA）
+    gene: PSCA
+    sites:
+      - {rsid: rs2294008, chrom: chr8, pos: 142680513, ref: C, alt: T, name: "c.-26C>T on NM_005672.5 (5' UTR); ALT T = gastric-cancer risk allele, creates an upstream start codon"}
+    readings:
+      hom_ref:
+        label: "PSCA C/C：胃癌风险较低型，十二指肠溃疡风险较高"
+        text: >-
+          两份 C。日本的大型研究中 C/C 者十二指肠溃疡风险较高（约 1.8 倍），而胃癌风险较低。
+          这两种病都受其他很多因素影响，单个位点作用有限。
+      het:
+        label: "PSCA C/T：中间型"
+        text: >-
+          一份 C、一份 T，胃癌和十二指肠溃疡的风险都介于两种纯合型之间。
+          T 在人群中很常见，单凭它不能判断个人是否会患病，按常规参加胃癌筛查即可。
+      hom_alt:
+        label: "PSCA T/T：胃癌（尤其弥漫型）风险较高"
+        text: >-
+          两份 T，日本和韩国的研究中（以与 T 几乎完全连锁的位点衡量）每份风险等位基因的弥漫型胃癌比值比约 1.6–1.9，中国南方研究中携带 T 的人胃癌比值比约 1.4；十二指肠溃疡风险则较低。
+          T 在人群中很常见，单凭它不能判断个人是否会患病；按常规参加胃癌筛查（胃镜），胃部长期不适时及时就医。
+    evidence: strong
+    effect: >-
+      Sakamoto 2008（日本两阶段全基因组研究）：PSCA 内含子 rs2976392 与弥漫型胃癌相关（每份风险等位基因比值比 1.62，
+      韩国样本中同一风险等位基因 1.90），它与 rs2294008 几乎完全连锁（r² = 0.995）；rs2294008 的 T 降低上游片段的
+      转录活性；与肠型胃癌的关联弱得多。
+      Zeng 2011（中国南方 460 例、549 名对照）：携带 T 者比值比 1.42，在这组中国人中肠型胃癌也显著。Tanikawa 2012
+      （日本 7,035 例十二指肠溃疡、25,323 名对照）：C 与十二指肠溃疡相关（隐性模型比值比 1.84），与胃癌负相关（每份
+      C 比值比 0.79）；T 产生一个上游起始密码子，改变 PSCA 蛋白在细胞中的位置。
+    population: >-
+      T 在 gnomAD 东亚基因组中约 35%（外显子数据约 50%），1000 Genomes 汉族约四分之一（CHB 25%，CHS 27%），日本人
+      明显更高（约 63%）；欧洲人群约 45%。
+    eas_af: {rs2294008: 0.35}
+    pmids: [18488030, 21268123, 22387998]
+    sensitive: false
+
+  - id: ccr5_delta32
+    category: health
+    title: HIV 相关的 CCR5-Δ32 缺失（欧洲常见、东亚几乎没有）
+    gene: CCR5
+    sites:
+      - {rsid: rs333, chrom: chr3, pos: 46373452, ref: TACAGTCAGTATCAATTCTGGAAGAATTTCCAG, alt: T, name: "c.554_585del p.Ser185IlefsTer32 on NM_001394783.1 (CCR5-Δ32, 32-bp deletion)"}
+    readings:
+      hom_ref:
+        label: "未携带 CCR5-Δ32（东亚常态）"
+        text: >-
+          这个在欧洲人中常见的缺失在东亚人中几乎不存在，所以这是意料之中的结果，意味着没有这种针对部分 HIV 毒株的天然抵抗力。
+          预防 HIV 感染的措施对每个人都同样重要。
+      het:
+        label: "携带一份 CCR5-Δ32"
+        text: >-
+          一份失活的 CCR5。研究中 HIV 感染者里杂合者的比例比一般人群低约 35%，提示可能有部分保护，但远不足以依靠它预防感染。
+          它在东亚人中极为罕见，建议请临床实验室复核。
+      hom_alt:
+        label: "两份 CCR5-Δ32（对多数 HIV-1 毒株有抵抗力）"
+        text: >-
+          两份 Δ32，细胞表面没有功能性 CCR5。研究中这一型的白细胞对需要 CCR5 才能进入细胞的 HIV-1 毒株（初次感染时的主要毒株）有很强的抵抗力，但对使用其他受体的毒株没有保护，仍需正常预防。
+          这在东亚人中几乎不会出现，必须先由临床实验室复核。
+    evidence: strong
+    effect: >-
+      Samson 1996：CCR5 的 32 个碱基缺失造成移码，产生无功能的受体，不支持巨噬细胞嗜性和双嗜性 HIV-1 毒株的感染；
+      欧洲白人中等位基因频率 0.092，西非和中非黑人以及日本人中未见；HIV-1 感染者中没有发现纯合者，杂合者比例比一般
+      人群低 35%；纯合者的白细胞对巨噬细胞嗜性毒株高度抵抗，CCR5 是原发 HIV-1 毒株的主要辅助受体。
+    population: >-
+      gnomAD 东亚约 0.06%，1000 Genomes 汉族和日本样本中未检出；欧洲人群约 11%。
+    eas_af: {rs333: 0.0006}
+    pmids: [8751444]
+    sensitive: false
 
   # ------------------------------------------------------------------ hereditary / carrier
   - id: hfe

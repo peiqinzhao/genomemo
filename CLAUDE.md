@@ -355,8 +355,8 @@ Run `uv run genomemo tables` for the live list. Core tables:
     the docstring of `mito.py`: quote the numbers from there. No real carrier of m.1555A>G or m.1494C>T was in
     any data, the public DNA is from cell lines, and no laboratory heteroplasmy level was available. Not
     covered: large mtDNA deletions, mtDNA copy number, shares below 10%, tissues other than the one sequenced.
-- `traits` (per sample): `genomemo traits run <id>` evaluates `panels/traits.yaml` (37 entries in 8
-  categories: single sites and multi-site haplotype rules such as APOE, TAS2R38, UGT1A1)
+- `traits` (per sample): `genomemo traits run <id>` evaluates `panels/traits.yaml` (56 entries in 9
+  categories: single sites and multi-site haplotype rules such as APOE, TAS2R38, UGT1A1, ABO)
   through `genotype_sites`.
   - `status`: read | phase_assumed (only one named diplotype fits; the assumption is in
     `notes`) | ambiguous (several fit) | other_haplotype | unknown | other_allele |
@@ -364,7 +364,12 @@ Run `uv run genomemo tables` for the live list. Core tables:
   - Phase: when every heterozygous site of a multi-site rule is phased in one set and that phase can be relied
     on (the `phase` bullet above), the status is `read` with a note naming the source, or `other_haplotype`.
     Otherwise the unphased rules apply; read-backed phase that is not relied on only adds a note.
-  - `sensitive` rows (APOE, RNF213) are not shown unprompted.
+  - `sensitive` rows (APOE, RNF213, and the two LRRK2 Parkinson's risk variants G2385R and R1628P) are not shown
+    unprompted. The LRRK2 entries are population statements (odds ratio about 2, most carriers never develop the
+    disease, nothing to do about it without symptoms), never a personal probability.
+  - The ABO group and FUT2 secretor status (category `blood_type`) are inferred from three and two sites: never a
+    blood-type test, never for transfusion or pregnancy care (every reading says so). Subtypes (A2, weak
+    alleles), hybrid alleles, O alleles without c.261delG and the Rh group cannot be seen.
   - After any panel edit `genomemo traits validate` must pass (REF vs FASTA, rsID vs stored allele;
     palindromic sites are listed for a hand check). The GRCh38 reference allele is sometimes
     the "variant" one (ADH1B rs1229984, APOA5 rs662799, TAS2R38), so readings are keyed by what
