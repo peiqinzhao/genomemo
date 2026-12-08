@@ -19,7 +19,7 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 </tr>
 </table>
 
-![多基因评分：这份基因组在 512 位东亚参考者里的位置](docs/screenshots/prs.png)
+![多基因评分：这份基因组在 500 位东亚参考者里的位置](docs/screenshots/prs.png)
 
 *截图里的是公开的测试样本 GIAB HG005（Genome in a Bottle 的汉族男性基准数据），不是任何使用者的基因组。*
 
@@ -28,8 +28,10 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 - **这不是临床检测，也不是医疗器械。** 它是给个人探索自己基因组用的软件，用于学习和研究，没有经过临床验证。
 - **「没查到」不等于「没有」。** VCF 只记录和参考基因组不同的位置。某个位置没有记录，只有在它「测得到」时才能说你和参考序列一样，
   否则答案是「无法判断」。这个项目的所有结果都区分这两种情况，无法判断的从不写成「正常」。
-- **有些东西它看不到**：大片段的缺失和重复、重复序列扩增、有近似拷贝的基因（如 PMS2、CYP21A2）。只有变异列表（VCF）、
-  没有原始读段（CRAM）时，CYP2D6 和 HLA 分型、SMN1 拷贝数、α-地中海贫血的缺失、GBA1 里被假基因遮住的变异也看不到。
+- **有些东西它看不到**：大片段的缺失和重复（测序公司另给的结构变异文件可以导入并挑出值得留意的线索，但短读长只找得到真实变化的一半左右）、很长的重复序列扩增的确切长度、
+  有近似拷贝的基因（如 PMS2、CYP21A2）。只有变异列表（VCF）、
+  没有原始读段（CRAM）时，CYP2D6 和 HLA 分型、SMN1 拷贝数、α-地中海贫血的缺失、GBA1 里被假基因遮住的变异、
+  CYP2A6 等四个基因的整基因缺失、亨廷顿病和脆性 X 这类重复序列扩增也看不到。
   这些地方没有发现，不代表没有问题：在 GBA1、PMS2、CYP21A2 与假基因几乎相同的区段里，没有记录一律读成「无法判断」。
   详见[路线图](ROADMAP.md)。
 - **风险是对人群说的，不是对你个人的预测。** 携带某个变异、处在某个分位，多数时候并不意味着会得病。
@@ -45,8 +47,8 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 | 页面 | 内容 |
 |---|---|
 | 报告（首页） | 给没有遗传学背景的人看的概览。每条先说对你意味着什么，再说有多确定（确定 / 比较确定 / 仅是线索；无法判断的单列）。由固定规则生成，不用 AI，可以打印带给医生 |
-| 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级。线粒体 DNA 单独一节：那里看的是带有某个变异的拷贝占多大比例 |
-| 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异。全部只是线索，不是诊断 |
+| 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级。另有「携带者筛查」一节：按 ACMG 推荐的 113 个基因逐个回答是不是携带者，并写明每个基因测到了多少、哪些变异类型看不到。线粒体 DNA 单独一节：那里看的是带有某个变异的拷贝占多大比例 |
+| 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异。全部只是线索，不是诊断；落在读段难以准确定位的区域（片段重复等）里的自动降一级 |
 | 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它；数据里有线粒体时，MT-RNR1（氨基糖苷类抗生素致聋）也一并交给它 |
 | 性状 | 37 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、几种常见遗传病位点等，每条带证据等级 |
 | 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份。另有母系（线粒体 DNA）和父系（Y 染色体）单倍群：各代表一条祖先线 |
@@ -88,7 +90,7 @@ uv sync
 uv run genomemo setup              # 下载参考序列和知识库（约 23 GB），建好所有样本共用的表；中断后重跑会接着下
 uv run genomemo setup --ancestry   # 可选：再下载 1000 Genomes（3.7 GB）并建祖源参考
 uv run genomemo prs fetch          # 可选：多基因评分的权重文件（61 MB，来自 PGS Catalog）；需要先建好祖源参考
-uv run genomemo prs build          # 约 80 秒，峰值内存 2.2 GB
+uv run genomemo prs build          # 约 80 秒，峰值内存 2.6 GB
 ```
 
 **3. 用公开的测试基因组试一遍**
@@ -125,7 +127,8 @@ uv run genomemo serve   # http://127.0.0.1:8765
 2. 在 `data/samples.toml` 里登记 `vcf`、`sex`，再加下面两项之一：
    - `callable_bed`：测序公司给的「哪些区域测得到」的 BED 文件；
    - `cram`：原始读段。程序会从它算出可评估区域，并做下面「需要读段的分析」。
-3. `uv run genomemo pipeline <样本名>`。
+3. 可选：测序公司另给了结构变异（SV）和拷贝数（CNV）的 VCF 时，登记为 `sv_vcf` 和 `cnv_vcf`。程序会导入它们，并挑出值得留意的线索（见下）。
+4. `uv run genomemo pipeline <样本名>`。
 
 ```toml
 [me]
@@ -134,6 +137,15 @@ sex = "male"
 vcf = "raw/me/me.vcf.gz"
 cram = "raw/me/me.cram"
 ```
+
+结构变异和拷贝数文件：`genomemo ingest sv <样本名>` 把两个文件读成表（`sv`、`sv_genes` 等），标出每个事件碰到哪些基因、
+在人群里多常见、有多可信；`pipeline` 会自动运行它，每个样本一两秒。人群频率和 ClinGen 区域要先下载并建表（共 3.5 GB，
+其中 1000 Genomes 那份很慢，约一小时）：依次 `genomemo fetch clingen_regions`、`genomemo fetch gnomad_sv`、`genomemo fetch 1kg_sv`，
+再 `genomemo ingest sv-reference`；不下载也能导入，只是没有频率。
+导入之后，`genomemo candidates sv <样本名>`（`pipeline` 会自动运行，不到 1 秒）从中挑出落在已知致病基因编码区、在人群中不常见、
+检测比较可靠的缺失、重复和插入，显示在「罕见变异线索」页的「大片段变化」一节和报告里。它们全部只是线索，不是诊断；
+在 91 个公开基因组上试过，没有一人得到最高一级的线索。
+短读长只找得到一半左右的真实结构变异，所以表里没有记录不说明没有。规则和检验数字见 [ROADMAP.md](ROADMAP.md)。
 
 为什么需要这两项之一：VCF 只列出和参考序列不同的地方。没有可评估区域，程序无法区分「和参考序列一样」和「没测到」，
 所有「未携带」都会变成「无法判断」。目前只支持 GRCh38，CRAM 必须是按这份参考序列比对的（程序会核对校验和）。
@@ -148,18 +160,31 @@ cram = "raw/me/me.cram"
 | `genomemo reads smn <id>` | SMN1、SMN2 各有几份拷贝：脊髓性肌萎缩症（SMA）的携带者筛查 | SMNCopyNumberCaller | 半分钟 |
 | `genomemo reads hba <id>` | α-地中海贫血的基因缺失：-α3.7、-α4.2、--SEA 等 | 只需要 samtools | 1 秒 |
 | `genomemo reads gba1 <id>` | GBA1（戈谢病）：被假基因 GBAP1 遮住、VCF 常常漏掉的致病变异（L444P、重组型等） | Gauchian | 约 1 分钟 |
+| `genomemo reads genedel <id>` | 东亚人里常见的四个整基因缺失：CYP2A6（\*4）、GSTM1、GSTT1、UGT2B17 各有几份 | 只需要 samtools | 2 秒 |
+| `genomemo reads repeats <id>` | 重复序列扩增：亨廷顿病、脆性 X 综合征、强直性肌营养不良等 23 个位点的重复次数 | ExpansionHunter | 13 秒 |
+| `genomemo reads phase <id>` | 读段定相：挨得很近的两个杂合变异是在同一份拷贝上，还是两份拷贝上各一个 | WhatsHap | 全基因组约 1 小时（三条染色体同时算） |
 
 `genomemo pipeline` 在样本有 `cram` 时会自动跑这几步；哪个工具没装就跳过并提示，对应的结果保持「没能判定」。
 CYP2D6 和 HLA-A、HLA-B 的结果会交给 PharmCAT，所以可待因、他莫昔芬、卡马西平、别嘌醇这些药的建议才出得来。
 SMN1、α-地中海贫血和 GBA1 的结果出现在报告的「携带者状态」一节：查到的列为携带者；没查到的写明「没有发现」以及这一项查不到什么；
 定不出来就是「无法判断」，从不写成正常。GBA1 的致病变异同时是帕金森病的风险因素；这一点单独成条、默认隐藏，
 由读报告的人决定看不看，条目里只有人群数字，不给个人概率。
+四个整基因缺失的结果列在报告「用药」一节的末尾，只作为信息，不计入统计：这些缺失在东亚人里很常见，不是疾病，
+其中只有 UGT2B17 两份都缺失这一种情况，有一条写给医生的提示（抗肿瘤药 belzutifan，来自 FDA 的表和美国说明书）。
+重复序列扩增的结果在报告「与健康相关的发现」一节的末尾：读段完整跨过的等位基因给出次数，更长的只说「至少多少次」；
+超出正常范围的一律只算线索（没有经实验室确认的扩增可以用来检验这个方法），「没有看到变长」也写明它排除不了什么。
+23 个位点里有 16 个对应目前没有办法阻止病程的成年发病神经系统疾病（如亨廷顿病），这些位点无论结果如何都默认隐藏，由读报告的人决定看不看。
+读段定相的结果由临床筛查、罕见变异线索和性状面板使用：同一个隐性遗传基因里有两个致病变异时，能分清「在同一份拷贝上，只是携带者」
+和「两份拷贝上各一个，符合发病条件」。它只在可靠的范围内下结论（相距不到 500 个碱基的两个单碱基变异）；
+含插入缺失或相距更远的只给一句提示，判定仍是「相位未知」。同一个基因里的两个变异通常相距更远，所以多数时候答案还是未知。
 
 这些结果是从读段推断的，不是临床检测：报告里最多标「比较确定」，涉及用药决定前需要由临床实验室确认。
 准确度是在公开样本上测的，写在各模块文件开头（`src/genomemo/reads/*.py`）：可评估区域对 SNV 接近测序公司自己的 gVCF，
 对插入缺失差一些；CYP2D6 和 HLA 各自对照了公开的参考分型；SMN1 对照了公开样本的实验室结果（MLPA）；
-α-地中海贫血的缺失对照了同一批人的长读长测序；GBA1 对照了公开样本的完整组装序列和一篇论文里经长读长确认的结果。
-后三项都在两种比对软件（DRAGEN、BWA-MEM）的数据上各跑了一遍。
+α-地中海贫血的缺失对照了同一批人的长读长测序；GBA1 对照了公开样本的完整组装序列和一篇论文里经长读长确认的结果；
+整基因缺失对照了公开样本的完整组装序列和 GeT-RM 的实验室分型。
+重复序列的次数对照了公开样本的长读长组装序列和三口之家。
+后五项都在两种比对软件（DRAGEN、BWA-MEM）的数据上各跑了一遍。读段定相对照的是一个公开三口之家里父母的基因型。
 
 外部工具由你自己安装，本项目不附带也不修改它们（Cyrius 的许可只允许个人和非商业使用，见 `DATA_SOURCES.md`）：
 
@@ -176,6 +201,13 @@ uv pip install --python data/tools/smncopynumbercaller/venv/bin/python numpy sci
 git clone --depth 1 --branch v1.0.2 https://github.com/Illumina/Gauchian data/tools/gauchian/v1.0.2
 uv venv --python 3.13 data/tools/gauchian/venv
 uv pip install --python data/tools/gauchian/venv/bin/python numpy scipy statsmodels pysam
+# ExpansionHunter 5.0.0（这个版本的 LICENSE.txt 是 Apache-2.0；macOS 版是 x86_64 程序，Apple 芯片上需要 Rosetta 2；Linux 用 linux_x86_64 的包）
+mkdir -p data/tools/expansionhunter
+curl -L -o data/tools/expansionhunter/eh.tar.gz https://github.com/Illumina/ExpansionHunter/releases/download/v5.0.0/ExpansionHunter-v5.0.0-macOS.tar.gz
+tar xzf data/tools/expansionhunter/eh.tar.gz -C data/tools/expansionhunter
+# WhatsHap（MIT；PyPI 上没有 macOS 的预编译包，会在本机编译，需要 C++ 编译器）
+uv venv --python 3.13 data/tools/whatshap/venv
+uv pip install --python data/tools/whatshap/venv/bin/python whatshap==2.8
 ```
 
 HLA 分型第一次运行时会下载 IPD-IMGT/HLA 的等位基因库，并按校验和从 EBI 取回 CRAM 参考序列里的 HLA 等附加序列
@@ -354,11 +386,11 @@ uv run genomemo mcp                        # MCP 服务
 uv run pytest                              # 测试（只用合成数据）
 ```
 
-单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba`、`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint`、`genomemo screen`、
-`genomemo candidates run`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|haplogroups`、`genomemo prs fetch|validate|build|run`。
+单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|phase`、`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`、`genomemo screen`、
+`genomemo candidates run|sv`、`genomemo carrier run|validate`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|haplogroups`、`genomemo prs fetch|validate|build|run`。
 
 可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、
-`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`、`GENOMEMO_SMNCOPYNUMBERCALLER`、`GENOMEMO_HAPLOGREP`、`GENOMEMO_YLEAF`，以及可选数据的位置 `GENOMEMO_GNOMAD_MT`。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
+`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`、`GENOMEMO_SMNCOPYNUMBERCALLER`、`GENOMEMO_GAUCHIAN`、`GENOMEMO_EXPANSIONHUNTER`、`GENOMEMO_WHATSHAP`、`GENOMEMO_HAPLOGREP`、`GENOMEMO_YLEAF`，以及可选数据的位置 `GENOMEMO_GNOMAD_MT`。读段定相同时算几条染色体由 `GENOMEMO_PHASE_JOBS` 决定（每条最多约 2 GB 内存）。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
 
 ## 在 Linux 上
 

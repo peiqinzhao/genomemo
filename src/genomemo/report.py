@@ -4,7 +4,7 @@
 
 Rule-built and deterministic: the same lake gives the same JSON (no timestamps, no network, no
 LLM). It only composes what other modules already wrote: `findings`, `pgx_genes`, `pgx_drugs`,
-`traits`, `candidates`, `ancestry`, `prs`, `calls` / `callable` and `sources`. Curated wording the lake lacks (glossary, what a
+`traits`, `candidates`, `sv_leads`, `ancestry`, `prs`, `calls` / `callable` and `sources`. Curated wording the lake lacks (glossary, what a
 pharmacogene does, Chinese drug names) lives in `panels/plain_language.yaml`.
 
 Rules (the project's core, see CLAUDE.md "How to write the answer")
@@ -56,6 +56,69 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                counted in one line. Each item says the variant is a lead for a clinical
                geneticist, not a diagnosis, and that without matching symptoms in the person or
                the family it usually means little.
+  sv_leads     rows of `sv_leads` (`genomemo candidates sv`): the provider's deletions, duplications and insertions
+               read against disease genes and ClinGen regions; a block of its own, `report["sv_leads"]`. Always
+               仅是线索, whatever the tier: the call comes from short reads and its effect is inferred by rule. At
+               most two items, from tiers lead and look, one per event with its genes listed; carrier and weak rows
+               are counted in one line. The block keeps its own counts (never added to `leads`); its items count as
+               hints in the summary, like the candidates' items. Only tier lead may enter the top list, at the rank
+               of a candidate lead. A small variant in the same recessive gene is "phase unknown", never compound
+               heterozygous; one written homozygous inside the deleted stretch is said to sit on the copy that is
+               left (both copies affected if both calls are right), still at the row's tier. Every item names how a clinical laboratory would confirm it (CMA, MLPA, long reads).
+               Ran with nothing to show: "nothing found in what could be assessed" with the detection rates of
+               the import's validation beside it, never "no structural variant". Files registered but not imported
+               or not interpreted: `not_run` with the commands. No SV or CNV file registered: the block is absent
+               (None) and the blind spot on copy number says so.
+
+  repeats      repeat expansions sized from the reads (`repeats`, from `genomemo reads repeats`) are a block of the
+               health section, `report["repeats"]`. A locus where every allele was read as normal is listed as
+               "no expansion seen" (`clear`), 比较确定 at most, with what that does not rule out (a long expansion
+               can be missed; two alleles that look alike). Anything else is an item and 仅是线索 whatever the
+               size, because no laboratory-confirmed expansion was available to validate the method: `finding`
+               (an allele read across and sized in the reduced-penetrance or full range), `unclear` (an allele
+               that could not be sized and may lie there: "at least N", never a number), `info` (intermediate:
+               the person is usually not affected), `unknown` (no_call, never normal). Only a non-sensitive
+               `finding`, `unclear` or `unknown` is counted, and only a non-sensitive full-range `finding` can
+               enter the top list (not one expanded allele of a recessive locus, which is worded as possible
+               carrier status). A sensitive locus (adult-onset neurodegeneration without a treatment that
+               changes its course: HTT and others, flagged in panels/repeats.yaml) is hidden by default whatever
+               its result, clear ones included, and is outside the counts whether shown or not, so that neither
+               a count nor a list gives a result away. Every item says such results are common in healthy
+               people (the validation cohort's own count) and asks for a clinical laboratory before anything
+               is decided; a sensitive one suggests genetic counselling before the confirming test. Not run:
+               absent from the page, named in the blind spots and next steps.
+
+  gene copies  the four genes that are often deleted outright (`gene_copies`: CYP2A6, UGT2B17, GSTM1, GSTT1,
+               from `genomemo reads genedel`) are a block of the drug section, `report["gene_copies"]`. They are
+               information, not findings: none is counted, none enters the top list, and no sentence calls a
+               deletion a disease. A called copy number is 比较确定 at most, a low_confidence one 仅是线索
+               with the module's reasons in plain words, a no_call 无法判断 and never "two copies". Zero
+               copies reads "no enzyme", one copy "less, not none", two copies "no whole-gene deletion",
+               which does not cover small variants inside the gene. A frequency names where it was counted;
+               a disease association carries its effect size, the populations and PMIDs and says it does
+               not predict one person; only UGT2B17 at zero copies has something to tell a doctor
+               (belzutifan, from the FDA table and the US label). Drug names stay in English (no name
+               confirmed in an NMPA document). More than two copies is always a hint. Not run is absent
+               from the page and named in the blind spots and next steps, never worded as a negative.
+
+  phase        two variants of one recessive gene that the screen places on different copies
+               (`two_variants_in_trans`) are one health item, worded as "one on each copy" with how that is
+               known (the reads, or the VCF's phase) and a request to confirm the phase too; on the same
+               copy (`two_variants_in_cis`) they are one carrier item. Both are 比较确定 at most: phase is an
+               inference. Unknown phase keeps the wording that asks for the parents or a phase-aware test;
+               when the reads only suggest an arrangement (`phase_hint`: a pair they often get wrong) the
+               item says so as a clue and stays unknown. The blind spots carry one entry on phase
+               (`_phase_spot`): how far it reaches and whether the reads were used; not run is named there
+               and in the next steps.
+  alpha globin a variant the screen places opposite an alpha-globin deletion (`pattern`
+               over_alpha0_deletion | over_alpha_plus_deletion) is worded by both chromosomes: the VCF wrote
+               "two copies" and there is one; with both genes gone on the other chromosome it is the
+               genotype of non-deletional haemoglobin H disease (a health item that asks for a blood count,
+               haemoglobin analysis and clinical confirmation; its severity sentence follows the summary of
+               GeneReviews "Alpha-Thalassemia", PMID 20301608, revised 2026-04-23), with one gene gone it sits in the carrier
+               section (two of four genes, mild for the person, what matters is the partner). Both are
+               比较确定 at most, because the deletion is inferred from the reads, and the `hba` item points
+               to them.
 
   reads        carrier checks made from the reads (`smn`: SMN1 copy number; `hba`: alpha-thalassaemia
                deletions; `gba1`: Gaucher-disease variants that the pseudogene GBAP1 hides; one row per
@@ -84,6 +147,14 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                chromosome with a triplication on the other); extra genes alone are not a finding; no
                gene at all is never believed and reads 无法判断. A sample with no row says nothing here
                and stays in the blind spots.
+
+  carrier list the stored result of `genomemo carrier run` (table `carrier_screen`, one row per gene of the ACMG
+               Tier 3 list) adds one line to the carrier section (`carrier.screen`): genes per status with a link
+               to the 临床发现 page (`/findings#carrier`), worded by `carrier_plain.report_line`. It adds no item,
+               changes no count and enters no top list: every carrier result in it is already an item of this
+               section or the health section, worded there. A carrier item of this section in a gene the list does
+               not hold is named as outside the list, so a count of 0 never reads as contradicting it. Sensitive rows (FMR1 when the repeats were sized) are
+               left out of its numbers. Not run: the line names the command and says it is not a result.
 
   mito         mitochondrial DNA (`mito`, `mito_variants`, written by `genomemo mito run`). A chrM call is a
                share of reads, so nothing here is worded as one or two copies. A ClinVar P/LP variant of
@@ -143,6 +214,7 @@ from typing import Any
 
 import yaml
 
+from . import phasing
 from .config import CHROMS, ROOT
 from .pgx.parse import DEFAULT_PHENOTYPES
 from .queries import _rows, has_table
@@ -390,7 +462,49 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
     todo = ACT_TODO if tier == "act" else LOOK_TODO
     caveats: list[str] = []
 
-    if tier == "carrier":
+    if pattern in ("over_alpha0_deletion", "over_alpha_plus_deletion"):
+        # one copy of the variant opposite a deletion the reads show: the wording follows both chromosomes
+        deletion = next((m.group(1) for r in reasons if (m := re.search(r"lacks this stretch \((\S+),", r))), "一个缺失")
+        level = min(level, 2)  # it rests on a deletion inferred from the reads
+        seen = (f"变异列表把这个变异写成了“两份”，其实只有一份：另一条染色体上这一段整个缺失了（{deletion}，"
+                "见“携带者状态”里的 α-地中海贫血一项），读段里只剩下带变异的那一条，所以看起来像两份。")
+        caveats.append("“只有一份”依据的是从原始测序读段推断出的缺失，不是临床检测；缺失和点突变都需要由临床实验室确认。")
+        if pattern == "over_alpha0_deletion":
+            title = f"{gene} 基因：一条染色体带{sig}变异，另一条染色体上两个 α 基因都缺失"
+            what = (f"{seen}两者合起来，四个 α 珠蛋白基因里有三个不能正常工作，这是血红蛋白 H 病（非缺失型）的基因型。"
+                    "血红蛋白 H 病的轻重差别很大：多数人平时没有明显不适、不需要治疗，有的人成年后或体检时才被发现，"
+                    "感染或用了某些氧化性药物时可能出现急性溶血；带点突变的这一型可能更重一些，其中一部分人需要输血"
+                    "（GeneReviews“Alpha-Thalassemia”，PMID 20301608）。这不等于一定已经患病或会发病：需要医生结合"
+                    "血常规和血红蛋白分析判断。")
+            todo = ("带着这份报告咨询血液科医生或遗传咨询师：先查血常规和血红蛋白分析，再由临床实验室同时确认缺失和点突变。"
+                    "有生育计划时，伴侣也需要做 α-地中海贫血的基因检测。")
+        else:
+            title = f"{gene} 基因：一条染色体带{sig}变异，另一条染色体少一个 α 基因"
+            what = (f"{seen}两者合起来，四个 α 珠蛋白基因里有两个受影响，分别在两条染色体上。{HBA_SELF_MILD}"
+                    "它主要和生育有关：每个孩子会得到其中一条染色体；如果伴侣带有“一条染色体上两个 α 基因都缺失”的类型"
+                    "（例如 --SEA），孩子有可能患血红蛋白 H 病。")
+            todo = ("有生育计划时，把这一条和 α-地中海贫血的结果一起告诉医生或遗传咨询师，伴侣可以做 α-地中海贫血的基因检测。"
+                    "这个结果本身也需要先在临床实验室确认。")
+    elif pattern in ("two_variants_in_trans", "two_variants_in_cis"):
+        # which copy each variant is on was read from the reads (or the VCF's phase): an inference, so 比较确定 at most
+        level = min(level, 2)
+        how = ("这一点是从原始测序读段直接读出来的：有读段同时盖住这两个位置" if f.get("phase_source") == "reads"
+               else "这一点来自变异列表里自带的[[phase|相位]]信息")
+        if pattern == "two_variants_in_trans":
+            title = f"{gene} 基因：两个{sig}变异，分别在两份拷贝上"
+            what = (f"你在 {gene} 基因中有两个被报告为[[pathogenic|{sig}]]的变异，而且它们分别在两份拷贝上（{how}）。"
+                    f"{c_it}是[[recessive|隐性遗传]]的，两份拷贝各有一个致病变异，符合发病条件。"
+                    "这不等于一定已经患病或会发病：是否发病、轻重如何，需要医生结合症状和检查判断。")
+            todo = ACT_TODO + "两个变异是否真的分处两份拷贝，也要由临床实验室确认（常用的办法是检测父母）。"
+        else:
+            title = f"{gene} 基因：携带者（两个{sig}变异在同一份拷贝上）"
+            what = (f"你在 {gene} 基因中有两个被报告为[[pathogenic|{sig}]]的变异，它们在同一份拷贝上（{how}），"
+                    f"另一份拷贝上没有发现致病变异。{c_it}是[[recessive|隐性遗传]]的，所以你是[[carrier|携带者]]，"
+                    "通常不影响你自己的健康。它和生育有关："
+                    f"如果伴侣也携带 {gene} 基因的致病变异，每个孩子有 1/4 的概率患病。")
+            todo = (f"如有生育计划，可以告诉医生或遗传咨询师，考虑让伴侣做 {gene} 基因的携带者检测。"
+                    "这个结果本身也需要先在临床实验室确认。")
+    elif tier == "carrier":
         title = f"{gene} 基因：携带者"
         what = (f"你携带一份{c_of}[[pathogenic|{sig}]]变异。这种病是[[recessive|隐性遗传]]的，"
                 "两份拷贝都有致病变异才会发病，所以它通常不影响你自己的健康。它和生育有关："
@@ -435,6 +549,11 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
         what = (f"你在 {gene} 基因中有 {n_in_gene} 个被报告为[[pathogenic|{sig}]]的变异。{c_it}是[[recessive|隐性遗传]]的："
                 "如果这些变异分别在两份拷贝上，就符合发病条件；如果在同一份拷贝上，你只是[[carrier|携带者]]。"
                 "这份数据分不清是哪一种（[[phase|相位]]未知）。")
+        if f.get("phase_hint"):
+            # the reads phase this pair, but it is of a kind they get wrong too often to rely on (phasing.py)
+            where = "分别在两份拷贝上" if f["phase_hint"] == "trans" else "在同一份拷贝上"
+            what += (f"原始测序读段提示它们{where}，但这一对变异里有插入或缺失，或者相距较远，"
+                     "读段在这种情况下判断错的比例有百分之几，所以这里只把它当作线索，不当作结论。")
         todo = "咨询医生或遗传咨询师。检测父母，或用能读出相位的测序方法，可以分清这两种情况。"
     elif tier == "act" and f.get("acmg_rule_met"):
         title = f"{gene} 基因：符合 ACMG 主动报告条件的{sig}变异"
@@ -461,7 +580,8 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
     variant = f"{f['chrom']}:{f['pos']} {f['ref']}>{f['alt']}"
     q = f"/variant?chrom={f['chrom']}&pos={f['pos']}&ref={f['ref']}&alt={f['alt']}"
     return {
-        "id": f"finding:{gene}:{variant}" if pattern != "two_variants_phase_unknown" else f"finding:{gene}:two",
+        "id": (f"finding:{gene}:two" if pattern in ("two_variants_phase_unknown", "two_variants_in_trans",
+                                                    "two_variants_in_cis") else f"finding:{gene}:{variant}"),
         "kind": "finding",
         "section": "carrier" if tier == "carrier" else "health",
         "tier": tier,
@@ -474,12 +594,26 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
         "sensitive": False,
         "facts": {
             "gene": f.get("gene"), "condition": cond, "conditions": conds, "copies": copies or None,
-            "sig": f.get("sig"), "stars": stars, "rsid": f.get("rsid"), "variant": variant,
+            "sig": f.get("sig"), "stars": stars, "rsid": f.get("rsid"), "variant": variant, "pattern": pattern,
         },
         "links": [_link(f"/findings#tier-{tier}", "临床发现页"),
                   *([_link(f"/gene/{f['gene']}", f"{f['gene']} 基因页")] if f.get("gene") else []),
                   _link(q, "位点详情")],
     }  # fmt: skip
+
+
+def _carrier_screen_line(con, sample: str, items: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One line about the gene-by-gene carrier screen (docstring, "carrier list"): no item, no count. A carrier
+    item of this section in a gene the list does not hold is named, so "0" never reads as contradicting it."""
+    from .carrier import stored
+    from .carrier_plain import report_line
+
+    got = stored(con, sample)
+    if got is None:
+        return {"status": "not_run", "command": f"uv run genomemo carrier run {sample}",
+                "text": "按 ACMG 推荐的基因清单逐个查携带者状态的这一步还没有运行：这不是结果。"}  # fmt: skip
+    genes = [str((i.get("facts") or {}).get("gene") or "") for i in items or []]
+    return {"status": "ok", "text": report_line(got[0], genes), "link": _link("/findings#carrier", "临床发现页的携带者筛查")}
 
 
 def _findings_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
@@ -898,6 +1032,12 @@ def _add_reads_checks(fparts: dict[str, Any], checks: list[dict[str, Any]]) -> N
                        for i in fparts[name].get("items") or []):
                     c["caveats"].append(f"“{zh}”一节里还有一条从变异列表读出来的 GBA1 条目。两条很可能说的是同一个变异，"
                                         "不要当成两个。")
+        if c["id"] == "reads:hba":
+            for name in ("health", "carrier"):
+                for i in fparts[name].get("items") or []:
+                    if str((i.get("facts") or {}).get("pattern") or "").startswith("over_alpha"):
+                        c["caveats"].append(f"变异列表里还有一个 {i['facts']['gene']} 基因的点突变，它在没有缺失的那条染色体上。"
+                                            "两条要合起来看：见同一份报告里的“" + i["title"] + "”。")
         part = fparts["health"] if c["section"] == "health" else carrier
         if c["state"] in ("carrier", "finding") and part.get("status") == "ok":
             part["items"].append(c)
@@ -1085,6 +1225,8 @@ LEAD_CAVEATS = (  # (reason code prefix, plain wording); one line per prefix fou
     ("gnomad_homozygotes", "人群数据库里有人两份拷贝都带有它，说明它未必致病。"),
     ("gnomad_site_filtered", "人群数据库认为这个位置的检测容易出错。"),
     ("pseudogene_or_cnv_gene", "这个基因有几乎相同的“复制品”或常见的拷贝数变化，短读长测序在这里容易出错。"),
+    ("hard_to_map", ("它所在的这一小段在基因组里另有几乎相同的序列，测序读段容易被放错位置而看起来像一个变异；"
+                     "在一份公开基因组上，这类位置的罕见变异大约三个里有两个是这样的假象。")),
     ("clinvar_benign_no_criteria", "[[clinvar|ClinVar]] 中有人把它报为良性，但没有说明依据。"),
     ("lof_constrained_gene", "支持“少一份就可能致病”的主要是人群统计（这个基因的失效变异在人群中明显偏少），而不是病例证据。"),
     ("clingen_hi_little_or_no_evidence", "ClinGen 评估过这个基因：少一份正常拷贝就致病的证据很少或没有。"),
@@ -1183,7 +1325,7 @@ def _leads_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
     items = [_lead_item(r) for r in shown[:LEADS_TOP_N]]
     parts = []
     if counts["lead"] + counts["look"] > len(items):
-        parts.append(f"另有 {counts['lead'] + counts['look'] - len(items)} 条同类线索")
+        parts.append(f"{counts['lead'] + counts['look'] - len(items)} 条同类线索")
     if counts["carrier"]:
         parts.append(f"{counts['carrier']} 条只是隐性遗传病的[[carrier|携带者]]状态")
     if counts["check"]:
@@ -1200,6 +1342,218 @@ def _leads_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
                   "影响基因调控、不改变读码的插入缺失和大片段变化都不在其中。"),
         "empty": "在能评估的范围内，没有找到值得留意的这类线索。这不等于没有风险。",
         "links": [_link("/leads", "罕见变异线索页")],
+    }  # fmt: skip
+
+
+# --------------------------------------------------------------------------- structural-variant leads
+
+SV_LEADS_TOP_N = 2
+SV_DETECTION = ("短读长测序找大片段变化的能力有限：在公开基因组的验证中，可信的调用只找到了 300 个碱基到 1 万个碱基的"
+                "真实缺失的大约三分之二，1 万个碱基以上的约三分之一，插入不到四成。")  # fmt: skip
+SV_CONFIRM = "如果要确认，临床实验室可以用染色体微阵列（CMA）、MLPA 或长读长测序复核。"
+SV_EFFECT = {
+    "whole_gene": "整个基因都在缺失的范围内",
+    "frameshift": "缺掉的外显子会打乱其后的遗传密码（移码），预计会使这一份基因失去功能",
+    "most_of_coding": "缺掉了编码蛋白质的大部分序列，预计会使这一份基因失去功能",
+    "cds_start_removed": "缺掉了蛋白质的起始部分，预计会使这一份基因失去功能",
+    "in_frame": "只缺了一个或几个[[exon|外显子]]，而且不打乱其后的遗传密码，蛋白质可能仍保留部分功能",
+    "cds_end_removed": "缺掉的是基因的末端，蛋白质可能只是短了一截",
+    "frame_unknown": "缺失的一端落在[[exon|外显子]]里，是否打乱其后的遗传密码无法判断",
+    "insertion": "一段插入的 DNA 落在基因编码蛋白质的序列里，可能打断这个基因",
+    "whole_gene_duplicated": "整个基因多了一份",
+    "region": "这段染色体上的多个基因都受影响",
+}  # fmt: skip
+SV_CAVEATS = (  # (reason code prefix, plain wording)
+    ("in_frame", "缺失不打乱读码，蛋白质可能仍有部分功能，影响可能比预测的小。"),
+    ("cds_end_removed", "缺的是基因末端，影响可能比预测的小。"),
+    ("last_exon_only", "缺的只是最后一个外显子，细胞可能仍然能做出大部分蛋白质。"),
+    ("frame_unknown", "缺失的边界落在外显子里，是否打乱读码无法判断。"),
+    ("insertion_effect_uncertain", "插入是否真的破坏基因，比缺失更难判断；而且插入的长度和内容只能部分读出。"),
+    ("insertion_zygosity_uncertain", "插入写成“两份拷贝都有”时常常不准：验证中约十分之一到四分之一其实只在一份拷贝上。"),
+    ("population_homozygotes", "人群数据库里有人两份拷贝都带有这个变化，说明它未必致病。"),
+    ("pseudogene_or_cnv_gene", "这个基因有几乎相同的“复制品”，短读长测序在这里容易出错。"),
+    ("not_in_population_sets", ("两个人群数据库里都没有找到同样的变化。这不说明它罕见：每个人都有约 3,200 个可信的结构变异"
+                                "在两个数据库里都找不到，其中有常见变化被写成了不同的边界，也有检测假象。")),
+    ("common_site_nearby", "紧挨着它有一个大小相近、在人群中常见的同类变化，它很可能就是那个常见变化，只是边界写得不同。"),
+    ("low_gq", "检测软件对这个调用的把握不高：这类调用在验证中大约八个里有一个不是真的。"),
+    ("ends_in_segdup", "它的两端都落在基因组的重复片段里，读段容易放错位置：这类调用在验证中大约七个里有一个不是真的。"),
+    ("zygosity_unknown", "文件没有说明是一份还是两份拷贝缺失，这里按一份处理。"),
+    ("second_hit_inside_deletion", ("那个小变异正好位于缺失的范围内。变异列表把它写成“两份拷贝都有”，但缺失的那一份上没有这段 DNA，"
+                                    "所以它只可能在剩下的一份上；前提是两个调用都正确。")),
+    ("small_variant_inside_deletion", ("缺失范围内有一个小变异被写成“两份拷贝都有”：缺失的那一份上没有这段 DNA，"
+                                       "它实际上只有一份。")),
+    ("region_seen_in_population", ("这个区域的同样变化在健康成年人中也能见到：这类区域的[[penetrance|外显率]]较低，"
+                                   "多数携带者没有症状。")),
+    ("lof_constrained_gene", "支持“少一份就可能致病”的主要是人群统计（这个基因的失效变异在人群中明显偏少），而不是病例证据。"),
+    ("clingen_hi_little_or_no_evidence", "ClinGen 评估过这个基因：少一份正常拷贝就致病的证据很少或没有。"),
+)  # fmt: skip
+SV_SUPPORT = {"both_callers": "两种独立的检测方法（读段断点和测序深度）都看到了它",
+              "breakpoints_only": "只有一种检测方法（读段断点）看到了它",
+              "depth_only": "只有一种检测方法（测序深度）看到了它"}  # fmt: skip
+
+
+def _size_text(n: int | None) -> str:
+    if not n:
+        return "长度不明"
+    if n >= 10_000:  # Chinese counts in 万 (10,000): 25,000 bases = 2.5 万, 2,000,000 = 200 万
+        w = n / 10_000
+        return f"约 {w:.1f} 万个碱基".replace(".0 ", " ") if w < 100 else f"约 {round(w):,} 万个碱基"
+    return f"约 {n:,} 个碱基"
+
+
+def _sv_freq_sentence(r: dict[str, Any]) -> str:
+    if r.get("freq_basis") == "matched" and r.get("af_max") is not None:
+        af = r["af_max"]
+        rate = f"约 {_pct(af, 2)}" if af >= 0.001 else f"约 1/{round(1 / af, -2):,.0f}" if af > 0 else "极低"
+        return f"在人群数据库（gnomAD-SV、1000 Genomes）中，同样的变化频率{rate}（取两库中较高的那个，含东亚人群）。"
+    if r.get("freq_basis") == "matched_without_frequency":
+        return "人群数据库里有同样的变化，但没有给出频率。"
+    return "两个人群数据库里都没有找到同样的变化；这不说明它罕见。"
+
+
+def _sv_lead_item(r: dict[str, Any]) -> dict[str, Any]:
+    genes = list(r.get("genes") or [])
+    gene = r.get("gene") or (genes[0] if genes else None)
+    region = r.get("region")
+    pattern, reasons, svtype = r.get("pattern"), list(r.get("reasons") or []), r.get("svtype")
+    name = region if pattern in ("region_deletion", "region_duplication") else (gene or "未注明基因")
+    others = [g for g in genes if g != gene]
+    gene_list = "、".join(genes[:6]) + (f" 等 {len(genes)} 个基因" if len(genes) > 6 else "")
+    change = {"DEL": "缺了一段", "DUP": "多了一段", "INS": "插入了一段 DNA"}.get(svtype, "有一处大片段变化")
+    size = _size_text(r.get("svlen"))
+    where = f"{r['chrom']}:{r['start_pos']:,}-{r['end_pos']:,}"
+    diseases = r.get("diseases") or []
+    n_dis = r.get("n_diseases") or len(diseases)
+    dis_text = (diseases[0] + (f" 等 {n_dis} 种疾病" if n_dis > 1 else "")) if diseases else "已知的遗传病"
+    moi = [m for m in (r.get("moi") or "").split(",") if m]
+    moi_text = "、".join(MOI_TEXT.get(m, m) for m in moi)
+    if pattern == "region_deletion":
+        title = f"{name}：这段染色体少了一份"
+        mean = ("ClinGen 把这个区域列为“少一份就可能致病”的反复出现的缺失区域，这次的缺失覆盖了它的大部分。")
+    elif pattern == "region_duplication":
+        title = f"{name}：这段染色体多了一份"
+        mean = ("ClinGen 把这个区域列为“多一份就可能致病”的反复出现的重复区域，这次的重复覆盖了它的大部分。")
+    elif pattern == "triplosensitive":
+        title = f"{name} 基因：整个基因多了一份"
+        mean = "ClinGen 认为这个基因多一份就可能致病，所以值得专业人员看一看。多出的一份插在哪里，这份数据看不出来。"
+    elif pattern == "biallelic":
+        title = f"{name} 基因：两份拷贝都{change}"
+        mean = "这种病是[[recessive|隐性遗传]]的，两份拷贝都受影响符合发病的条件，前提是这个调用正确。"
+    elif pattern == "hemizygous":
+        sex_chrom = "Y" if r.get("chrom") == "chrY" else "X"
+        title = f"{name} 基因（{sex_chrom} 染色体）：唯一的一份拷贝{change}"
+        mean = f"男性只有一条 {sex_chrom} 染色体，这个基因没有第二份可以替补，前提是这个调用正确。"
+    elif pattern == "two_hits_phase_unknown" and any(x.startswith("second_hit_inside_deletion") for x in reasons):
+        # The small variant lies in the deleted stretch, so it can only sit on the copy that is left: no phase question.
+        title = f"{name} 基因：一份拷贝{change}，剩下的一份上另有一个罕见小变异"
+        mean = ("这种病是[[recessive|隐性遗传]]的。那个小变异正好在缺失的范围内，只可能在剩下的那一份拷贝上："
+                "如果两个调用都正确，而且那个小变异确实致病，两份拷贝就都受影响，符合发病的条件。")
+    elif pattern == "two_hits_phase_unknown":
+        title = f"{name} 基因：一份拷贝{change}，另有一个罕见小变异，是否在同一份拷贝上未知"
+        mean = ("这种病是[[recessive|隐性遗传]]的：如果两处变化分别在两份拷贝上，就符合发病条件；如果在同一份拷贝上，"
+                "你只是[[carrier|携带者]]。这份数据分不清是哪一种（[[phase|相位]]未知）。")
+        if "second_hit_is_clinvar_plp" in reasons:
+            mean += "那个小变异是 ClinVar 已收录的致病变异，见临床筛查的结果。"
+    elif pattern == "carrier":
+        title = f"{name} 基因：一份拷贝{change}（可能是携带者）"
+        mean = "这种病是[[recessive|隐性遗传]]的：只有一份拷贝受影响时，你通常只是[[carrier|携带者]]，自己不受影响。"
+    elif pattern == "dominant_or_carrier":
+        title = f"{name} 基因：一份拷贝{change}，含义取决于具体疾病"
+        mean = ("这个基因相关的疾病有[[dominant|显性]]和[[recessive|隐性]]两种遗传方式：如果对应的是隐性的那种，"
+                "你只是[[carrier|携带者]]，通常不受影响。")
+    elif pattern == "x_linked_het":
+        title = f"{name} 基因（X 染色体）：两份拷贝中的一份{change}"
+        mean = "这是 X 连锁的基因：女性有两条 X 染色体，另一份通常能部分替补，影响因人而异。"
+    else:
+        title = f"{name} 基因：一份拷贝{change}"
+        mean = ("已知这个基因少一份正常拷贝就可能致病，所以这类变化值得专业人员看一看。"
+                if r.get("mechanism") == "lof_mechanism_established" else
+                "有一些证据表明这个基因少一份正常拷贝可能致病，但还没有定论。")
+    effect = SV_EFFECT.get(r.get("effect") or "", "影响无法判断")
+    copies = ("两份拷贝都" if r.get("copies_lost") == "both" else "唯一的一份拷贝" if r.get("copies_lost") == "only"
+              else "一份拷贝")
+    what = (f"在 {where}，你的{copies}{change}（{size}）" if svtype != "DUP" else f"在 {where}，你多了一段 DNA（{size}）")
+    what += (f"，波及 {gene_list}" if genes else "") + f"：{effect}。"
+    if pattern in ("region_deletion", "region_duplication"):
+        what += f"{mean}"
+    else:
+        what += (f"{gene} 与{_sp(dis_text)}有关" + (f"（{moi_text}）" if moi_text else "") + f"。{mean}")
+    if others and pattern not in ("region_deletion", "region_duplication"):
+        what += f"同一处变化还波及 {'、'.join(others[:5])}" + ("等" if len(others) > 5 else "") + "，见罕见变异线索页。"
+    what += "如果你和家人都没有相关的症状，这条线索的实际意义通常很小。"
+    caveats: list[str] = []
+    for prefix, text in SV_CAVEATS:
+        if any(x == prefix or x.startswith(prefix + ":") for x in reasons) and text not in caveats:
+            caveats.append(text)
+    support = SV_SUPPORT.get(r.get("support") or "", "检测方法不明")
+    sure = (f"这处变化来自测序服务商的[[cnv|结构变异]]文件，{support}。短读长测序找大片段变化不如找小变异可靠，"
+            f"而且它是否致病只是按规则推断，所以只算[[confidence_hint|线索]]。{_sv_freq_sentence(r)}")
+    return {
+        "id": f"sv_lead:{r.get('sv_id')}",
+        "kind": "sv_lead",
+        "section": "leads",
+        "tier": r.get("tier"),
+        "title": title,
+        "what": what,
+        "sure": sure,
+        "confidence": "hint",
+        "todo": LEAD_TODO + SV_CONFIRM,
+        "caveats": caveats,
+        "sensitive": False,
+        "facts": {"gene": gene, "genes": genes, "region": region, "svtype": svtype, "size": r.get("svlen"),
+                  "where": where, "copies_lost": r.get("copies_lost"), "support": r.get("support"),
+                  "condition": diseases[0] if diseases else None},
+        "links": [_link("/leads#sv", "罕见变异线索页"),
+                  *([_link(f"/gene/{gene}", f"{gene} 基因页")] if gene else [])],
+    }  # fmt: skip
+
+
+def _sv_state(con, sample: str, module: dict[str, Any], has_files: bool | None) -> str:
+    """no_files (no SV or CNV file registered and nothing imported) | not_imported | not_run | ok."""
+    from .sv_leads import has_imported
+
+    imported = bool(has_imported(con, sample))
+    if module["ran"]:
+        return "ok"
+    if not imported:
+        return "not_imported" if has_files else "no_files"
+    return "not_run"
+
+
+def _sv_leads_part(con, sample: str, module: dict[str, Any], state: str) -> dict[str, Any] | None:
+    if state == "no_files":
+        return None  # the block is absent; the blind spots say why
+    if state != "ok":
+        cmds = ([f"uv run genomemo ingest sv {sample}"] if state == "not_imported" else []) + \
+            [f"uv run genomemo candidates sv {sample}"]
+        return {"status": "not_run", "text": NOT_RUN, "command": " ; ".join(cmds)}
+    from .sv_leads import TIER_ORDER
+
+    rows = _rows(con, "SELECT * FROM sv_leads WHERE sample = ?", [sample]) if module["n_rows"] else []
+    rows.sort(key=lambda r: (TIER_ORDER.index(r["tier"]) if r.get("tier") in TIER_ORDER else 99,
+                             -(r.get("svlen") or 0), r.get("sv_id") or ""))  # fmt: skip
+    counts = {t: sum(r.get("tier") == t for r in rows) for t in TIER_ORDER}
+    shown = [r for r in rows if r.get("tier") in ("lead", "look")]
+    items = [_sv_lead_item(r) for r in shown[:SV_LEADS_TOP_N]]
+    parts = []
+    if counts["lead"] + counts["look"] > len(items):
+        parts.append(f"{counts['lead'] + counts['look'] - len(items)} 条同类线索")
+    if counts["carrier"]:
+        parts.append(f"{counts['carrier']} 条只是隐性遗传病的[[carrier|携带者]]状态")
+    if counts["weak"]:
+        parts.append(f"{counts['weak']} 条证据薄弱")
+    rest = ("此外还有 " + "，".join(parts) + "，见罕见变异线索页。") if parts else ""
+    return {
+        "status": "ok", "items": items, "counts": counts, "total": len(rows), "rest": rest,
+        "intro": ("测序服务商另给了一份[[cnv|结构变异]]文件，记录大段 DNA 的缺失、重复和插入。这一节只列出其中落在"
+                  "已知致病基因的编码序列上、在人群中不常见、而且检测比较可靠的变化。它们是线索，不是诊断。"),
+        "scope": ("只看了检测可靠的缺失、整个基因的重复和插入：300 个碱基以上、长度已知，1 万个碱基以上的缺失和重复要两种"
+                  "检测方法都看到；另外看了 ClinGen 列出的反复出现的缺失和重复区域。倒位、易位、免疫球蛋白和 T 细胞受体区域、"
+                  "只重复了基因一部分的变化都不解读；CYP2D6、SMN1、GBA1、α-珠蛋白基因和 CYP2A6 等四个基因由专门的读段分析回答。"
+                  # with nothing to show, the detection rates stand beside "nothing found" (`empty`), not twice
+                  + (SV_DETECTION if items else "")),
+        "empty": ("在能评估的范围内，没有找到值得留意的大片段变化。" + SV_DETECTION + "所以这不等于没有。"),
+        "links": [_link("/leads#sv", "罕见变异线索页")],
     }  # fmt: skip
 
 
@@ -1938,10 +2292,374 @@ def _chrom_names(chroms: list[str]) -> str:
     return "、".join(parts)
 
 
+# ----------------------------------------------------------- whole-gene deletions from the reads
+
+GENE_COPIES_ORDER = ("CYP2A6", "UGT2B17", "GSTM1", "GSTT1")
+GENE_COPIES_INTRO = ("有四个基因在很多人身上整个缺失，东亚人里尤其常见。整基因缺失不写在变异列表里，所以回到原始测序读段，"
+                     "按测序深度去数每个基因有几份。它们都不是疾病，多数人不需要因此做任何事；列在这里是为了知情，"
+                     "不计入上面的统计。")
+# people whose copy number could be counted straight from a finished assembly (31-mers), all in agreement
+GENE_COPIES_COMPARED = {"CYP2A6": 203, "GSTM1": 219, "GSTT1": 220, "UGT2B17": 159}
+GENE_COPIES_DOUBT = (  # (the module's reason, plain wording)
+    ("segments_do_not_fit_a_whole_number_of_copies", "各个片段的深度拼不成一个整数的拷贝数"),
+    ("segments_disagree", "基因的不同片段给出的拷贝数不一致"),
+    ("depth_between_whole_numbers", "深度落在两个整数之间"),
+    ("another_copy_number_fits_nearly_as_well", "另一个拷贝数和数据几乎一样吻合"),
+    ("more_than_two_copies_without_truth_in_the_validation", "多于两份的情况在检验这个方法时只有个别样本可以对照"),
+    ("the_deletion_does_not_reach_past_the_gene", "缺失只限于基因本身，没有延伸到常见的整基因缺失应该覆盖的范围"),
+    ("read_from_the_homologous_flank_only", "这份比对文件里没有 GSTT1 所在的那段附加序列，只能从旁边相似的序列间接推断"),
+    ("the_homologous_flank_gives_a_different_count", "旁边相似的序列给出的拷贝数不一样"),
+    ("the_gene_has_no_reads_but_its_flank_says_it_is_there", "基因上没有读段，旁边的序列却显示基因还在"),
+    ("low_depth", "这一段的测序深度太低"),
+    ("control_regions_unbalanced", "基因两侧的深度不一致，找不到可靠的参照"),
+    ("nothing_to_measure", "这一段没有读段可以测量"),
+    ("reads_on_alt_contig", "很多读段被比对到了附加序列上，深度不能直接用"),
+)
+GENE_COPIES_ROLE = {
+    "CYP2A6": "CYP2A6 是身体分解尼古丁的主要酶",
+    "UGT2B17": "UGT2B17 是给睾酮等激素和少数药物“贴上标签”以便排出体外的酶",
+    "GSTM1": "GSTM1 是参与分解外来化学物质的一种酶",
+    "GSTT1": "GSTT1 是参与分解外来化学物质的一种酶",
+}
+GENE_COPIES_NO_GUIDE = "没有任何用药指南（CPIC、DPWG、FDA）据此调整剂量"
+# what each count means: (gene, copies) -> (title, what, todo); frequencies were counted from the public
+# copy-number calls of the 1000 Genomes Project (585 East Asians) unless the sentence names another source
+GENE_COPIES_TEXT: dict[tuple[str, int], tuple[str, str, str | None]] = {
+    ("CYP2A6", 2): ("CYP2A6：两份都在，没有发现整基因缺失",
+                    "两条染色体上的基因都在。这只排除了“整个基因缺失”这一种情况：基因内部的小变异同样会让酶变弱，这里没有评估。", None),
+    ("CYP2A6", 1): ("CYP2A6：一条染色体上整个缺失",
+                    "酶的量比多数人少，但不是没有，尼古丁在体内分解得偏慢。这种缺失叫 CYP2A6*4，东亚人里大约每五人中有一人带一份"
+                    "（千人基因组计划的东亚样本）。" + GENE_COPIES_NO_GUIDE + "。",
+                    ("平时不需要做什么。如果吸烟并打算戒烟，可以把这一条告诉医生：尼古丁代谢的快慢与戒烟药的效果有关"
+                    "（一项随机对照试验，按血液里的代谢物比值分组，不是按基因；PMID 25588294）。")),
+    ("CYP2A6", 0): ("CYP2A6：两条染色体上都缺失",
+                    "身体不产生 CYP2A6 酶，尼古丁只能靠别的途径清除，分解得明显偏慢。东亚人里约 2% 是这种状态"
+                    "（千人基因组计划的东亚样本）。" + GENE_COPIES_NO_GUIDE + "。",
+                    ("平时不需要做什么。如果吸烟并打算戒烟，可以把这一条告诉医生：尼古丁代谢的快慢与戒烟药的效果有关"
+                    "（一项随机对照试验，按血液里的代谢物比值分组，不是按基因；PMID 25588294）。")),
+    ("UGT2B17", 2): ("UGT2B17：两份都在", "两条染色体上的基因都在。在东亚人里这反而是少数：多数人至少缺一份。", None),
+    ("UGT2B17", 1): ("UGT2B17：一条染色体上整个缺失",
+                     ("酶的量比两份都在的人少，但不是没有。东亚人里约三成是这种状态（千人基因组计划的东亚样本）。"
+                     "抗肿瘤药 belzutifan 的美国说明书只把两份都缺失的人算作 UGT2B17 慢代谢型，一份缺失不在其中。"), None),
+    ("UGT2B17", 0): ("UGT2B17：两条染色体上都缺失（东亚人里最常见的状态）",
+                     ("身体不产生 UGT2B17 酶。这不是疾病：东亚人里约三分之二如此（千人基因组计划的东亚样本）。已知的影响有两个。"
+                     "第一，抗肿瘤药 belzutifan 在体内的浓度会更高：美国说明书估计约为 2.5 倍，同时又是 CYP2C19 慢代谢型时约 3.2 倍，"
+                     "FDA 提示要留意贫血和缺氧这两种不良反应。第二，尿液里睾酮的代谢物很少，会影响体育药检里的睾酮/表睾酮比值"
+                     "（PMID 16332934、26198073）。"),
+                     ("平时不需要做什么。如果将来要用 belzutifan，把这一条和 CYP2C19 的结果（见上面的用药基因）一起告诉医生，"
+                     "并请临床实验室确认。")),
+    ("GSTM1", 2): ("GSTM1：两份都在", "两条染色体上的基因都在。在东亚人里这是少数：大多数人至少缺一份。", None),
+    ("GSTM1", 1): ("GSTM1：一条染色体上整个缺失",
+                   ("酶的量偏少，但不是没有。东亚人里近四成是这种状态（千人基因组计划的东亚样本）。在研究膀胱癌的两项大型病例对照研究里，"
+                   "只缺一份的人风险没有明确升高（约 1.2 倍，可信区间跨过 1；PMID 16112301、21037224）。"), None),
+    ("GSTM1", 0): ("GSTM1：两条染色体上都缺失（东亚人里一半以上如此）",
+                   ("身体不产生 GSTM1 酶。这不是疾病。人群研究里，两份都缺失的人患膀胱癌的风险略高：西班牙和美国新英格兰地区的两项"
+                   "病例对照研究里约为 1.5 到 1.9 倍（PMID 16112301、21037224）。这是人群层面的小幅差别，不能用来预测个人，"
+                   "也没有针对它的筛查建议。抗肿瘤药 lazertinib 的美国说明书提到这种状态下药物浓度更高，但没有看到疗效或安全性上"
+                   "有临床意义的差别。"), None),
+    ("GSTT1", 2): ("GSTT1：两份都在", "两条染色体上的基因都在。", None),
+    ("GSTT1", 1): ("GSTT1：一条染色体上整个缺失",
+                   "酶的量偏少，但不是没有。这种状态很常见，目前没有可靠的证据表明它影响健康或用药。", None),
+    ("GSTT1", 0): ("GSTT1：两条染色体上都缺失（东亚人里很常见）",
+                   ("身体不产生 GSTT1 酶。这不是疾病，目前也没有可靠的证据表明它会改变用药或需要做什么：没有任何用药指南提到它，"
+                   "它与肺癌的关联在一项系统评估里没有得到支持（PMID 20729793）。它在东亚人里很常见：检验这个方法用的 154 位东亚人里"
+                   "有 70 位如此（这批人不是随机抽样，只能说明量级）。"), None),
+}  # fmt: skip
+
+
+def _gene_copy_item(row: dict[str, Any]) -> dict[str, Any]:
+    """One `gene_copies` row as a report item. Informational: never counted, never in the top list.
+    `state`: info (a copy number was read) | unknown (no_call: never worded as two copies)."""
+    gene, status, copies = row["gene"], row.get("status"), row.get("copies")
+    role = GENE_COPIES_ROLE.get(gene, "")
+    method = (f"拷贝数是按原始测序读段的深度推断的（本项目自己的方法，第 {row.get('method_version') or '?'} 版），"
+              f"{READS_NOT_CLINICAL}。")
+    item: dict[str, Any] = {
+        "id": f"reads:gene_copies:{gene}", "kind": "gene_copy", "section": "drugs", "sensitive": False, "caveats": [],
+        "links": [], "facts": {"gene": gene, "status": status, "copies": copies, "quality": row.get("quality"),
+                               "star_alleles": row.get("star_alleles"), "evidence": row.get("evidence")},
+    }  # fmt: skip
+    reasons = [zh for key, zh in GENE_COPIES_DOUBT if key in (row.get("reasons") or [])]
+    if status == "no_call" or copies is None:
+        why = "；".join(reasons) or "读段的深度不符合任何一个整数的拷贝数"
+        return {**item, "state": "unknown", "confidence": "unknown", "title": f"{gene}：拷贝数没能判定",
+                "what": f"{role}。{why}。这不是“两份都在”，也不是“缺失”，只能算不知道。",
+                "sure": "试过按原始测序读段的深度去数，没有得到可靠的结果。", "todo": None}
+    item["confidence"] = _group(2 if status == "called" else 1)
+    if status != "called":
+        item["caveats"].append("这次判定的把握不足" + (f"：{'；'.join(reasons)}" if reasons else "") + "。所以只能算线索。")
+    if copies > 2:
+        return {**item, "state": "info", "title": f"{gene}：可能多于两份（深度提示有 {copies} 份）",
+                "what": (f"{role}。深度提示这个基因比多数人多出一份或更多，通常意味着酶更多而不是更少。"
+                         "深度分不清多出来的是完整的基因还是它和旁边相似基因拼成的混合体。"),
+                "sure": method + "多于两份的情况只有个别样本可以对照，所以只算线索。", "todo": None}
+    title, what, todo = GENE_COPIES_TEXT.get((gene, copies), (f"{gene}：{copies} 份拷贝", "", None))
+    if gene == "CYP2A6" and copies < 2:
+        item["caveats"].append("按深度分不清“整个基因缺失”和“CYP2A6 与旁边的 CYP2A7 拼成的混合基因”，两者在这里看起来一样；"
+                               "基因内部的小变异也没有算进来。")
+    n = GENE_COPIES_COMPARED.get(gene)
+    validated = (f"在能直接从完整组装序列数出拷贝数的 {n} 个公开样本上，这个方法给出的结果全部一致。" if n else "")
+    return {**item, "state": "info", "title": title, "what": f"{role}。{what}", "sure": method + validated, "todo": todo}
+
+
+def _gene_copies_part(con, sample: str) -> dict[str, Any]:
+    """The four whole-gene deletions read from depth (`genomemo reads genedel`). Not run is said as such."""
+    rows = _rows(con, "SELECT * FROM gene_copies WHERE sample = ?", [sample]) if has_table(con, "gene_copies") else []
+    if not rows:
+        return {"status": "not_run"}
+    by_gene = {r["gene"]: r for r in rows}
+    return {"status": "ok", "intro": GENE_COPIES_INTRO,
+            "items": [_gene_copy_item(by_gene[g]) for g in GENE_COPIES_ORDER if g in by_gene]}
+
+
+# --------------------------------------------------------------------------- repeat expansions
+
+_SCA = "成年后发病的小脑和神经系统退行性疾病，表现为走路不稳、动作不协调"
+REPEAT_NAMES = {  # locus -> (the condition in Chinese, what it is in one plain clause); the order is the page's
+    "DMPK": ("强直性肌营养不良 1 型", "影响肌肉、心脏传导和其他器官的遗传病"),
+    "CNBP": ("强直性肌营养不良 2 型", "影响肌肉和心脏的遗传病，通常成年后发病"),
+    "FXN": ("弗里德赖希共济失调", "隐性遗传的神经系统疾病，多在儿童或青少年期发病"),
+    "PABPN1": ("眼咽型肌营养不良", "成年后出现眼睑下垂和吞咽困难的肌肉病"),
+    "PHOX2B": ("先天性中枢性低通气综合征", "呼吸的自主调节异常，多在新生儿期发现，轻型可以到成年才被发现"),
+    "CSTB": ("进行性肌阵挛癫痫 1 型（Unverricht-Lundborg 病）", "隐性遗传的癫痫，多在 6 到 15 岁发病"),
+    "TCF4": ("Fuchs 角膜内皮营养不良", "中老年出现的角膜疾病；这个位点是风险因素，带有它的人多数不发病"),
+    "HTT": ("亨廷顿病", "成年后发病的神经系统退行性疾病"),
+    "FMR1": ("脆性 X 综合征及相关疾病",
+             ("很长的扩增（全突变）导致脆性 X 综合征；较短的“前突变”本人不会得脆性 X 综合征，但与中老年的震颤和共济失调、"
+              "女性卵巢功能早衰有关，并且由母亲传给子女时可能变长")),
+    "C9orf72": ("C9orf72 相关的额颞叶痴呆和肌萎缩侧索硬化", "成年后发病的神经系统退行性疾病"),
+    "AR": ("脊髓延髓肌萎缩症（肯尼迪病）",
+           "X 染色体上的基因，主要影响成年男性的运动神经元疾病；女性带一个变长的等位基因通常没有明显症状"),
+    "ATXN1": ("脊髓小脑性共济失调 1 型", _SCA),
+    "ATXN2": ("脊髓小脑性共济失调 2 型", _SCA),
+    "ATXN3": ("脊髓小脑性共济失调 3 型（马查多-约瑟夫病）", _SCA),
+    "CACNA1A": ("脊髓小脑性共济失调 6 型", _SCA),
+    "ATXN7": ("脊髓小脑性共济失调 7 型", _SCA + "，并伴有视网膜病变"),
+    "TBP": ("脊髓小脑性共济失调 17 型", _SCA),
+    "PPP2R2B": ("脊髓小脑性共济失调 12 型", _SCA),
+    "ATXN10": ("脊髓小脑性共济失调 10 型", _SCA + "，部分人伴有癫痫"),
+    "NOP56": ("脊髓小脑性共济失调 36 型", _SCA),
+    "ATN1": ("齿状核红核苍白球路易体萎缩症（DRPLA）", "神经系统退行性疾病，发病年龄从儿童到老年都有"),
+    "JPH3": ("类亨廷顿病 2 型", "成年后发病的神经系统退行性疾病，表现与亨廷顿病相似"),
+    "NOTCH2NLC": ("神经元核内包涵体病", "成年后发病的神经系统退行性疾病"),
+}  # fmt: skip
+REPEAT_CARE = {  # why confirming matters, for the loci that are not sensitive (GeneReviews, as cited in panels/repeats.yaml)
+    "DMPK": "确认之后，定期查心电图很重要：这个病的心脏传导问题可以提前发现和处理。",
+    "CNBP": "确认之后，需要定期做心脏检查。",
+    "PHOX2B": "确认之后，麻醉和使用镇静药物前要告诉医生：可能抑制呼吸的药物需要避免。",
+    "PABPN1": "有眼睑下垂或吞咽困难时，带着这条结果去神经内科。",
+    "TCF4": "眼科检查可以看角膜是否已有改变。",
+}
+REPEAT_CLASS_ZH = {"normal": "正常范围", "intermediate": "中间范围", "reduced_penetrance": "外显不全范围", "full": "致病范围"}
+REPEAT_TERMS_FMR1 = {"45-54": "灰区", "55-200": "前突变", ">=201": "全突变"}
+REPEAT_MEANS = {
+    "intermediate": "中间范围的长度本人一般不会因此发病；在部分位点，这样的长度传给下一代时可能变得更长。",
+    "reduced_penetrance": "在“外显不全”的范围里，只有一部分人会发病，发病往往较晚或较轻，也有人终身不发病。",
+    "full": "这个长度在来源的划分里属于致病范围。",
+}
+REPEAT_DOUBT = [
+    ("few_spanning_reads", "完整跨过这个等位基因的读段太少，只能给出一个范围"),
+    ("allele_longer_than_reads", "有一个等位基因比一条读段还长，只知道“至少多少次”"),
+    ("allele_not_spanned", "没有读段完整跨过其中一个等位基因，它可能比估计的长得多"),
+    ("reads_ambiguously_mapped", "这个位置的读段大多能比对到基因组上不止一处"),
+    ("locus_ceiling", "这个基因旁边有几乎相同的序列，读段可能来自那里，所以这个位点的结果一律只算线索"),
+    ("count_convention_uncertain", "不同来源数重复次数的方式相差一两次，而这个长度正好贴着分界线"),
+]
+REPEAT_UNKNOWN = {
+    "tool_gave_no_genotype": "工具没有给出结果",
+    "low_coverage": "这个位置的读段太少",
+    "sex_unknown": "这个位点在 X 染色体上，而样本没有登记性别，分不清应该有一份还是两份",
+}
+REPEAT_INTRO = (
+    "有些遗传病不是因为某个碱基变了，而是基因里一小段序列重复的次数太多（[[repeat|重复扩增]]）。普通的变异列表看不到重复次数，"
+    "所以用专门工具（ExpansionHunter）回到原始测序读段，量了 {n} 个已知位点。结果是推断，不是临床检测："
+    "短读长只能量准比一条读段短的重复，更长的只知道“至少多少次”。"
+)
+REPEAT_SENSITIVE_NOTE = (
+    "其中 {n} 个位点对应成年后发病、目前没有办法阻止病程的神经系统疾病（例如亨廷顿病）。这些位点无论结果如何都默认不显示，"
+    "是否查看由你决定。脆性 X（FMR1）也在其中，它还关系到生育：正在备孕的话，值得选择显示，或者直接做临床的携带者筛查。"
+)
+REPEAT_CLEAR_NOTE = (
+    "“没有看到变长”是指：读段完整跨过了这个位点的每个等位基因，长度都在正常范围。它最多算[[confidence_fairly|比较确定]]，"
+    "不能排除扩增：很长的扩增比读段长，支持它的读段可能很少（FMR1、C9orf72 这类位点尤其如此）；两个等位基因看起来一样长时，"
+    "也分不清是真的一样，还是另一个很长的没有被看到。有相关症状或家族史时，以临床检测为准。"
+)
+REPEAT_COMMON = (
+    "这类结果并不少见：检验这个方法用的 465 位公开样本里（23 个位点合计，这批人不是随机抽样，只能说明量级），"
+    "有 94 处结果超出或可能超出正常范围，没有一处被确切地量在致病范围。"
+)
+REPEAT_VALIDATED = (
+    "读段完整跨过的等位基因，在 223 位有长读长组装序列可以对照的公开样本上，9,327 个里有 9,254 个次数完全一致，"
+    "其余相差一到几次，落在哪个范围没有判错。"
+)
+REPEAT_NO_TRUTH = "没有任何一例经实验室确认的扩增可以用来检验这个方法，所以超出正常范围的结果都只算线索。"
+REPEAT_NOT_ASSESSED = (
+    "目录之外的位点没有查，包括致病序列与参考序列不同、短读长量不了的那些（例如 RFC1、FGF14）。"
+    "重复序列中间的“打断”、甲基化、不同组织之间的差别也都看不到。"
+)
+_REPEAT_RANGE = re.compile(r"(?:^|; )(normal|intermediate|reduced_penetrance|full) (>=\d+|<=\d+|\d+-\d+) \(")
+
+
+def _repeat_ranges(row: dict[str, Any]) -> str:
+    """The locus's size ranges in Chinese, from the row's own `ranges` text (so they are the ones the row was
+    classified with): 正常范围 ≤26；中间范围 27 到 35；..."""
+    parts = []
+    for name, span in _REPEAT_RANGE.findall(row.get("ranges") or ""):
+        label = (REPEAT_TERMS_FMR1.get(span) if row.get("locus") == "FMR1" else None) or REPEAT_CLASS_ZH[name]
+        zh = "≥" + span[2:] if span.startswith(">=") else "≤" + span[2:] if span.startswith("<=") else span.replace("-", " 到 ")
+        parts.append(f"{label} {zh}")
+    return "；".join(parts)
+
+
+def _repeat_alleles(row: dict[str, Any]) -> list[str]:
+    """Each allele's size in plain words; never a number for an allele that was not read across."""
+    out = []
+    for i, how in enumerate(row.get("sizing") or []):
+        if how == "exact":
+            out.append(f"{row['repeats'][i]} 次")
+        elif how == "weak":
+            out.append(f"{row['repeat_min'][i]} 到 {row['repeat_max'][i]} 次之间（跨过它的读段太少，只能给范围）")
+        else:
+            out.append(f"至少 {row['repeat_min'][i]} 次（确切长度量不出来，可能长得多）")
+    return out
+
+
+def _repeat_item(row: dict[str, Any]) -> dict[str, Any] | None:
+    """One `repeats` row as a report item, or None when every allele was read as normal (those are listed, not
+    carded). `state`: finding (an allele sized in the reduced-penetrance or full range) | unclear (an allele that
+    may lie there but could not be sized) | info (intermediate, or unsized between normal and intermediate) |
+    unknown (no_call: never worded as normal). Every one is 仅是线索 at most: no laboratory-confirmed expansion
+    was available to validate the method."""
+    locus, gene = row["locus"], row.get("gene") or row["locus"]
+    name, about = REPEAT_NAMES.get(locus, (row.get("disease") or locus, ""))
+    reasons = row.get("reasons") or []
+    item: dict[str, Any] = {
+        "id": f"reads:repeats:{locus}", "kind": "repeat", "section": "health", "sensitive": bool(row.get("sensitive")),
+        "caveats": [], "links": [],
+        "facts": {"locus": locus, "gene": gene, "status": row.get("status"), "finding": row.get("finding"),
+                  "inheritance": row.get("inheritance"), "evidence": row.get("evidence")},
+    }  # fmt: skip
+    method = f"重复次数是用 {row.get('tool') or 'ExpansionHunter'} {row.get('tool_version') or ''}".rstrip() + f" 从原始测序读段估计的，{READS_NOT_CLINICAL}。"
+    if row.get("status") == "no_call" or not row.get("sizing"):
+        why = "；".join(REPEAT_UNKNOWN[r] for r in reasons if r in REPEAT_UNKNOWN) or "读段没有给出可用的结果"
+        return {**item, "state": "unknown", "confidence": "unknown", "title": f"{gene}（{name}）：重复次数没能判定",
+                "what": f"{about}。{why}。这不是“正常”，只能算不知道。", "sure": "试过从原始测序读段去量，没有得到结果。", "todo": None}
+    finding = row.get("finding") or "none"
+    if finding == "none":
+        return None
+    beyond: set[str] = set()
+    for possible in row.get("possible_classes") or []:
+        beyond |= set(possible) - {"normal"}
+    if finding in ("full", "reduced_penetrance"):
+        state = "finding"
+    elif finding == "intermediate":
+        state = "info"
+    else:
+        state = "unclear" if beyond & {"full", "reduced_penetrance"} else "info"
+    n_out = row.get("expanded_alleles") or 1
+    which = "两个等位基因" if n_out >= 2 and row.get("copies") != 1 else "一个等位基因"
+    one_of_recessive = row.get("inheritance") == "AR" and n_out < 2
+    item["facts"]["carrier_only"] = one_of_recessive
+    if state == "finding":
+        zone = "致病范围" if finding == "full" else "“外显不全”范围"
+        title = (f"{gene}（{name}）：可能是携带者（一个等位基因的重复次数落在{zone}），需要确认" if one_of_recessive
+                 else f"{gene}（{name}）：{which}的重复次数落在{zone}，需要确认")
+    elif state == "unclear":
+        title = f"{gene}（{name}）：有等位基因太长，量不出确切长度"
+    elif finding == "intermediate":
+        title = f"{gene}（{name}）：重复次数在中间范围，本人一般不因此发病"
+    else:
+        title = f"{gene}（{name}）：有等位基因的长度没量准，在正常范围和中间范围之间"
+    sizes = "、".join(_repeat_alleles(row)) + ("（这个位点在 X 染色体上，只有一份）" if row.get("copies") == 1 else "")
+    what = [f"{about}。", f"量到的重复次数：{sizes}。", f"来源的划分：{_repeat_ranges(row)}。"]
+    if state == "unclear":
+        unsized = [set(p) for cl, p in zip(row.get("allele_class") or [], row.get("possible_classes") or [], strict=False)
+                   if cl == "uncertain_size"]
+        maybe = [c for c in REPEAT_CLASS_ZH if any(c in p for p in unsized)]
+        what.append(f"没量准的那个等位基因可能属于：{'、'.join(REPEAT_CLASS_ZH[c] for c in maybe)}。只凭这份数据分不清。")
+    else:
+        what += [REPEAT_MEANS[c] for c in ("intermediate", "reduced_penetrance", "full") if c in beyond]
+    if row.get("inheritance") == "AR":
+        what.append("这是隐性遗传病：两个等位基因都变长才会发病，只有一个变长是携带者，本人通常不发病。")
+    exact = all(how == "exact" for how in row.get("sizing") or [])
+    sure = method + (REPEAT_VALIDATED if exact else "") + REPEAT_NO_TRUTH
+    doubts = [zh for key, zh in REPEAT_DOUBT if key in reasons]
+    if doubts:
+        item["caveats"].append("这次读数的不确定之处：" + "；".join(doubts) + "。")
+    item["caveats"].append(REPEAT_COMMON)
+    todo = None
+    if state in ("finding", "unclear"):
+        todo = "先不要据此下结论：需要临床实验室用专门方法（PCR、重复引物 PCR 或 Southern blot）确认。"
+        if item["sensitive"]:
+            todo += "是否去做确认检测，值得先和遗传咨询师谈：这类疾病目前没有能阻止病程的治疗，知道结果本身就有分量。"
+        else:
+            todo += REPEAT_CARE.get(locus, "有相关症状或家族史时，带着这条结果去看神经内科或遗传咨询门诊。")
+    return {**item, "state": state, "confidence": "hint", "title": title, "what": "".join(what), "sure": sure, "todo": todo}
+
+
+def _repeats_part(con, sample: str) -> dict[str, Any]:
+    """The repeat-expansion loci sized from the reads (`genomemo reads repeats`). Not run is said as such.
+    `items` are the loci with something to say; `clear` lists those where every allele was read as normal.
+    The page hides every sensitive locus, clear or not, until the reader chooses to see it, so the block's
+    own sentences never say how many loci were clear."""
+    rows = _rows(con, "SELECT * FROM repeats WHERE sample = ?", [sample]) if has_table(con, "repeats") else []
+    if not rows:
+        return {"status": "not_run"}
+    order = {locus: i for i, locus in enumerate(REPEAT_NAMES)}
+    rows.sort(key=lambda r: (order.get(r["locus"], len(order)), r["locus"]))
+    items, clear = [], []
+    for row in rows:
+        item = _repeat_item(row)
+        if item is not None:
+            items.append(item)
+            continue
+        doubts = [zh for key, zh in REPEAT_DOUBT if key in (row.get("reasons") or [])]
+        clear.append({"locus": row["locus"], "gene": row.get("gene") or row["locus"],
+                      "name": REPEAT_NAMES.get(row["locus"], (row.get("disease") or row["locus"], ""))[0],
+                      "sensitive": bool(row.get("sensitive")), "confidence": _group(2 if row.get("status") == "called" else 1),
+                      "doubt": "；".join(doubts) or None})  # fmt: skip
+    n_sensitive = sum(bool(r.get("sensitive")) for r in rows)
+    return {"status": "ok", "intro": REPEAT_INTRO.format(n=len(rows)), "n_loci": len(rows), "items": items, "clear": clear,
+            "clear_note": REPEAT_CLEAR_NOTE, "n_sensitive": n_sensitive,
+            "sensitive_note": REPEAT_SENSITIVE_NOTE.format(n=n_sensitive) if n_sensitive else None,
+            "not_assessed": REPEAT_NOT_ASSESSED}  # fmt: skip
+
+
+PHASE_WHY = ("同一个基因里有两个变异时，要知道它们是在同一份拷贝上，还是两份拷贝上各一个，"
+             "才能分清“只是携带者”和“符合发病条件”。")
+PHASE_BEYOND = "相距更远，或者其中有插入或缺失的，仍然分不清：需要检测父母，或者用长读长测序。"
+
+
+def _phase_state(con, sample: str) -> str:
+    """ok | partial | failed | not_run: whether `genomemo reads phase` gave read-backed phase for the sample."""
+    if not has_table(con, "phase_summary"):
+        return "not_run"
+    rows = _rows(con, "SELECT status FROM phase_summary WHERE sample = ?", [sample])
+    return rows[0]["status"] if rows else "not_run"
+
+
+def _phase_spot(phase: str, sample: str) -> dict[str, str]:
+    """What the data can and cannot say about two variants sharing a copy. The reach quoted is the one
+    `phasing.py` relies on (two SNVs less than STRONG_REACH bases apart)."""
+    reach = f"相距不到约 {phasing.STRONG_REACH} 个碱基的两个单碱基变异"
+    if phase in ("ok", "partial"):
+        text = (f"{PHASE_WHY}这个样本已经用原始测序读段补查过，但短读长测序只能可靠地判断{reach}。{PHASE_BEYOND}"
+                + ("这次补查没有覆盖所有染色体，没覆盖到的那些只用了变异列表自带的相位信息。" if phase == "partial" else ""))
+    else:
+        text = (f"{PHASE_WHY}变异列表自带的相位信息通常只覆盖挨得很近的变异，其余的这里都按“未知”处理，不会当成任何一种。"
+                f"有原始测序数据（CRAM）时，运行 `genomemo reads phase {sample}` 可以多判断一部分（{reach}）。{PHASE_BEYOND}")
+    return {"kind": "method", "title": "两个变异是否在同一份拷贝上（[[phase|相位]]）", "text": text}
+
+
 def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset(),
-                 mito: str = "not_run", sample: str = "<sample>") -> list[dict[str, str]]:
-    """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1). `mito`: the
-    mitochondrial module's state for it (not_run | ok | no_data | no_callable | no_chrm_calls)."""
+                 mito: str = "not_run", sample: str = "<sample>", phase: str = "not_run",
+                 repeats: int = 0, sv: str = "no_files") -> list[dict[str, str]]:
+    """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1, HBA, GBA1,
+    GENE_COPIES for the four whole-gene deletions). `mito`: the
+    mitochondrial module's state for it (not_run | ok | no_data | no_callable | no_chrm_calls). `phase`: the
+    read-backed phasing's state (`_phase_state`). `repeats`: how many repeat loci were sized from the reads
+    (0: the step never ran). `sv`: the structural-variant leads' state (`_sv_state`: no_files | not_imported |
+    not_run | ok)."""
     if mito == "ok":
         mito_spot = {"kind": "method", "title": "[[mito|线粒体 DNA]] 的低比例变异和大片段缺失",
                      "text": ("线粒体 DNA 已经分析过（见“与健康相关的发现”一节），但只存在于不到 10% 拷贝中的变异不评估，"
@@ -1955,12 +2673,27 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                      "text": f"{MITO_UNKNOWN.get(mito, '线粒体 DNA 没能读出来')}，所以线粒体上的致病变异和药物性耳聋位点都只能算“不知道”。"}
     hla = any(g.startswith("HLA-") for g in from_reads)
     unseen = [text for name, text in (("SMN1", "脊髓性肌萎缩症（SMN1）携带者筛查"), ("HBA", "α-地中海贫血常见的大片段缺失"),
-                                      ("CYP2D6", "CYP2D6 的缺失或重复")) if name not in from_reads]  # fmt: skip
+                                      ("CYP2D6", "CYP2D6 的缺失或重复"),
+                                      ("GENE_COPIES", "CYP2A6、GSTM1、GSTT1、UGT2B17 的整基因缺失"))
+              if name not in from_reads]  # fmt: skip
     seen = [text for name, text in (("SMN1", "SMN1 的拷贝数（见“携带者状态”一节）"), ("HBA", "α-地中海贫血的缺失（见“携带者状态”一节）"),
-                                    ("CYP2D6", "CYP2D6（见“用药”一节）")) if name in from_reads]  # fmt: skip
+                                    ("CYP2D6", "CYP2D6（见“用药”一节）"),
+                                    ("GENE_COPIES", "CYP2A6、GSTM1、GSTT1、UGT2B17 的整基因缺失（见“用药”一节）"))
+            if name in from_reads]  # fmt: skip
     cnv = "例如整个基因少一份或多一份" + (f"：{'、'.join(unseen)}，这份数据都看不到。" if unseen else "，普通的变异列表看不到。")
     if seen:
-        cnv += f"{'、'.join(seen)}是例外：已经用专门工具从原始测序读段单独判定。其他基因的大片段缺失和重复仍然看不到。"
+        cnv += f"{'、'.join(seen)}是例外：已经用专门工具从原始测序读段单独判定。"
+    if sv == "ok":
+        cnv += ("测序服务商另给的结构变异文件已经按规则筛查过（见“罕见变异线索”一节的大片段变化），但只解读了落在致病基因"
+                "编码序列上、检测可靠的变化。" + SV_DETECTION + "所以没有看到不代表没有；倒位、易位和只重复了基因一部分的变化不解读。")
+    elif sv in ("not_imported", "not_run"):
+        cnv += ("测序服务商另给的结构变异文件已经登记，但还没有解读，这不是“没有发现”：运行 "
+                + (f"`genomemo ingest sv {sample}`，再运行 " if sv == "not_imported" else "")
+                + f"`genomemo candidates sv {sample}`。")
+    else:
+        cnv += ("其他基因的大片段缺失和重复仍然看不到：这个样本没有登记测序服务商的结构变异文件"
+                "（data/samples.toml 里的 sv_vcf / cnv_vcf）。" if seen else
+                "这个样本没有登记测序服务商的结构变异文件（data/samples.toml 里的 sv_vcf / cnv_vcf）。")
     out = []
     if cov["missing_chroms"]:
         out.append({"kind": "sample", "title": "有些染色体完全没有数据",
@@ -1981,7 +2714,11 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                   "与用药有关的结果见“用药”一节；那是推断，不是临床 HLA 检测，更不能用于移植配型。") if hla else
                  "与严重药物过敏（如卡马西平、别嘌醇）和器官移植配型有关，需要专门工具从原始测序数据判定。"},
         {"kind": "method", "title": "[[repeat|重复扩增]]",
-         "text": "亨廷顿病、脆性 X 综合征等由一小段 DNA 重复次数过多导致的疾病，这份数据无法反映重复次数。"},
+         "text": (f"亨廷顿病、脆性 X 综合征等由一小段 DNA 重复次数过多导致的疾病。这个样本已经用专门工具从原始测序读段量了 {repeats} 个"
+                  "已知位点（见“与健康相关的发现”一节），但短读长只能量准比一条读段短的重复，更长的只知道“至少多少次”，"
+                  "很长的扩增还可能完全看不到。" + REPEAT_NOT_ASSESSED) if repeats else
+                 ("亨廷顿病、脆性 X 综合征等由一小段 DNA 重复次数过多导致的疾病，变异列表无法反映重复次数。"
+                  f"有原始测序数据（CRAM）时，运行 `genomemo reads repeats {sample}` 可以量 {len(REPEAT_NAMES)} 个已知位点。")},
         {"kind": "method", "title": "有相似[[pseudogene|假基因]]的基因",
          "text": (f"例如 {'、'.join(g for g in ('GBA1', 'PMS2', 'CYP21A2', 'CYP2D6') if g not in from_reads)}："
                   "短读长测序难以区分真假基因，这些基因上的结果不可靠或缺失。"
@@ -1989,6 +2726,7 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                   "和各自的假基因几乎相同：那里的变异没有评估，没有看到变异也只算“无法判断”。"
                   + ("GBA1 已经用专门工具从原始测序读段单独分析（见“携带者状态”一节），但只覆盖已知的致病变异。"
                      if "GBA1" in from_reads else ""))},
+        _phase_spot(phase, sample),
         mito_spot,
         {"kind": "method", "title": "还没有被报道过的变异",
          "text": "临床筛查只解读 [[clinvar|ClinVar]] 已经收录的变异。从未被报道过的新变异，即使可能有害，这里也不会列出。"
@@ -2016,7 +2754,7 @@ SOURCE_NAMES = {
 
 
 def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample: str,
-                checked: frozenset[str] = frozenset()) -> list[dict[str, str]]:
+                checked: frozenset[str] = frozenset(), sv: str = "no_files") -> list[dict[str, str]]:
     steps = []
     h_items = health.get("items") or []
     if any(i["tier"] == "act" for i in h_items):
@@ -2035,12 +2773,19 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
                                               ("罕见变异线索", f"uv run genomemo candidates run {sample}"))
                if not modules.get({"临床筛查": "findings", "药物基因组": "pgx", "性状": "traits",
                                    "罕见变异线索": "candidates"}[name], {}).get("ran")]  # fmt: skip
+    if sv == "not_imported":
+        pending.append(("大片段变化线索", f"uv run genomemo ingest sv {sample}，再 uv run genomemo candidates sv {sample}"))
+    elif sv == "not_run":
+        pending.append(("大片段变化线索", f"uv run genomemo candidates sv {sample}"))
     if pending:
         steps.append({"kind": "pending", "text": "还有分析没有运行：" + "；".join(f"{n}（{c}）" for n, c in pending) + "。"})
     done = set(drugs.get("reads_tried") or [])
     missing = [name for name, there in (("CYP2D6", "CYP2D6" in done), ("HLA 分型", any(g.startswith("HLA-") for g in done)),
                                         ("SMN1 拷贝数", "SMN1" in checked), ("α-地中海贫血的缺失", "HBA" in checked),
-                                        ("GBA1（戈谢病）", "GBA1" in checked))
+                                        ("GBA1（戈谢病）", "GBA1" in checked),
+                                        ("CYP2A6 等四个基因的整基因缺失", "GENE_COPIES" in checked),
+                                        ("相距很近的两个变异是否在同一份拷贝上", "PHASE" in checked),
+                                        ("亨廷顿病、脆性 X 综合征等重复序列扩增", "REPEATS" in checked))
                if not there]  # fmt: skip
     steps += [
         {"kind": "always", "text": NOTICE},
@@ -2059,8 +2804,11 @@ def _rank(item: dict[str, Any]) -> tuple[int, int]:
         r = 1 if item.get("impact") == "high" else 4
     elif k == "uncalled_gene":
         r = 5
-    elif k == "candidate":
+    elif k in ("candidate", "sv_lead"):
         r = 6 if item.get("tier") == "lead" else 9  # predictions: after everything ClinVar or a guideline backs
+    elif k == "repeat":  # only an allele in the full range of a locus where one is enough; still a lead to confirm
+        f = item.get("facts") or {}
+        r = 6 if item.get("state") == "finding" and f.get("finding") == "full" and not f.get("carrier_only") else 9
     else:
         r = 9
     return r, conf
@@ -2076,21 +2824,29 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         "pgx": _module(con, "pgx_genes", f"pgx_{sample}", sample, sources),
         "traits": _module(con, "traits", f"traits_{sample}", sample, sources),
         "candidates": _module(con, "candidates", f"candidates_{sample}", sample, sources),
+        "sv_leads": _module(con, "sv_leads", f"sv_leads_{sample}", sample, sources),
     }
     cov = _coverage(con, sample, info.get("sex"))
     data_chroms = set(cov["chroms_with_data"]) if (cov["has_calls"] or cov["has_callable"]) else None
     fparts = _findings_part(con, sample, modules["findings"])
+    fparts["carrier"]["screen"] = _carrier_screen_line(con, sample, fparts["carrier"].get("items"))
     checks = _reads_checks(con, sample)
     _add_reads_checks(fparts, checks)
     mito_state, mito_entries = _mito_part(con, sample)
     _add_mito_checks(fparts, mito_entries)
     drugs = _pgx_part(con, sample, modules["pgx"], pl, data_chroms)
+    gene_copies = _gene_copies_part(con, sample)
+    repeats = _repeats_part(con, sample)
+    phase_state = _phase_state(con, sample)
+    copies_read = ["GENE_COPIES"] if any(i["state"] != "unknown" for i in gene_copies.get("items") or []) else []
     traits = _traits_part(con, sample, modules["traits"])
     leads = _leads_part(con, sample, modules["candidates"])
+    sv_state = _sv_state(con, sample, modules["sv_leads"], info.get("has_sv_files"))
+    sv_leads = _sv_leads_part(con, sample, modules["sv_leads"], sv_state)
 
     all_items = [*(fparts["health"].get("items") or []), *(fparts["carrier"].get("items") or []),
                  *(drugs.get("items") or []), *(traits.get("items") or []), *(traits.get("hints") or []),
-                 *(leads.get("items") or [])]
+                 *(leads.get("items") or []), *((sv_leads or {}).get("items") or [])]
     counts = {g: 0 for g in (*GROUPS, "unknown")}
     counts_sensitive = {g: 0 for g in (*GROUPS, "unknown")}
     for i in all_items:
@@ -2102,7 +2858,12 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         # positions without a disease record) is not a health item at all
         if c["state"] not in ("clear", "info"):
             (counts_sensitive if c.get("sensitive") else counts)[c["confidence"]] += 1
-    candidates = [i for i in all_items if not i.get("sensitive") and i.get("kind") != "trait"]
+    for i in repeats.get("items") or []:
+        # a sensitive locus is outside the counts whether shown or not: a count would give its result away
+        if not i["sensitive"] and i["state"] in ("finding", "unclear", "unknown"):
+            counts[i["confidence"]] += 1
+    candidates = [i for i in [*all_items, *(repeats.get("items") or [])]
+                  if not i.get("sensitive") and i.get("kind") != "trait"]
     top = [i["id"] for i in sorted(candidates, key=_rank) if _rank(i)[0] < 9][:TOP_N]
     uncalled_genes = [u["gene"] for u in drugs.get("uncalled") or []]
     top_unknown = (f"没能判定的用药基因：{'、'.join(uncalled_genes)}。这不是“正常”，而是“不知道”，"
@@ -2122,15 +2883,21 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         "carrier": fparts["carrier"],
         "lower": fparts["lower"],
         "drugs": drugs,
+        "gene_copies": gene_copies,
+        "repeats": repeats,
         "traits": traits,
         "leads": leads,
+        "sv_leads": sv_leads,
         "ancestry": _ancestry_part(con, sample),
         "prs": _prs_part(con, sample),
         "blind_spots": _blind_spots(cov, modules["candidates"]["ran"], frozenset(
-            [*(drugs.get("from_reads") or []), *(c["check"] for c in checks if c["state"] != "unknown")]),
-            mito=mito_state, sample=sample),
+            [*(drugs.get("from_reads") or []), *(c["check"] for c in checks if c["state"] != "unknown"), *copies_read]),
+            mito=mito_state, sample=sample, phase=phase_state, repeats=repeats.get("n_loci") or 0, sv=sv_state),
         "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample,
-                                  frozenset(c["check"] for c in checks)),
+                                  frozenset([*(c["check"] for c in checks),
+                                             *(["GENE_COPIES"] if gene_copies["status"] == "ok" else []),
+                                             *(["PHASE"] if phase_state in ("ok", "partial") else []),
+                                             *(["REPEATS"] if repeats["status"] == "ok" else [])]), sv=sv_state),
         "sources": [{"name": n, "label": SOURCE_NAMES.get(n, n), "version": sources[n].get("version")}
                     for n in ("clinvar", "freq", "gencc", "acmg_sf", "ensembl_genes") if n in sources],
     }  # fmt: skip

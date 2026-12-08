@@ -88,6 +88,30 @@ them occurred in the validation, so they are at most low_confidence. --MEDI, --M
 breakpoints published only to a few hundred bases. Not assessed: NOT_ASSESSED (point mutations such as Hb
 Constant Spring, Hb Quong Sze and Hb Westmead are in the small-variant VCF; see `genomemo rs`).
 
+Small variants under a deletion (LOST, `copies_at`, `deletion_over`)
+  Where one chromosome lacks a stretch, a small variant on the other chromosome has no reference reads beside
+  it and a caller writes it as homozygous: one copy of the variant, not two. `genotype_sites` and the clinical
+  screen therefore read the stretch as one copy when this module's row is `called` (a homozygous call becomes
+  `hemi`, a heterozygous one is flagged as a likely artefact), and the screen names the combination: a variant
+  opposite a chromosome with both genes deleted (three of four genes out: the genotype of non-deletional
+  haemoglobin H disease) or opposite a single-gene deletion (two of four). A `low_confidence` row changes
+  nothing and only adds a remark.
+  LOST per arrangement (GRCh38 chr16): the published interval for the two-gene deletions; for -α3.7 and -α4.2,
+  whose crossover lies somewhere inside a homology box, the stretch between the outermost positions where the
+  check below had data: 173,384-176,044 for -α3.7 (the last exon of HBA2 with its stop codon and
+  polyadenylation signal, where Hb Constant Spring, Quong Sze, Westmead and Pakse lie, to the start of HBA1's
+  box) and 170,144-173,755 for -α4.2 (all of HBA2). Outside LOST nothing is claimed: the first two exons of
+  HBA2 under -α3.7 are not covered (no heterozygous call there in carriers or in anyone else), nor is any
+  stretch a triplication doubles.
+  Checked 2026-12-07 on the DRAGEN 4.2.7 small-variant calls of 1000 Genomes people this module calls with
+  the deletion on one chromosome, against 80 people it calls αα/αα (calls with FILTER PASS and GQ >= 20;
+  `data/results/hba_validation/vcf_slices/`): inside LOST, 80 people with -α3.7/αα have 468 calls, none
+  heterozygous (the 80 without a deletion: 162 heterozygous calls in 60 people); 14 with -α4.2/αα have 101,
+  none heterozygous (288 in 74); 21 with --SEA/αα have 327, one heterozygous (1,278 in 77). Not checked: the
+  other two-gene deletions (no carrier in the data), another variant caller, and whether a real carrier of a
+  point variant opposite a deletion is read as described (none was looked for: the check is the absence of
+  heterozygous calls).
+
 Validation (2026-12-06; the per-sample answer key stays under data/results/hba_validation/)
   Public 1000 Genomes genomes only. DRAGEN's own HBA call (targeted.json of DRAGEN 4.2.7) was read for all
   3,202 people first, to choose 299: every person with a two-gene deletion, -α4.2, αααanti4.2 or no call in
@@ -150,6 +174,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import combinations_with_replacement
 from pathlib import Path
@@ -251,6 +276,36 @@ HAPLOTYPES = (
               source="ITHANET 314: 5' end 157,041-157,337, 3' end 177,005-177,719"),
 )  # fmt: skip
 HAPLOTYPE = {h.name: h for h in HAPLOTYPES}
+# The stretch a chromosome with each arrangement lacks, for reading small variants (docstring, "Small variants
+# under a deletion"). GRCh38 chr16, closed.
+LOST: dict[str, tuple[int, int]] = {
+    "-α3.7": (173_384, 176_044),
+    "-α4.2": (170_144, 173_755),
+    **{h.name: h.span for h in HAPLOTYPES if h.kind == "alpha_zero" and h.span},
+}
+CLUSTER = (min(lo for lo, _ in LOST.values()), max(hi for _, hi in LOST.values()))
+
+
+def _lacking(haplotypes: Sequence[str], start: int, end: int | None = None) -> list[Haplotype] | None:
+    """The arrangements (of a person's two) that lack chr16:start-end entirely; None when the row does not
+    name two known arrangements."""
+    if len(haplotypes) != 2 or any(h not in HAPLOTYPE for h in haplotypes):
+        return None
+    end = start if end is None else end
+    return [HAPLOTYPE[h] for h in haplotypes if h in LOST and LOST[h][0] <= start and end <= LOST[h][1]]
+
+
+def copies_at(haplotypes: Sequence[str], start: int, end: int | None = None) -> int | None:
+    """How many chromosomes of a person with these two arrangements still have chr16:start-end (2, 1 or 0).
+    None when the arrangements are not two known ones. A triplication is not counted as a third copy."""
+    lacking = _lacking(haplotypes, start, end)
+    return None if lacking is None else 2 - len(lacking)
+
+
+def deletion_over(haplotypes: Sequence[str], start: int, end: int | None = None) -> Haplotype | None:
+    """The deletion on the other chromosome when exactly one of the two lacks chr16:start-end."""
+    lacking = _lacking(haplotypes, start, end)
+    return lacking[0] if lacking is not None and len(lacking) == 1 else None
 NOT_ASSESSED = (
     ("deletions other than the named ones: one that removes both genes shows as copy numbers no named type explains "
     "(`--` with approximate breakpoints when read pairs cross it, otherwise no_call); a small one inside the "

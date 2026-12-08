@@ -366,8 +366,9 @@ def test_every_result_is_bounded_json(s1, monkeypatch):
     monkeypatch.setitem(sys.modules, "genomemo.report", None)
     calls = {"list_samples": {}, "list_tables": {}, "describe_table": {"table": "findings"},
              "genotype_rsid": {"rsid": "rs1001"}, "genotype_site": {"chrom": "chr1", "pos": 1, "ref": "A", "alt": "C"},
-             "gene_report": {"gene": "GENEA"}, "find_variants": {}, "clinical_findings": {}, "rare_candidates": {}, "ancestry": {},
-             "haplogroups": {}, "mitochondrial_dna": {},
+             "gene_report": {"gene": "GENEA"}, "find_variants": {}, "clinical_findings": {}, "rare_candidates": {},
+             "structural_variant_leads": {}, "ancestry": {},
+             "haplogroups": {}, "mitochondrial_dna": {}, "carrier_screening": {},
              "polygenic_scores": {},
              "pharmacogenomics_genes": {}, "pharmacogenomics_drugs": {}, "traits": {}, "plain_language_report": {},
              "notebook_list": {}, "notebook_read": {"slug": "2026-01-01-synthetic"},
@@ -435,3 +436,20 @@ def test_mitochondrial_tool_says_not_run_then_returns_shares_with_their_limits(s
     assert "share of reads" in notes and "neither confirms nor excludes" in notes and "never normal" in notes
     assert len(tools.to_json(out)) < tools.MAX_RESULT_CHARS
     assert "mitochondrial_dna" in tools.INSTRUCTIONS and len(tools.INSTRUCTIONS) <= 4096
+
+
+def test_models_are_told_how_to_read_repeat_sizes_and_to_keep_sensitive_loci_unprompted():
+    note = tools.TABLE_NOTES["repeats"]
+    assert "never 'normal'" in note and "not that there is none" in note and "lead only" in note
+    assert "never mention their result unprompted" in note and "genetic counselling" in note
+    assert "repeats" in tools.INSTRUCTIONS and "sensitive rows only if asked" in tools.INSTRUCTIONS
+    assert len(tools.INSTRUCTIONS) <= 4096
+    assert "table repeats" in tools.BLIND_SPOT_GENES["HTT"] and "table repeats" in tools.BLIND_SPOT_GENES["FMR1"]
+
+
+def test_the_sv_table_notes_say_import_only_and_keep_absence_and_no_match_from_being_misread() -> None:
+    note = tools.TABLE_NOTES["sv"]
+    assert "IMPORT ONLY" in note and "is_representative" in note and "no_match is NOT rare" in note
+    assert "no row never means no deletion" in note and "Never a clinical result" in note
+    assert "Never 'no deletion'" in tools.TABLE_NOTES["cnv_ref_segments"]
+    assert "confident first" in tools.TABLE_NOTES["sv_genes"]

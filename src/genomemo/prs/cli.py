@@ -3,7 +3,7 @@
 fetch             download the panel's scoring files and metadata (panels/prs.yaml) from the PGS
                   Catalog into data/sources/pgs_catalog/GRCh38/ (about 65 MB; only PGS IDs are sent)
 validate          check the panel against the downloaded files (numbers, licence, md5)
-build             match the scores to 1000 Genomes and score its East Asian founders (needs
+build             match the scores to 1000 Genomes and score its East Asian reference people (needs
                   `genomemo fetch 1000g`, `genomemo ancestry build` and plink2); writes prs_sites, prs_weights,
                   prs_scores
 run <sample>      score one sample -> data/lake/prs/sample=<id>/
@@ -60,7 +60,8 @@ def build(
         p: {"matched_weight_share": v["matched_weight_share"], "n_sites": v["n_sites_matched"],
             "exact_max_diff_sd": v["exactness"]["max_diff_in_sd"], "loo_chi2_9df": v["calibration"]["loo_chi2_9df"],
             "pop_mean_range_raw": v["calibration"]["pop_mean_range_raw"],
-            "pop_mean_range_adjusted": v["calibration"]["pop_mean_range_adjusted"]}
+            "pop_mean_range_adjusted": v["calibration"]["pop_mean_range_adjusted"],
+            "pop_mean_range_chance_p95": (v["calibration"].get("pop_mean_range_chance") or {}).get("p95")}
         for p, v in out["scores"].items()
     }  # fmt: skip
     print(json.dumps(brief, ensure_ascii=False, indent=1))

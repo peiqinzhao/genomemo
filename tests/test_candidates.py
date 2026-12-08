@@ -138,6 +138,21 @@ def test_phase_from_the_vcf_decides_trans_or_cis():
     assert tier([hit(gt="0/1")], **me) == ("look", "two_hits_phase_unknown")
 
 
+def test_read_backed_phase_decides_only_where_it_is_relied_on():
+    """Two SNVs less than 500 bases apart: an answer. An indel, or further apart: a reason, still unknown."""
+    reads = {"read_set": 1, "vcf_hap": None, "vcf_set": None}
+    me = {"moi_set": ["AR"], "pos": 1800, "read_hap": 0, **reads}
+    near = classify(row(**me), [hit(read_hap=1, **reads)])  # hit() sits at chr1:2000, an SNV
+    assert (near["pattern"], near["phase"]) == ("biallelic", "in_trans") and "phase_from_reads" in near["reasons"]
+    far = classify(row(**{**me, "pos": 1400}), [hit(read_hap=1, **reads)])
+    assert (far["tier"], far["pattern"], far["phase"]) == ("look", "two_hits_phase_unknown", "unknown")
+    assert "reads_suggest_trans:chr1:2000 G>A" in far["reasons"] and "phase_from_reads" not in far["reasons"]
+    indel = classify(row(**me), [hit(read_hap=0, ref="GT", alt="G", **reads)])
+    assert (indel["pattern"], indel["phase"]) == ("two_hits_phase_unknown", "unknown") and "reads_suggest_cis" in indel["reasons"]
+    unphased = classify(row(**me), [hit(read_hap=None, **{**reads, "read_set": None})])
+    assert not any(r.startswith("reads_suggest") for r in unphased["reasons"])
+
+
 def test_two_alt_alleles_at_one_site_are_in_trans():
     a = {"chrom": "chr1", "pos": 5, "zygosity": "het_alt", "gt": "1/.", "phased": False, "ps": None}
     b = {**a, "gt": "./1"}
@@ -192,6 +207,17 @@ def test_population_evidence_against_demotes():
     assert c["tier"] == "look" and "gnomad_site_filtered:AC0;AS_VQSR" in c["reasons"]
     assert tier(gnomad_filter_exomes="AC0", gnomad_filter_genomes="PASS") == ("lead", "dominant")
     assert tier(gene="PMS2") == ("look", "dominant")  # near-identical pseudogene
+
+
+def test_a_lead_where_reads_cannot_be_placed_loses_one_level_and_only_one():
+    c = classify(row(hard_to_map=["nonunique_100", "segdup"]), [])
+    assert c["tier"] == "look" and "hard_to_map:nonunique_100+segdup" in c["reasons"]
+    c = classify(row(gene="PMS2", hard_to_map=["segdup"]), [])  # the gene rule already took the level off
+    assert c["tier"] == "look" and {"pseudogene_or_cnv_gene", "hard_to_map:segdup"} <= set(c["reasons"])
+    assert tier(moi_set=["AR"], hard_to_map=["segdup"]) == ("weak", "carrier")
+    for nothing in (None, []):  # outside every stretch, or the table was never built
+        c = classify(row(hard_to_map=nothing), [])
+        assert c["tier"] == "lead" and not any(r.startswith("hard_to_map") for r in c["reasons"])
 
 
 # --------------------------------------------------------------------------- quality
@@ -322,6 +348,24 @@ def test_run_on_a_synthetic_lake(lake):
     meta = json.loads((lake / "lake" / "_meta" / "candidates_S1.json").read_text())
     assert meta["details"]["gene_set_coverage"]["disease_genes"]["n_genes"] == 2
     assert meta["details"]["n_lof_alleles_any_transcript"] == 2
+
+
+@pytest.mark.parametrize("interval, tier_", [((590, 600), "look"), ((600, 650), "look"), ((601, 650), "lead"), ((550, 599), "lead")])
+def test_the_hard_to_map_table_is_read_with_closed_intervals(lake, interval, tier_):
+    """GENEH's stop-gain sits at chr1:600; a stretch that ends or starts exactly there contains it."""
+    lk = lake / "lake"
+    _copy(duckdb.connect(), lk, "hard_to_map",
+          f"SELECT 'chr1' AS chrom, {interval[0]} AS start_pos, {interval[1]} AS end_pos, 'segdup' AS kind "
+          "UNION ALL SELECT 'chr2', 600, 600, 'nonunique_100'")  # the same position on another chromosome is not it
+    out = candidates.run_candidates("S1")
+    assert out["inputs_present"]["hard_to_map"] is True
+    t, reasons = duckdb.connect().execute(
+        f"SELECT tier, reasons FROM read_parquet('{lk}/candidates/*/*.parquet') WHERE gene = 'GENEH'").fetchone()
+    assert t == tier_ and ("hard_to_map:segdup" in reasons) == (tier_ == "look")
+
+
+def test_without_the_hard_to_map_table_the_run_says_so(lake):
+    assert candidates.run_candidates("S1")["inputs_present"]["hard_to_map"] is False
 
 
 def test_tool_and_api_read_the_run(lake):

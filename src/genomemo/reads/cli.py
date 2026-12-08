@@ -14,6 +14,14 @@ hba <sample>        alpha-thalassaemia deletions in the HBA1/HBA2 cluster (-α3.
                     triplications, from depth and read pairs on chr16 -> table hba (a few seconds).
 gba1 <sample>       Gaucher-disease variants of GBA1 that its pseudogene GBAP1 hides from a VCF (p.Leu483Pro = L444P,
                     the recombinant alleles) and GBA1/GBAP1 copy changes (Gauchian) -> table gba1 (about 1 minute).
+genedel <sample>    copy number of four genes that are often deleted outright, most of all in East Asians: CYP2A6
+                    (the *4 deletion), GSTM1, GSTT1 and UGT2B17, from depth (samtools only) -> table gene_copies
+                    (a few seconds).
+repeats <sample>    size the disease-causing repeat expansions of panels/repeats.yaml (HTT, FMR1, DMPK, C9orf72, the
+                    ataxia genes and others) with ExpansionHunter -> table repeats (under a minute).
+phase <sample>      which heterozygous variants sit on the same copy of a chromosome, read from the reads that
+                    span them (WhatsHap) -> tables phase, phase_summary. The clinical screen, the rare-variant
+                    leads and the multi-site traits use it; run it before them (about an hour for a 30x genome).
 """
 
 from __future__ import annotations
@@ -156,3 +164,67 @@ def gba1(sample_id: str) -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     console.print(f"[dim]Not a clinical test: a variant found here needs confirmation in a clinical lab (long-range "
                   f"PCR and sequencing, MLPA). Raw output: data/results/gba1/{sample_id}/[/dim]")
+
+
+@app.command()
+def genedel(sample_id: str) -> None:
+    """Copy number of CYP2A6, GSTM1, GSTT1 and UGT2B17 of one sample, from the depth of its reads: the
+    whole-gene deletions a small-variant VCF cannot show -> table gene_copies (a few seconds)."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .genedel import build_genedel
+
+    try:
+        summary = build_genedel(get_sample(sample_id))
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    console.print(f"[dim]An inferred copy number, not a clinical test; a no_call is never \"two copies\". Raw output: "
+                  f"data/results/genedel/{sample_id}/[/dim]")
+
+
+@app.command()
+def repeats(sample_id: str) -> None:
+    """Size the repeat loci of panels/repeats.yaml in one sample's reads with ExpansionHunter and class every
+    allele by the locus's published ranges -> table repeats (under a minute for a 30x genome)."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .repeats import build_repeats
+
+    try:
+        summary = build_repeats(get_sample(sample_id))
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    # the per-locus results are not printed: most loci are sensitive (adult-onset disease nobody can prevent),
+    # and a terminal shows them to whoever looks. They are in the table and, hidden by default, in the report.
+    print(json.dumps({k: summary[k] for k in ("sample", "status_counts", "tool", "tool_version", "input", "seconds")},
+                     ensure_ascii=False, indent=1))
+    console.print("[dim]Sizes are inferred from short reads, not a clinical test: a normal result does not rule an "
+                  "expansion out, an allele longer than a read is only \"at least\", and anything outside the normal "
+                  f"range is a lead for a clinical laboratory. Results: table repeats and the report; raw output: "
+                  f"data/results/repeats/{sample_id}/[/dim]")
+
+
+@app.command()
+def phase(
+    sample_id: str,
+    chromosome: Annotated[list[str] | None, typer.Option("--chromosome", "-c", help="Only these chromosomes (a trial run; the table then holds only them).")] = None,
+) -> None:
+    """Read-backed phasing of one sample with WhatsHap: which heterozygous variants are on the same copy
+    -> tables phase and phase_summary. About an hour for a 30x genome (GENOMEMO_PHASE_JOBS chromosomes at once,
+    about 1 GB each)."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .phase import build_phase
+
+    try:
+        summary = build_phase(get_sample(sample_id), only=chromosome)
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    summary.pop("per_chromosome", None)
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    console.print("[dim]Phase reaches as far as the reads do (about a kilobase): two variants further apart stay "
+                  f"\"unknown\", never cis or trans. Raw output: data/results/phase/{sample_id}/[/dim]")

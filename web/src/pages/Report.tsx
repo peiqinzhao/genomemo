@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { useApi } from "../api/client";
 import type {
   Confidence,
@@ -46,7 +47,8 @@ function notRun(p: { status: string }): p is ReportPartNotRun {
   return p.status === "not_run";
 }
 
-function useReveal(): [boolean, (v: boolean) => void] {
+/** Whether the reader chose to see sensitive items; one setting for the report, 性状 and 临床发现. */
+export function useReveal(): [boolean, (v: boolean) => void] {
   const [v, setV] = useState<boolean>(() => {
     try {
       return localStorage.getItem(REVEAL_KEY) === "1";
@@ -122,11 +124,14 @@ function ReportBody({ r, reveal, setReveal }: { r: ReportData; reveal: boolean; 
       add(r.drugs.items);
       add(r.drugs.uncalled);
     }
+    if (r.gene_copies?.status === "ok") add(r.gene_copies.items);
+    if (r.repeats?.status === "ok") add(r.repeats.items);
     if (!notRun(r.traits)) {
       add(r.traits.items);
       add(r.traits.hints);
     }
     if (r.leads && !notRun(r.leads)) add(r.leads.items);
+    if (r.sv_leads && !notRun(r.sv_leads)) add(r.sv_leads.items);
     return m;
   }, [r]);
 
@@ -572,6 +577,7 @@ function HealthSection({ r, reveal, setReveal }: { r: ReportData } & RevealProps
           </div>
         </div>
       ) : null}
+      <Repeats r={r} reveal={reveal} setReveal={setReveal} />
       {!notRun(r.lower) ? (
         <p className="r-lower">
           <Marked text={r.lower.text} />{" "}
@@ -583,6 +589,64 @@ function HealthSection({ r, reveal, setReveal }: { r: ReportData } & RevealProps
         </p>
       ) : null}
     </Section>
+  );
+}
+
+/** Repeat expansions sized from the reads. A sensitive locus stays hidden whatever its result, the clear ones
+ *  included, so that neither a card nor the list of clear loci gives a result away before the reader chooses. */
+function Repeats({ r, reveal, setReveal }: { r: ReportData } & RevealProps) {
+  const p = r.repeats;
+  const ref = useRef<HTMLDivElement>(null);
+  const { hash } = useLocation();
+  useEffect(() => {
+    // the gene page links here; the block exists only once the report has loaded
+    if (hash === "#repeats") requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "start" }));
+  }, [hash]);
+  if (!p || p.status !== "ok") return null;
+  const items = p.items.filter((i) => reveal || !i.sensitive);
+  const clear = p.clear.filter((c) => reveal || !c.sensitive);
+  const plain = clear.filter((c) => !c.doubt);
+  const doubtful = clear.filter((c) => c.doubt);
+  return (
+    <div className="r-sub" id="repeats" ref={ref}>
+      <h3 className="h3">重复序列扩增（从原始测序读段补查）</h3>
+      <p className="r-sub-note">
+        <Marked text={p.intro} />
+      </p>
+      {p.n_sensitive ? (
+        <div className="r-sensitive no-print">
+          <Icon name={reveal ? "eye" : "eyeOff"} />
+          <span>{reveal ? `${p.n_sensitive} 个敏感位点的结果正在显示。` : p.sensitive_note}</span>
+          <button type="button" className="btn btn-small" onClick={() => setReveal(!reveal)} aria-pressed={reveal}>
+            {reveal ? "重新隐藏" : "显示敏感条目"}
+          </button>
+        </div>
+      ) : null}
+      {items.length ? (
+        <div className="r-items">
+          {items.map((i) => (
+            <ItemCard key={i.id} item={i} />
+          ))}
+        </div>
+      ) : null}
+      {clear.length ? (
+        <ul className="r-plain-list">
+          {plain.length ? (
+            <li>
+              没有看到变长的位点（{plain.length} 个）：{plain.map((c) => `${c.gene}（${c.name}）`).join("、")}。
+            </li>
+          ) : null}
+          {doubtful.map((c) => (
+            <li key={c.locus}>
+              {c.gene}（{c.name}）：没有看到变长，但把握较低：{c.doubt}。
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="r-note">
+        <Marked text={p.clear_note} /> {p.not_assessed}
+      </p>
+    </div>
   );
 }
 
@@ -610,6 +674,24 @@ function CarrierSection({ r, reveal, setReveal }: { r: ReportData } & RevealProp
       ) : (
         <EmptyKnown text={p.empty} scope={p.scope} />
       )}
+      {p.screen ? (
+        // one line about the gene-by-gene carrier screen: no item, no count (report.py, "carrier list")
+        <p className="r-note r-carrier-screen">
+          <Marked text={p.screen.text} />
+          {p.screen.link ? (
+            <>
+              {" "}
+              <SLink to={p.screen.link.to}>{p.screen.link.label}</SLink>
+            </>
+          ) : null}
+          {p.screen.command ? (
+            <>
+              {" "}
+              <code>{p.screen.command}</code>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {p.checks?.length ? (
         <div className="r-sub">
           <h3 className="h3">从原始测序读段补查的项目</h3>
@@ -628,10 +710,11 @@ function CarrierSection({ r, reveal, setReveal }: { r: ReportData } & RevealProp
   );
 }
 
-/** Leads beyond ClinVar (genomemo.candidates): predictions only, so every item is 仅是线索. */
+/** Leads beyond ClinVar (genomemo.candidates): predictions only, so every item is 仅是线索. The structural-variant
+ *  leads (genomemo.sv_leads) follow as a block of their own; absent when no SV file is registered. */
 function LeadsSection({ r }: { r: ReportData }) {
   const p = r.leads;
-  if (!p) return null;
+  if (!p) return r.sv_leads ? <Section id="leads" title="ClinVar 之外的线索"><SvLeadsBlock r={r} /></Section> : null;
   return (
     <Section
       id="leads"
@@ -675,7 +758,70 @@ function LeadsSection({ r }: { r: ReportData }) {
           ) : null}
         </>
       )}
+      <SvLeadsBlock r={r} />
     </Section>
+  );
+}
+
+/** Structural-variant leads (genomemo.sv_leads): every item 仅是线索, at most two, one per event. */
+function SvLeadsBlock({ r }: { r: ReportData }) {
+  const p = r.sv_leads;
+  if (!p) return null;
+  return (
+    <div className="r-sub" id="sv-leads">
+      <h3 className="h3">大片段的缺失和重复（<Term k="cnv">结构变异</Term>）</h3>
+      {notRun(p) ? (
+        <NotRun p={p} />
+      ) : (
+        <>
+          <p className="r-sub-note">
+            <Marked text={p.intro} />
+          </p>
+          {p.items.length ? (
+            <div className="r-items">
+              {p.items.map((i) => (
+                <ItemCard key={i.id} item={i} />
+              ))}
+            </div>
+          ) : (
+            <EmptyKnown text={p.empty} scope={p.scope} />
+          )}
+          {p.items.length ? (
+            <p className="r-note">
+              <Marked text={p.scope} />
+            </p>
+          ) : null}
+          {p.rest ? (
+            <p className="r-lower">
+              <Marked text={p.rest} />{" "}
+              {p.links.map((l) => (
+                <SLink key={l.to} to={l.to} className="no-print r-lower-link">
+                  {l.label}
+                </SLink>
+              ))}
+            </p>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Genes that are often deleted outright, counted from read depth (genomemo.reads.genedel): information,
+ *  outside the counts. Absent when the step has not run; the blind spots and next steps then name it. */
+function GeneCopies({ r }: { r: ReportData }) {
+  const p = r.gene_copies;
+  if (!p || p.status !== "ok" || !p.items.length) return null;
+  return (
+    <div className="r-sub">
+      <h3 className="h3">常见的整基因缺失（从原始测序读段补查）</h3>
+      <p className="r-sub-note">{p.intro}</p>
+      <div className="r-items">
+        {p.items.map((i) => (
+          <ItemCard key={i.id} item={i} />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -781,6 +927,7 @@ function DrugsSection({ r }: { r: ReportData }) {
           ) : null}
         </>
       )}
+      <GeneCopies r={r} />
     </Section>
   );
 }

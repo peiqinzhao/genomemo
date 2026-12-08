@@ -9,10 +9,14 @@ Rules
   coverage      a score is placed only when the assessed sites carry at least MIN_WEIGHT_SHARE of
                 the score's total absolute weight as published (every row of the file, matched
                 or not); otherwise `too_few_sites`, with no number.
-  reference     the East Asian founders of 1000 Genomes (the people of the ancestry reference). A
+  reference     the East Asian reference people of the ancestry reference: 1000 Genomes founders by
+                the pedigree file, with one of each pair of close relatives taken out. A
                 sample is placed only when its ancestry result is `ok` with an East Asian share of
                 at least 0.8; otherwise `reference_mismatch`, with no number. Within that group,
-                the score is adjusted for position on the first two principal components.
+                the score is adjusted for position on the first two principal components. Two is
+                a measured choice, not a storage limit (prs/model.py docstring): after two, what is
+                left between the five reference groups is the size chance gives with about 100
+                people per group, and more components did not predict held-out people any better.
   sex           a score for one sex (breast, prostate cancer) is computed only for samples
                 registered with that sex: `not_applicable` or `sex_unknown` otherwise.
 
@@ -33,12 +37,12 @@ import pyarrow.parquet as pq
 
 from .. import config, db
 from ..ancestry.panel import EAS_POPS
-from ..ancestry.run import EAST_ASIAN_SHARE
+from ..ancestry.run import EAST_ASIAN_SHARE, REFERENCE_PEOPLE, reference_is_current
 from ..config import get_sample
 from ..genotype import genotype_sites_from
 from ..queries import has_table
 from . import model
-from .build import bed_blocks, ref_prefix, reference_columns
+from .build import bed_blocks, people_fingerprint, ref_prefix, reference_columns
 
 TABLE = "prs"
 # Share of a score's total absolute weight that must be assessed. The PGS Catalog Calculator's
@@ -89,14 +93,21 @@ def load_reference(con) -> dict[str, Any]:
     const[w["idx"], col] = w["const"]
     absw[w["idx"], col] = w["abs_weight"]
     present[w["idx"], col] = True
-    people = con.execute("SELECT iid, population, pc1, pc2 FROM ancestry_ref ORDER BY ref_order").fetchnumpy()
-    prefix = ref_prefix()
-    cols = reference_columns(prefix, [str(i) for i in people["iid"]])
-    bed_rows = sites["bed_row"].astype(np.int64)
+    if not reference_is_current(con):
+        raise RuntimeError("the ancestry reference was built by an earlier version; run `genomemo ancestry build` "
+                           "and `genomemo prs build` again")  # fmt: skip
+    people = con.execute(f"SELECT iid, population, pc1, pc2 {REFERENCE_PEOPLE}").fetchnumpy()
+    iids = [str(i) for i in people["iid"]]
     meta = db.META_DIR / "prs_ref.json"
     details = json.loads(meta.read_text()) if meta.exists() else {}
-    if details.get("details", {}).get("n_reference_people") not in (None, len(cols)):
+    built = details.get("details", {})
+    if built.get("n_reference_people") not in (None, len(iids)) or built.get("reference_people_sha1") not in (
+        None, people_fingerprint(iids)
+    ):
         raise RuntimeError("the ancestry reference changed after `genomemo prs build`; run `genomemo prs build` again")
+    prefix = ref_prefix()
+    cols = reference_columns(prefix, iids)
+    bed_rows = sites["bed_row"].astype(np.int64)
     return {
         "scores": scores, "m": m, "chrom": sites["chrom"], "w_alt": w_alt, "const": const, "abs": absw,
         "present": present, "pcs": np.column_stack([people["pc1"], people["pc2"]]),
@@ -232,14 +243,26 @@ def run_sample(sample: str) -> dict[str, Any]:
 
 # --- reading a result back (API, tool layer, report) -------------------------------------------
 
-REFERENCE_TEXT = ("1000 Genomes high-coverage genomes: the East Asian founders (Han Chinese in Beijing CHB, Southern "
-                  "Han Chinese CHS, Dai in Xishuangbanna CDX, Japanese in Tokyo JPT, Kinh in Ho Chi Minh City KHV)")  # fmt: skip
+REFERENCE_TEXT = ("1000 Genomes high-coverage genomes: East Asian people with no parent in the pedigree file (Han "
+                  "Chinese in Beijing CHB, Southern Han Chinese CHS, Dai in Xishuangbanna CDX, Japanese in Tokyo JPT, "
+                  "Kinh in Ho Chi Minh City KHV), with one of each pair of close relatives (third degree or closer by "
+                  "the genomes) taken out")  # fmt: skip
+
+
+def limits(n: int | None) -> list[str]:
+    """The limits, with the number of reference people the stored reference has."""
+    who = f"{n} reference people" if n else "about 500 reference people"
+    top = f" (the top 1% of {n} is {round(n / 100)} people)" if n else ""
+    return [LIMITS[0], (f"Percentiles rest on {who}, so a percentile is uncertain by a few points, and more so in "
+                        f"the tails{top}."), *LIMITS[1:]]  # fmt: skip
+
+
 LIMITS = [
     "A polygenic score describes a tendency in a population. It is not a diagnosis and not a prediction for one person.",
-    ("Percentiles rest on 512 reference people, so a percentile is uncertain by a few points, and more so in the "
-     "tails (the top 1% of 512 is five people)."),
     ("The reference is people of East Asian ancestry; for a genome of other ancestry the scores are not placed. Within "
-     "East Asia the position on two principal components is adjusted for, so a north-south shift does not read as risk."),
+     "East Asia the position on two principal components is adjusted for, so a north-south shift does not read as risk. "
+     "The differences left between the five reference groups after that are mostly the size chance gives with about "
+     "100 people per group; adjusting for more components did not predict held-out people's scores any better."),
     ("Published effect sizes come from the cohorts named next to each score (Chinese, Japanese, Taiwanese, Asian women "
      "in Singapore and Malaysia, or UK Biobank East Asians); they may not carry over exactly to another group."),
     ("A score covers common variants only. Rare high-impact variants (for example in BRCA1/2, LDLR or MLH1) are "
@@ -292,7 +315,7 @@ def summarise(con, sample: str, points: bool = False) -> dict[str, Any]:
         "ancestry": {"status": first["ancestry_status"], "share_eas": first["share_eas"],
                      "threshold": EAST_ASIAN_SHARE},
         "min_weight_share": MIN_WEIGHT_SHARE, "panel_version": first["panel_version"],
-        "palindromic_rule": validation.get("palindromic_rule"), "limits": LIMITS,
+        "palindromic_rule": validation.get("palindromic_rule"), "limits": limits(validation.get("n_reference_people")),
         "excluded": validation.get("excluded") or [],
         "status_counts": dict(Counter(r["status"] for r in rows)),
         "scores": [],
@@ -322,13 +345,14 @@ def summarise(con, sample: str, points: bool = False) -> dict[str, Any]:
                 "loo_chi2_9df": cal.get("loo_chi2_9df"), "loo_ks_d": cal.get("loo_ks_d"),
                 "loo_ks_d_95": cal.get("loo_ks_d_95"), "by_population": cal.get("by_population"),
                 "pop_mean_range_raw": cal.get("pop_mean_range_raw"),
-                "pop_mean_range_adjusted": cal.get("pop_mean_range_adjusted"), "pc_r2_full": cal.get("pc_r2")},
+                "pop_mean_range_adjusted": cal.get("pop_mean_range_adjusted"),
+                "pop_mean_range_chance": cal.get("pop_mean_range_chance"),
+                "pop_mean_range_p_adjusted": cal.get("pop_mean_range_p_adjusted"), "pc_r2_full": cal.get("pc_r2")},
         }  # fmt: skip
         if points and r["status"] == "ok":
             item["ref_z"] = list(r["ref_z"] or [])
         out["scores"].append(item)
-    if points and has_table(con, "ancestry_ref"):
-        out["reference_populations"] = [p for (p,) in con.execute(
-            "SELECT population FROM ancestry_ref ORDER BY ref_order").fetchall()]  # fmt: skip
+    if points and has_table(con, "ancestry_ref") and reference_is_current(con):
+        out["reference_populations"] = [p for (p,) in con.execute(f"SELECT population {REFERENCE_PEOPLE}").fetchall()]
         out["population_order"] = EAS_POPS
     return out

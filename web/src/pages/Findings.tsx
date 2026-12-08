@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useApi } from "../api/client";
-import type { Finding, FindingsResponse, MitoResponse, MitoVariant } from "../api/types";
+import { ApiError } from "../api/client";
+import type { CarrierGene, CarrierResponse, Finding, FindingsResponse, MitoResponse, MitoVariant } from "../api/types";
 import { ConflictBar } from "../components/clinvar";
-import { Term } from "../components/Term";
+import { Marked, Term } from "../components/Term";
 import { Icon } from "../components/Icon";
 import {
   AfValue,
@@ -24,6 +25,11 @@ import {
 import * as fmt from "../lib/format";
 import {
   aaShort,
+  CARRIER_COVERAGE,
+  CARRIER_INHERITANCE,
+  CARRIER_PATTERN,
+  CARRIER_STATUS,
+  CARRIER_STATUS_ORDER,
   copiesText,
   csqLabel,
   MITO_DATA_STATUS,
@@ -43,7 +49,7 @@ import {
   type TierInfo,
 } from "../lib/labels";
 import { SLink, useSample } from "../lib/sample";
-import { ItemCard } from "./Report";
+import { ItemCard, useReveal } from "./Report";
 
 function matches(f: Finding, q: string): boolean {
   if (!q) return true;
@@ -142,8 +148,286 @@ export default function Findings() {
         </>
       ) : null}
 
+      <CarrierSection id={id} ready={!loading} />
       <MitoSection id={id} />
     </div>
+  );
+}
+
+const CARRIER_TONE: Record<string, string> = { carrier: "carrier", look: "look", check: "uncertain", neutral: "neutral", unknown: "unknown" };
+
+function CarrierPill({ status }: { status: string }) {
+  const s = CARRIER_STATUS[status];
+  const tone = CARRIER_TONE[s?.tone ?? "neutral"];
+  return (
+    <Pill tone={tone} title={s?.label ?? status}>
+      {status === "not_assessable" ? "? " : null}
+      {s?.short ?? status}
+    </Pill>
+  );
+}
+
+function pct(x: number | null | undefined): string {
+  return x === null || x === undefined ? "—" : `${Math.round(x * 100)}%`;
+}
+
+/** Carrier screening gene by gene (`genomemo carrier run`), for the ACMG Tier 3 list. The summary counts and every
+ *  sentence come from the API; a sensitive row (FMR1 once the repeats were sized) stays hidden, in the table and
+ *  in the cards, until the reader chooses to see sensitive items (the same setting as the report and 性状). */
+/** `ready`: the tiers above have loaded, so scrolling to #carrier lands where the section will stay. */
+function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
+  const { data, error, loading, reload } = useApi<CarrierResponse>(`/api/samples/${id}/carrier`);
+  const [reveal, setReveal] = useReveal();
+  const [filter, setFilter] = useState<string>("all");
+  const location = useLocation();
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (location.hash === "#carrier" && ready && (data || error)) requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "start" }));
+  }, [location.hash, data, error, ready]);
+  const genes = data?.genes ?? [];
+  const hidden = (g: CarrierGene) => g.sensitive && !reveal;
+  const rows = genes.filter((g) => filter === "all" || (g.status === filter && !hidden(g)));
+  const cards = (data?.cards ?? []).filter((c) => reveal || !c.sensitive);
+  const carrierCards = cards.filter((c) => c.kind !== "carrier_unclear" && c.state !== "unclear");
+  const unclearCards = cards.filter((c) => c.kind === "carrier_unclear" || c.state === "unclear");
+  const s = data?.summary;
+  // A server older than this section answers 404 (or, behind the SPA fallback, a page that is not JSON): no result,
+  // never "nothing found". An unknown sample is a 404 that names the sample and stays an error.
+  const noEndpoint =
+    error instanceof ApiError && !error.network && ((error.status === 404 && !/sample/i.test(error.detail)) || error.status < 300);
+
+  return (
+    <section className="tier-section carrier-section" id="carrier" ref={ref} aria-labelledby="carrier-h">
+      <h2 className="tier-head carrier-head" id="carrier-h">
+        <span className="tier-title">携带者筛查（按 ACMG 推荐的基因清单）</span>
+        {s ? <span className="tier-count">{s.n_genes} 个基因</span> : null}
+      </h2>
+      {data?.intro ? (
+        <p className="tier-intro">
+          <Marked text={data.intro} />
+        </p>
+      ) : (
+        <p className="tier-intro">
+          逐个基因回答：你是不是某种<Term k="recessive">隐性遗传</Term>病或 X 连锁遗传病的<Term k="carrier">携带者</Term>。它关系的是孩子，通常不影响你自己。
+        </p>
+      )}
+      {loading ? <Loading rows={2} /> : null}
+      {noEndpoint ? (
+        <div className="state state-pending">
+          <Icon name="flask" size={22} />
+          <div>
+            <p className="state-title">这个服务器版本还没有携带者筛查</p>
+            <p>后台不认识这项分析，所以这里没有任何结果——这既不是“正常”，也不是“异常”。更新 genomemo 后重启 genomemo serve。</p>
+          </div>
+        </div>
+      ) : error ? (
+        <ErrorState error={error} onRetry={reload} />
+      ) : null}
+      {data && !data.available ? <NotGenerated what="携带者筛查结果" command={data.command} onRecheck={reload} /> : null}
+      {data?.available && s ? (
+        <>
+          <p className="carrier-summary">
+            <strong>{s.sentence}。</strong>
+          </p>
+          {data.off_list_note ? (
+            <p className="muted small carrier-off-list">
+              <Marked text={data.off_list_note} /> <a href="#tier-carrier">看携带者一级</a>
+            </p>
+          ) : null}
+          <div className="carrier-notes">
+            <p className="carrier-callout">
+              <Icon name="info" size={16} />
+              <span>
+                <Marked text={data.not_clinical} />
+              </span>
+            </p>
+            <p className="muted small">
+              <Marked text={data.negative} />
+            </p>
+            {data.sex_note ? (
+              <p className="muted small">
+                <Marked text={data.sex_note} />
+              </p>
+            ) : null}
+            {data.missing_steps?.length ? (
+              <p className="muted small">
+                这些从原始测序读段补查的步骤没有为这个样本运行，相关基因因此“无法评估”：
+                {data.missing_steps.map((c) => (
+                  <code key={c} className="carrier-cmd">
+                    {c}
+                  </code>
+                ))}
+              </p>
+            ) : null}
+          </div>
+          {s.hidden_genes.length ? (
+            <div className="r-sensitive no-print">
+              <Icon name={reveal ? "eye" : "eyeOff"} />
+              <span>{reveal ? `${s.hidden_genes.join("、")} 的结果正在显示（它仍然不计入上面的数字）。` : s.hidden_note}</span>
+              <button type="button" className="btn btn-small" onClick={() => setReveal(!reveal)} aria-pressed={reveal}>
+                {reveal ? "重新隐藏" : "显示敏感条目"}
+              </button>
+            </div>
+          ) : null}
+          {carrierCards.length ? (
+            <div className="carrier-cards">
+              <h3 className="h3">携带者</h3>
+              <div className="r-items">
+                {carrierCards.map((i) => (
+                  <ItemCard key={i.id} item={i} />
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {unclearCards.length ? (
+            <div className="carrier-cards">
+              <h3 className="h3">看到了，但说不清</h3>
+              <div className="r-items">
+                {unclearCards.map((i) => (
+                  <ItemCard key={i.id} item={i} />
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <div className="carrier-table">
+            <h3 className="h3">逐个基因</h3>
+            <div className="toggle-row carrier-filter" role="group" aria-label="按结果筛选">
+              {["all", ...CARRIER_STATUS_ORDER].map((st) => {
+                const n = st === "all" ? genes.length : genes.filter((g) => g.status === st && !hidden(g)).length;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`toggle ${filter === st ? "is-on" : ""}`}
+                    aria-pressed={filter === st}
+                    onClick={() => setFilter(st)}
+                  >
+                    {st === "all" ? "全部" : CARRIER_STATUS[st].short}
+                    <span className="carrier-filter-n">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="table-wrap">
+              <table className="table table-compact carrier-genes">
+                <thead>
+                  <tr>
+                    <th>基因</th>
+                    <th>疾病</th>
+                    <th>遗传方式</th>
+                    <th>结果</th>
+                    <th className="num" title="标准转录本编码区里，落在可评估区域内的比例">编码区可评估</th>
+                    <th className="num" title="ClinVar 里 2 星及以上的致病或可能致病位点，有多少个能读出基因型">已知致病位点测得到（2 星及以上）</th>
+                    <th>说明与看不到的</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((g) => (hidden(g) ? <CarrierHiddenRow key={g.gene} g={g} /> : <CarrierRow key={g.gene} g={g} />))}
+                </tbody>
+              </table>
+            </div>
+            {!rows.length ? <p className="muted small">没有这一类结果的基因。</p> : null}
+          </div>
+          <Collapsible summary="对每个基因都看不到的变异类型，以及这份清单从哪里来" level={3}>
+            <ul className="carrier-plain-list">
+              {(data.general_not_seen ?? []).map((n) => (
+                <li key={n.key}>
+                  <Marked text={n.text} />
+                </li>
+              ))}
+            </ul>
+            <p className="muted small">
+              <Marked text={data.list_note} />
+            </p>
+            <p className="muted small">
+              <Marked text={data.freq_note} />
+            </p>
+            {data.panel?.read ? <p className="muted small">清单的读取方式：{data.panel.read}。</p> : null}
+          </Collapsible>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function CarrierRow({ g }: { g: CarrierGene }) {
+  const c = g.coverage;
+  const assessed = c.coverage_level !== "none" && c.cds_callable_share !== null;
+  return (
+    <tr className={`carrier-row carrier-${g.status}`}>
+      <td>
+        <SLink to={`/gene/${g.gene}`} className="mono">
+          {g.gene}
+        </SLink>
+        {g.paper_symbol && g.paper_symbol !== g.gene ? <div className="muted small">论文写作 {g.paper_symbol}</div> : null}
+      </td>
+      <td>
+        {g.condition_zh}
+        {g.paper_frequency ? <div className="muted small">论文列出的携带率：{g.paper_frequency}</div> : null}
+      </td>
+      <td>{CARRIER_INHERITANCE[g.inheritance] ?? g.inheritance}</td>
+      <td>
+        <CarrierPill status={g.status} />
+        {g.pattern && CARRIER_PATTERN[g.pattern] && g.status !== "none_found" ? (
+          <div className="muted small">{CARRIER_PATTERN[g.pattern]}</div>
+        ) : null}
+      </td>
+      <td className="num">
+        {assessed ? pct(c.cds_callable_share) : "—"}
+        {assessed ? <div className="muted small">{CARRIER_COVERAGE[c.coverage_level] ?? c.coverage_level}</div> : null}
+      </td>
+      <td className="num">{c.plp2_sites ? `${c.plp2_sites_assessable ?? 0} / ${c.plp2_sites}` : "无"}</td>
+      <td className="carrier-note">
+        <Marked text={g.note} />
+        {g.lead_note ? (
+          <div className="muted small">
+            <Marked text={g.lead_note} /> <SLink to="/leads">罕见变异线索</SLink>
+          </div>
+        ) : null}
+        {g.review_note ? (
+          <div className="muted small">
+            <Marked text={g.review_note} />
+          </div>
+        ) : null}
+        {g.link ? (
+          <div className="small">
+            <SLink to={g.link.to}>{g.link.label}</SLink>
+          </div>
+        ) : null}
+        {g.not_seen.length ? (
+          <details className="carrier-not-seen">
+            <summary>看不到的（{g.not_seen.length}）</summary>
+            <ul>
+              {g.not_seen.map((n) => (
+                <li key={n.key}>
+                  <Marked text={n.text} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+function CarrierHiddenRow({ g }: { g: CarrierGene }) {
+  return (
+    <tr className="carrier-row carrier-hidden">
+      <td className="mono">{g.gene}</td>
+      <td>{g.condition_zh}</td>
+      <td>{CARRIER_INHERITANCE[g.inheritance] ?? g.inheritance}</td>
+      <td>
+        <span className="pill pill-neutral">
+          <Icon name="eyeOff" size={12} /> 已评估，默认隐藏
+        </span>
+      </td>
+      <td className="num">—</td>
+      <td className="num">—</td>
+      <td className="carrier-note muted small">
+        这个基因从原始测序读段量过，结果属于敏感条目：选择“显示敏感条目”之后才会出现在这里，也可以在报告的“重复序列扩增”一节看到。
+      </td>
+    </tr>
   );
 }
 

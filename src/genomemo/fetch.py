@@ -64,6 +64,8 @@ def _gnomad(kind: str, pop: str | None) -> dict[str, str]:
 GIAB = "https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release"
 # Illumina's public DRAGEN re-analysis of the 1000 Genomes samples (AWS open data).
 DRAGEN_1KG = "https://1000genomes-dragen-v4-2-7.s3.amazonaws.com/data/individuals/hg38_alt_masked_graph_v3"
+KG_SV = ("https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/"
+         "20210124.SV_Illumina_Integration")
 PHARMCAT_VERSION = "3.4.0"
 PHARMCAT_RELEASE = f"https://github.com/PharmGKB/PharmCAT/releases/download/v{PHARMCAT_VERSION}"
 # Digests of the release assets as GitHub publishes them.
@@ -146,6 +148,7 @@ CATALOG: dict[str, Source] = {
             {f"HG00465.final.{ext}": f"{DRAGEN_1KG}/HG00465/HG00465.final.{ext}"
              for ext in ("hard-filtered.vcf.gz", "hard-filtered.vcf.gz.tbi", "hard-filtered.vcf.gz.md5sum",
                          "cram", "cram.crai", "cram.md5sum",
+                         "sv.vcf.gz", "sv.vcf.gz.tbi", "cnv.vcf.gz", "cnv.vcf.gz.tbi",
                          "star_allele.tsv", "cyp2d6.tsv", "hla.tsv", "smn.tsv")},
             root="raw/HG00465",
         ),
@@ -198,12 +201,50 @@ CATALOG: dict[str, Source] = {
             {"ClinGen_gene_curation_list_GRCh38.tsv": "https://ftp.clinicalgenome.org/ClinGen_gene_curation_list_GRCh38.tsv"},
         ),
         Source(
+            # The three sources of `genomemo ingest sv-reference`: what the structural-variant import compares a
+            # sample's events with. ClinGen's recurrent deletion / duplication regions with their dosage scores.
+            "clingen_regions", "2026-12", "ClinGen dosage sensitivity curations (regions, GRCh38)", "ClinGen CC0",
+            {"ClinGen_region_curation_list_GRCh38.tsv": "https://ftp.clinicalgenome.org/ClinGen_region_curation_list_GRCh38.tsv"},
+        ),
+        Source(
+            # Structural-variant sites of 63,046 genomes (2,027 East Asian). 1.74 GB.
+            "gnomad_sv", "v4.1", "gnomAD v4.1 structural variant sites (genomes)", "CC0",
+            {f: f"https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/genome_sv/{f}"
+             for f in ("gnomad.v4.1.sv.sites.vcf.gz", "gnomad.v4.1.sv.sites.vcf.gz.tbi")},
+        ),
+        Source(
+            # Structural variants of the 3,202 high-coverage genomes, with frequencies per superpopulation (this
+            # callset names East Asians ASN). 1.81 GB from a slow host: about an hour even in parallel ranges. The
+            # manifest holds md5 digests, not sha256, so they are not checked here.
+            "1kg_sv", "freeze_V3", "1000 Genomes high-coverage structural variant callset (3,202 genomes)",
+            "IGSR open data, no embargo; cite Byrska-Bishop et al. 2022 (Cell)",
+            {f: f"{KG_SV}/{f}"
+             for f in ("1KGP_3202.gatksv_svtools_novelins.freeze_V3.wAF.vcf.gz",
+                       "1KGP_3202.gatksv_svtools_novelins.freeze_V3.wAF.vcf.gz.tbi",
+                       "1KGP_3202.Illumina_ensemble_callset.freeze_V3.manifest.md5",
+                       "1KGP_3202.Illumina_ensemble_callset.freeze_V3.README.md")},
+            segments=24,
+        ),
+        Source(
             # Per-transcript observed/expected counts of loss-of-function and missense variants in
             # gnomAD v4.1 (LOEUF, pLI, missense Z). Field descriptions: README.txt next to the file.
             "gnomad_constraint", "v4.1", "gnomAD v4.1 gene constraint metrics (LOEUF, pLI, missense Z)", "CC0",
             {"gnomad.v4.1.constraint_metrics.tsv":
              "https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/constraint/gnomad.v4.1.constraint_metrics.tsv",
              "README.txt": "https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/constraint/README.txt"},
+        ),
+        Source(
+            # Where short reads cannot be placed with certainty: segmental duplications (UCSC genomicSuperDups,
+            # merged) and stretches that match another place in GRCh38 (GEM mappability). Used by
+            # `genomemo candidates` to demote a lead that sits in such a stretch (`genomemo ingest regions`). 5.7 MB.
+            "giab_strat", "v3.6", "GIAB genome stratifications for GRCh38: segmental duplications, low mappability",
+            "NIST: not subject to US copyright, free reuse; cite Dwarshuis et al. (doi 10.1101/2023.10.27.563846)",
+            {f"{name}.bed.gz": f"{GIAB}/genome-stratifications/v3.6/GRCh38@all/{group}/{name}.bed.gz"
+             for group, name in (("SegmentalDuplications", "GRCh38_segdups"),
+                                 ("Mappability", "GRCh38_nonunique_l100_m2_e1"),
+                                 ("Mappability", "GRCh38_nonunique_l250_m0_e0"))}
+            | {"README.md": f"{GIAB}/genome-stratifications/v3.6/README.md",
+               "genome-stratifications-md5s.txt": f"{GIAB}/genome-stratifications/v3.6/genome-stratifications-md5s.txt"},
         ),
         Source(
             # gnomAD's mitochondrial release (56,434 genomes): homoplasmic and heteroplasmic frequencies per

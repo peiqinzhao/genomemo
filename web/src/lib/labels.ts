@@ -95,7 +95,14 @@ export function tierBasis(tier: string, pattern: string | null | undefined): str
 export const PATTERN: Record<string, string> = {
   carrier: "该基因的相关疾病为隐性遗传，通常两份拷贝都受影响才会发病；只有一份时一般是携带者。",
   biallelic: "两份拷贝都受影响（或该区域只有一份拷贝），符合隐性遗传病的发病条件。",
+  over_alpha0_deletion:
+    "变异只有一份：另一条染色体上两个 α 珠蛋白基因都缺失，所以变异列表把它写成了纯合。四个 α 基因里有三个不能正常工作，是血红蛋白 H 病（非缺失型）的基因型。缺失是从原始测序读段推断的，需要临床确认。",
+  over_alpha_plus_deletion:
+    "变异只有一份：另一条染色体少了一个 α 珠蛋白基因，所以变异列表把它写成了纯合。四个 α 基因里有两个受影响，分在两条染色体上；对本人通常影响很小，主要和生育有关。",
   two_variants_phase_unknown: "同一隐性基因中有两个致病变异，但无法判断它们在同一份还是两份拷贝上（相位未知）。若分处两份拷贝，则符合发病条件。",
+  two_variants_in_trans:
+    "同一隐性基因中有两个致病变异，分别在两份拷贝上（复合杂合），符合隐性遗传病的发病条件。两个变异各在哪一份拷贝上是推断出来的，需要临床确认。",
+  two_variants_in_cis: "同一隐性基因中有两个致病变异，但都在同一份拷贝上，另一份拷贝正常：只是携带者。",
   dominant: "该基因的相关疾病为显性遗传，一份拷贝就可能致病（外显率因病而异）。",
   dominant_or_recessive: "该基因既有显性也有隐性遗传的疾病。需要确认此变异对应哪一种：若是隐性疾病，一份拷贝只是携带者。",
   semidominant: "半显性：一份拷贝可能表现为较轻的形式，两份拷贝为完整形式。",
@@ -154,7 +161,7 @@ export const GENOTYPE_STATUS: Record<string, StatusInfo> = {
   },
   hemi: {
     label: "携带（单拷贝）",
-    explain: "该区域只有一份拷贝（例如男性的 X 染色体），这份拷贝就是所查询的变异。",
+    explain: "该区域只有一份拷贝（例如男性的 X 染色体，或另一条染色体上这一段缺失），这份拷贝就是所查询的变异。",
     kind: "carried",
   },
   het_alt: {
@@ -198,6 +205,12 @@ export function noteText(note: string): string {
   const shared = note.match(/^in (\S+) sequence nearly identical to (\S+):/);
   if (shared) return `位于 ${shared[1]} 与 ${shared[2]} 几乎相同的区段：这个检出可能来自另一份拷贝的读段`;
   if (note === "no record and this sample has no callable-region information") return "没有记录，且该样本没有可评估区域信息";
+  if ((m = note.match(/^alpha-globin deletion (\S+) on the other chromosome \(table hba\)/)))
+    return `另一条染色体上有 α 珠蛋白基因缺失（${m[1]}，从原始读段推断），这里只有一份拷贝：变异列表里写成纯合的变异其实是一份`;
+  if (note.startsWith("both chromosomes lack this stretch by the read-based check")) return "从原始读段看，两条染色体都没有这一段";
+  if (note === "no record, and there is nothing to genotype") return "没有记录，而这一段在两条染色体上都缺失，无从判断";
+  if (note.startsWith("call where the read-based check finds no copy of this stretch"))
+    return "从原始读段看两条染色体都没有这一段，却出现了检出：多半是检测假象";
   return note;
 }
 
@@ -444,6 +457,14 @@ export function reasonText(r: string): string {
   if (r.startsWith("heterozygous call where this sample has one copy"))
     return "这个位置只有一份拷贝（男性的 X、Y 染色体），却检出了两种碱基：多半是检测假象";
   if (r.startsWith("call on chrY in a female sample")) return "女性样本在 Y 染色体上出现了检出：多半是检测假象";
+  if (r.startsWith("call where the read-based check finds no copy of this stretch"))
+    return "从读段看两条染色体都没有这一段，却出现了检出：多半是检测假象";
+  if ((m = r.match(/^read as homozygous, but the other chromosome lacks this stretch \((\S+), table hba\): one copy of the variant opposite (.*)$/)))
+    return `变异列表写成纯合，但另一条染色体上这一段缺失（${m[1]}）：其实是一份变异，对面是${
+      m[2].startsWith("a chromosome with both") ? "两个 α 基因都缺失的染色体" : "少一个 α 基因的染色体"
+    }`;
+  if ((m = r.match(/^may be one copy, not two: the read-based check hints at (\S+) \(low confidence, table hba\)$/)))
+    return `可能只有一份而不是两份：读段提示有 ${m[1]} 这种缺失，但把握不足`;
   if ((m = r.match(/^call quality: FILTER=(.*), GQ=(.*), DP=(.*), in_callable=(.*)$/)))
     return `检测质量不足：FILTER=${m[1]}，GQ=${m[2]}，DP=${m[3]}，在可评估区域内=${m[4] === "True" ? "是" : m[4] === "False" ? "否" : m[4]}`;
   if ((m = r.match(/^submitters disagree: (.*)$/))) {
@@ -455,6 +476,12 @@ export function reasonText(r: string): string {
   if (r.startsWith("ClinVar entry has no assertion criteria")) return "ClinVar 条目没有评估标准（0 星）";
   if (r.startsWith("meets the ACMG SF")) return "符合该基因的 ACMG SF v3.3 报告规则";
   if (r.startsWith("both copies carry the variant in a recessive gene")) return "隐性遗传基因中，两份拷贝都带有该变异";
+  if ((m = r.match(/^two P\/LP variants on (different copies of a recessive gene|the same copy: one affected copy, carrier status) \(phase from (the reads|the VCF's phased genotypes)\); the other is (.+)$/)))
+    return `${m[1].startsWith("different") ? "两个 P/LP 变异分别在两份拷贝上" : "两个 P/LP 变异在同一份拷贝上，只算一份受影响（携带者）"}（${
+      m[2] === "the reads" ? "从原始测序读段直接读出" : "来自变异列表自带的相位信息"
+    }）；另一个变异是 ${m[3]}`;
+  if ((m = r.match(/^the reads suggest the two P\/LP variants are (on different copies|on the same copy), but read-backed phase is often wrong for such a pair \(an insertion or deletion, or (\d+) bases or more apart\): still unknown; the other is (.+)$/)))
+    return `原始测序读段提示两个 P/LP 变异${m[1] === "on different copies" ? "分别在两份拷贝上" : "在同一份拷贝上"}，但这一对变异里有插入或缺失，或者相距 ${m[2]} 个碱基以上，读段定相在这种情况下出错的比例较高，所以仍按“未知”处理；另一个变异是 ${m[3]}`;
   if (r.startsWith("two P/LP variants in a recessive gene"))
     return "隐性遗传基因中有两个 P/LP 变异；是否分处两份拷贝尚未确定";
   if (r.startsWith("ClinVar marks this allele as low penetrance")) return "ClinVar 标注该等位基因为低外显率";
@@ -865,6 +892,15 @@ export function leadReasonText(r: string): string {
       return `gnomAD 对这个位点的质控未通过（${arg}），这里的检测可能容易出错`;
     case "pseudogene_or_cnv_gene":
       return "基因有高度相似的假基因或常见的拷贝数变化，短读长检测不可靠";
+    case "hard_to_map": {
+      const kinds: Record<string, string> = {
+        segdup: "片段重复",
+        nonunique_100: "100 碱基内在别处有近似相同的序列",
+        nonunique_250: "250 碱基内在别处有完全相同的序列",
+      };
+      const what = arg.split("+").map((k) => kinds[k] ?? k).join("、");
+      return `位于读段难以准确定位的区域（${what}）：读段可能来自基因组里另一处几乎相同的序列，这类位置的罕见变异多数是假象`;
+    }
     case "clinvar_benign_no_criteria":
       return "ClinVar 中有良性 / 可能良性的记录，但没有评估标准（0 星）";
     case "clinvar_vus":
@@ -874,7 +910,13 @@ export function leadReasonText(r: string): string {
     case "not_in_population_databases":
       return "人群数据库中没有记录：可能非常罕见，也可能那里没有覆盖到这个位置";
     case "in_trans":
-      return `与 ${arg} 分处两份拷贝（由 VCF 的相位信息确定）`;
+      return `与 ${arg} 分处两份拷贝（由相位信息确定）`;
+    case "phase_from_reads":
+      return "两个变异在不在同一份拷贝上，是从原始测序读段直接读出来的（WhatsHap）";
+    case "reads_suggest_trans":
+      return `原始测序读段提示它和 ${arg} 分处两份拷贝，但这一对变异里有插入或缺失，或者相距较远，读段定相出错的比例较高：仍按“相位未知”处理`;
+    case "reads_suggest_cis":
+      return "原始测序读段提示这些变异在同一份拷贝上，但其中有插入或缺失，或者相距较远，读段定相出错的比例较高：仍按“相位未知”处理";
     case "second_hit":
       return `同一基因中的另一个变异：${arg}`;
     case "second_hit_same_copy":
@@ -897,6 +939,198 @@ export function leadReasonText(r: string): string {
       return `支持变异的读数比例异常（${arg}），可能是检测假象`;
     default:
       return r;
+  }
+}
+
+// ------------------------------------------------------------------ structural-variant leads (大片段变化线索)
+// Tiers, patterns and reason codes of `sv_leads` (src/genomemo/sv_leads.py, docstring rules).
+
+export interface SvTierInfo {
+  id: "lead" | "look" | "carrier" | "weak";
+  label: string;
+  short: string;
+  intro: string;
+  collapsed: boolean;
+}
+
+export const SV_TIERS: SvTierInfo[] = [
+  {
+    id: "lead",
+    label: "值得给临床遗传科医生看的线索",
+    short: "较强的线索",
+    intro:
+      "隐性基因的两份拷贝都缺失、“少一份就会致病”已有定论的基因缺了一份、“多一份就会致病”的基因整个多了一份，或者 ClinGen 列出的反复出现的缺失 / 重复区域被大部分覆盖。即便如此，它也只是线索，不是诊断。",
+    collapsed: false,
+  },
+  {
+    id: "look",
+    label: "值得留意的线索",
+    short: "一般线索",
+    intro:
+      "证据更弱的一类：致病机制只有部分证据、同一隐性基因里另有一个小变异但不知道是否分处两份拷贝、女性 X 连锁基因中的一份，或者有一项减弱可信度的因素。",
+    collapsed: false,
+  },
+  {
+    id: "carrier",
+    label: "隐性基因中的一份（携带者）",
+    short: "携带者",
+    intro: "隐性遗传病的基因中一份拷贝缺了一段：通常不影响本人健康，只在伴侣也携带同一基因的有害变异时与生育有关。",
+    collapsed: true,
+  },
+  {
+    id: "weak",
+    label: "证据薄弱",
+    short: "证据薄弱",
+    intro: "证据反对或很薄弱（例如没有证据表明这个基因少一份会致病、检测可能是假象，或有多个减弱可信度的因素），仅为完整而保留。",
+    collapsed: true,
+  },
+];
+
+export const SV_TYPE: Record<string, string> = { DEL: "缺失", DUP: "重复", INS: "插入" };
+
+export const SV_PATTERN: Record<string, string> = {
+  biallelic: "两份拷贝都受影响，符合隐性遗传病的发病条件——前提是这个调用正确。",
+  hemizygous: "这个基因在男性的 X 或 Y 染色体上，只有一份拷贝，而它受影响。",
+  two_hits_phase_unknown:
+    "隐性基因中一份拷贝缺了一段，同一基因里另有一个罕见小变异，但不知道两者是否分处两份拷贝（相位未知）：分处两份则符合发病条件，在同一份上则只是携带者。",
+  // the second hit lies in the deleted stretch (reason second_hit_inside_deletion): no phase question
+  two_hits_inside_deletion:
+    "隐性基因中一份拷贝缺了一段，剩下的那一份上另有一个罕见小变异（它位于缺失的范围内）：如果两个调用都正确，而且那个小变异确实致病，两份拷贝就都受影响。",
+  carrier: "隐性基因中只有一份受影响：通常只是携带者。",
+  dominant: "该基因的相关疾病为显性遗传，少一份拷贝是否致病要看致病机制。",
+  dominant_or_carrier: "该基因既有显性也有隐性遗传的疾病：如果对应的是隐性的那种，一份拷贝只是携带者。",
+  semidominant: "半显性：一份拷贝可能表现为较轻的形式。",
+  x_linked_het: "X 连锁基因中的一份（女性的两份 X 中的一份）：影响因病而异。",
+  triplosensitive: "整个基因多了一份，而 ClinGen 认为这个基因多一份就可能致病。",
+  region_deletion: "覆盖了 ClinGen 列出的“少一份就可能致病”的反复出现的缺失区域的大部分。",
+  region_duplication: "覆盖了 ClinGen 列出的“多一份就可能致病”的反复出现的重复区域的大部分。",
+};
+
+export const SV_MECHANISM: Record<string, string> = {
+  recessive: "隐性遗传：两份拷贝都受影响才会发病",
+  x_linked: "X 连锁遗传",
+  semidominant: "半显性遗传",
+  lof_mechanism_established: "ClinGen：少一份正常拷贝就会致病，证据充分",
+  lof_mechanism_some_evidence: "ClinGen：少一份正常拷贝可能致病，有一些证据",
+  lof_mechanism_unlikely: "ClinGen：少一份拷贝不太可能致病",
+  lof_constrained_gene: "gnomAD 人群统计提示这个基因不耐受失效（不是病例证据）",
+  lof_mechanism_not_established: "没有证据表明这个基因少一份会致病",
+  triplosensitivity_established: "ClinGen：多一份就会致病，证据充分",
+  triplosensitivity_some_evidence: "ClinGen：多一份可能致病，有一些证据",
+  haploinsufficient_region: "ClinGen：这个区域少一份就可能致病",
+  triplosensitive_region: "ClinGen：这个区域多一份就可能致病",
+};
+
+export const SV_EFFECT: Record<string, string> = {
+  whole_gene: "整个基因都在缺失范围内",
+  frameshift: "缺掉的外显子打乱其后的读码（移码）",
+  most_of_coding: "缺掉了编码序列的一半以上",
+  cds_start_removed: "缺掉了蛋白质的起始部分",
+  in_frame: "只缺了外显子，读码不变",
+  cds_end_removed: "缺掉的是基因末端",
+  frame_unknown: "缺失的一端在外显子里，读码是否被打乱无法判断",
+  insertion: "插入落在编码序列里",
+  whole_gene_duplicated: "整个基因多了一份",
+  region: "覆盖了一个 ClinGen 区域",
+};
+
+export const SV_SUPPORT: Record<string, string> = {
+  both_callers: "两种方法都看到（读段断点和测序深度）",
+  breakpoints_only: "只有读段断点一种方法看到",
+  depth_only: "只有测序深度一种方法看到",
+};
+
+export const SV_COPIES_LOST: Record<string, string> = {
+  one: "一份拷贝",
+  both: "两份拷贝",
+  only: "唯一的一份拷贝（男性的 X 或 Y 染色体）",
+};
+
+export const SV_FREQ_BASIS: Record<string, string> = {
+  matched: "在人群数据库中找到了同样的变化",
+  matched_without_frequency: "人群数据库中有同样的变化，但没有频率",
+  unmatched: "两个人群数据库里都没有找到同样的变化（这不说明它罕见）",
+};
+
+/** Why an event of the provider's files is not a row (`run.excluded`, in the order the rules are applied). */
+export const SV_EXCLUDED: Record<string, string> = {
+  breakend_or_inversion: "断点、倒位和易位（不解读）",
+  not_confident: "检测不够可靠（未通过过滤，或 1 万个碱基以上只有一种方法看到）",
+  ig_tr_locus: "位于免疫球蛋白或 T 细胞受体区域（血细胞里本来就会重排）",
+  under_300: "短于 300 个碱基（这类调用最容易出错）",
+  unknown_length: "长度不明的插入",
+  no_coding_hit: "没有碰到任何基因的编码序列",
+  common: "在人群中常见（任一数据库中频率高于 5%）",
+  read_module_gene: "落在由专门读段分析回答的基因上（CYP2D6、SMN1、GBA1、α-珠蛋白、CYP2A6 等）",
+  no_disease_gene: "碰到的基因没有确定的疾病关联",
+  partial_duplication: "只重复了基因的一部分（短读长看不出多出的一段插在哪里）",
+  duplication_not_triplosensitive: "整基因重复，但没有证据表明这个基因多一份会致病",
+  too_common_for_reading: "对相应的遗传方式来说人群频率太高",
+};
+
+export const SV_NOT_ASSESSED: Record<string, string> = {
+  position_of_extra_copy: "多出的一份插在哪里（是否紧挨着原来的位置）",
+  reading_frame: "缺失是否打乱读码（断点落在外显子里）",
+  splicing: "剪接、调控序列和次要转录本",
+  small_variants_on_other_copy: "另一份拷贝上的小变异（临床筛查和罕见变异线索之外的）",
+  mosaicism: "只存在于部分细胞的变化（嵌合）",
+};
+
+/** Translate a `reasons` code of the sv_leads table; codes shared with `candidates` fall back to leadReasonText. */
+export function svLeadReasonText(r: string): string {
+  const [code, arg = ""] = r.split(/:(.*)/s);
+  switch (code) {
+    case "insertion_effect_uncertain":
+      return "插入是否真的破坏基因比缺失更难判断，插入的长度和内容也只能部分读出";
+    case "in_frame":
+      return arg === "one_exon" ? "只缺了一个外显子，而且不打乱读码：蛋白质可能仍有部分功能" : "缺失不打乱读码：蛋白质可能仍有部分功能";
+    case "last_exon_only":
+      return "只缺了最后一个外显子：细胞可能仍能做出大部分蛋白质";
+    case "cds_end_removed":
+      return "缺的是基因末端：蛋白质可能只是短了一截";
+    case "frame_unknown":
+      return "缺失的一端落在外显子里，读码是否被打乱无法判断";
+    case "zygosity_unknown":
+      return "文件没有说明是一份还是两份拷贝，这里按一份处理";
+    case "second_hit_inside_deletion":
+      return `那个小变异（${arg}）位于缺失范围内：变异列表把它写成两份，但缺失的那一份上没有这段 DNA，它只可能在剩下的一份上（前提是两个调用都正确）`;
+    case "small_variant_inside_deletion":
+      return `缺失范围内的小变异 ${arg} 被写成两份拷贝，实际上只有一份`;
+    case "population_homozygotes":
+      return `人群数据库中有 ${arg} 人两份拷贝都带有这个变化，说明它未必致病`;
+    case "insertion_zygosity_uncertain":
+      return "插入写成“两份拷贝都有”时常常不准：验证中约十分之一到四分之一其实只在一份拷贝上";
+    case "both_copies":
+      return "两份拷贝都缺失";
+    case "triplosensitivity_established":
+      return "ClinGen：多一份就会致病，证据充分（三倍剂量敏感评分 3）";
+    case "triplosensitivity_some_evidence":
+      return "ClinGen：多一份可能致病，有一些证据（评分 2）";
+    case "clingen_region": {
+      const [id, score = ""] = arg.split(":");
+      const [kind, n] = score.split("=");
+      return `ClinGen 区域 ${id}：${kind === "ts" ? "多一份" : "少一份"}就可能致病（评分 ${n ?? "—"}）`;
+    }
+    case "region_cover":
+      return `覆盖了这个区域的 ${arg}`;
+    case "region_seen_in_population":
+      return `同样的变化在健康人群中约占 ${arg}：这类区域外显率较低，多数携带者没有症状`;
+    case "not_in_population_sets":
+      return "gnomAD-SV 和 1000 Genomes 都没有同样的变化：这不说明它罕见（每人约有 3,200 个可信的结构变异在两个数据库里都找不到）";
+    case "population_site_without_frequency":
+      return "人群数据库里有同样的变化，但没有给出频率";
+    case "common_site_nearby":
+      return `紧挨着它有一个大小相近的常见同类变化（频率 ${arg}）：它很可能就是那个常见变化，只是边界写得不同`;
+    case "low_gq":
+      return `只有一种方法看到，且检测软件的把握不高（GQ=${arg}，低于 50）：这类调用在验证中约八个里有一个不是真的`;
+    case "ends_in_segdup":
+      return "只有一种方法看到，且两端都落在基因组的重复片段里：这类调用在验证中约七个里有一个不是真的";
+    case "read_module_gene": {
+      const [g] = arg.split("->");
+      return `${g} 由专门的读段分析回答，这里不解读`;
+    }
+    default:
+      return leadReasonText(r);
   }
 }
 
@@ -990,12 +1224,82 @@ export const PRS_MATCH: Record<string, string> = {
   palindromic_disagree: "回文位点，频率与参考人群矛盾，舍弃",
 };
 
-export const PRS_LIMITS: string[] = [
+/** What a score result cannot say; `n` is the number of reference people the stored reference has. */
+export const prsLimits = (n?: number | null): string[] => [
   "多基因评分描述的是人群里的统计倾向，不是诊断，也不是对一个人会不会得病的预测。",
-  "百分位只来自 512 位参考者，本身有几个百分点的误差，越靠两端越不稳（最高的 1% 只有 5 个人）。",
-  "参考人群是东亚人。祖源不以东亚为主的基因组不做比较；东亚内部的南北差异已按祖源分析的两个主成分校正，校正后各参考人群之间仍可能留有零点几个标准差的差别（见“方法和验证”）。",
+  n
+    ? `百分位只来自 ${n} 位参考者，本身有几个百分点的误差，越靠两端越不稳（最高的 1% 只有 ${Math.round(n / 100)} 个人）。`
+    : "百分位只来自约 500 位参考者，本身有几个百分点的误差，越靠两端越不稳（最高的 1% 只有约 5 个人）。",
+  "参考人群是东亚人。祖源不以东亚为主的基因组不做比较；东亚内部的南北差异已按祖源分析的两个主成分校正。校正后各参考人群之间剩下的差别，多数和每组只有约 100 人时单靠偶然就会出现的差别一样大；多用几个主成分也没有让校正更准（见“方法和验证”）。",
   "效应大小来自每个评分旁边写明的研究人群（中国人、日本人、台湾地区汉族、新马亚洲女性或英国的东亚人），换到别的人群不一定完全一样。",
   "评分只包括常见变异。BRCA1/2、LDLR、MLH1 等基因里罕见的高影响变异由临床筛查部分评估，不在这里；评分低不能排除它们。",
   "生活方式、年龄、家族史和体检指标通常比这些评分更重要，医生评估风险时先看它们。",
   "这不是临床检测。",
 ];
+
+// ---------------------------------------------------------------- carrier screening (genomemo carrier run)
+
+/** `carrier_screen.status`: one per gene. Unknown values fall back to the raw value. */
+export const CARRIER_STATUS: Record<string, { label: string; short: string; tone: "carrier" | "look" | "check" | "neutral" | "unknown" }> = {
+  carrier: { label: "携带者", short: "携带者", tone: "carrier" },
+  see_findings: { label: "不是携带者结果，见临床发现", short: "见临床发现", tone: "look" },
+  unclear: { label: "看到了，但说不清", short: "说不清", tone: "check" },
+  none_found: { label: "在能评估的范围内没有发现", short: "没有发现", tone: "neutral" },
+  not_assessable: { label: "无法评估", short: "无法评估", tone: "unknown" },
+};
+export const CARRIER_STATUS_ORDER = ["carrier", "see_findings", "unclear", "none_found", "not_assessable"] as const;
+
+/** `carrier_screen.coverage_level`: how much of the gene the data reads. */
+export const CARRIER_COVERAGE: Record<string, string> = {
+  good: "覆盖好",
+  partial: "部分覆盖",
+  poor: "覆盖不足",
+  none: "没有数据",
+};
+
+/** `carrier_screen.inheritance` as the list gives it. */
+export const CARRIER_INHERITANCE: Record<string, string> = { AR: "隐性", XL: "X 连锁" };
+
+/** `carrier_screen.pattern`: what the status rests on (the table's note says it in a sentence). */
+export const CARRIER_PATTERN: Record<string, string> = {
+  carrier: "一份致病变异",
+  x_linked_carrier: "一条 X 染色体上带致病变异",
+  two_variants_in_cis: "两个致病变异在同一份拷贝上",
+  over_alpha_plus_deletion: "点突变在缺一个 α 基因的染色体对面",
+  biallelic: "两份拷贝都受影响",
+  two_variants_phase_unknown: "两个致病变异，相位未知",
+  two_variants_in_trans: "两个致病变异分在两份拷贝上",
+  over_alpha0_deletion: "点突变在缺两个 α 基因的染色体对面",
+  dominant: "按显性遗传记录",
+  dominant_or_recessive: "遗传方式不止一种",
+  semidominant: "半显性",
+  hemizygous: "唯一的一份拷贝受影响",
+  repeat_and_small_variant: "重复变长加一个致病小变异",
+  low_quality_call: "检测质量不足",
+  near_identical_copy_call: "落在与假基因几乎相同的一段",
+  sex_unknown: "没有登记性别",
+  unsized_allele: "重复长度量不准",
+  nothing_found: "没有发现",
+  smn1_one_copy: "SMN1 一份",
+  smn1_zero_copies: "SMN1 零份",
+  smn1_two_or_more: "SMN1 两份或更多",
+  alpha_globin_deletion: "α 基因缺失",
+  hbh_genotype: "HbH 病的基因型",
+  no_deletion_found: "没有发现评估过的缺失",
+  gba1_carrier: "GBA1 一个致病变异",
+  gba1_two_alleles: "GBA1 两个致病变异",
+  gba1_none_found: "名单上的变异都没有",
+  one_expanded_allele: "一个等位基因变长",
+  expanded_alleles: "两个等位基因变长",
+  premutation: "前突变",
+  full_mutation: "全突变",
+  no_expansion_seen: "没有看到变长",
+  intermediate_allele: "中间范围",
+  module_not_run: "读段分析没有运行",
+  module_no_call: "读段分析没有结果",
+  no_caller: "没有能读它的工具",
+  no_callable: "没有可评估区域",
+  no_data_on_chromosome: "数据不含这条染色体",
+  low_coverage: "编码区可评估不到一半",
+  screen_not_run: "临床筛查没有运行",
+};

@@ -69,7 +69,8 @@ MIN_AN_EAS = 2000  # East Asian allele number below which af_eas is noise (same 
 TIERS = ["act", "look", "carrier", "info", "review", "check", "weak"]
 TIER_MEANING = {
     "act": "worth taking to a clinician: ACMG rule met, dominant-gene P/LP with >= 2 stars, or a "
-           "biallelic genotype in a recessive gene (trusted call, not common)",
+           "biallelic genotype in a recessive gene (trusted call, not common; two variants count only when "
+           "phase shows them on different copies: pattern two_variants_in_trans)",
     "look": "plausible but weaker: single-submitter dominant, low penetrance, two hets with unknown "
             "phase, gene without curated inheritance",
     "carrier": "one P/LP copy in a recessive gene: carrier status, relevant for family planning",
@@ -91,13 +92,27 @@ BLIND_SPOT_GENES = {
                "be read from short reads, so congenital adrenal hyperplasia carrier status is not assessed; a "
                "missing record in the gene reads unknown",
     "CYP2D6": "pseudogenes and copy-number changes (deletions, duplications, hybrids)",
+    "CYP2A6": "whole-gene deletion (*4), duplications and CYP2A6/CYP2A7 hybrids are not in the VCF; table gene_copies "
+              "holds the copy number when the reads were analysed (run_sql), an inferred result",
+    "GSTM1": "often deleted outright, which a VCF does not show; see table gene_copies",
+    "GSTT1": "often deleted outright and absent from the primary GRCh38 chromosome 22, so the VCF holds nothing on "
+             "it; see table gene_copies",
+    "UGT2B17": "often deleted outright, which a VCF does not show; see table gene_copies",
+    **{gene: "a repeat expansion in this gene causes disease and is not in the VCF; table repeats holds the size "
+             "read from the reads when they were analysed (run_sql; read that table's note first, most of its "
+             "loci are sensitive), an inferred result. Other variants of the gene are read normally"
+       for gene in ("HTT", "FMR1", "DMPK", "CNBP", "C9orf72", "FXN", "AR", "ATXN1", "ATXN2", "ATXN3", "CACNA1A",
+                    "ATXN7", "TBP", "PPP2R2B", "ATXN10", "ATN1", "JPH3", "NOP56", "NOTCH2NLC", "PABPN1", "PHOX2B",
+                    "CSTB", "TCF4")},
     "SMN1": "copy number (SMN1/SMN2 are near-identical); table smn holds the copy numbers when the reads were "
             "analysed (run_sql), an inferred result",
     "SMN2": "copy number (SMN1/SMN2); see table smn",
     "HBA1": "copy number (alpha-thalassaemia deletions); table hba holds the deletions found when the reads were "
             "analysed (run_sql), an inferred result",
     "HBA2": "copy number (alpha-thalassaemia deletions); see table hba. Its point variants (Hb Constant Spring, Quong "
-            "Sze) are in the VCF, but under a deletion of the other chromosome's gene a carrier reads as homozygous",
+            "Sze) are in the VCF. Opposite a called deletion the VCF writes a carried variant as homozygous: the "
+            "genotype tools then return status hemi with copies 1 (one copy of the variant, the other chromosome lacks "
+            "the stretch) and findings.pattern is over_alpha0_deletion or over_alpha_plus_deletion",
 }  # fmt: skip
 
 TABLE_NOTES = {
@@ -132,8 +147,10 @@ TABLE_NOTES = {
                    "no_call, no_data, sex_unknown and not_run mean cannot tell.",
     "ancestry_sites": "The ancestry panel: common autosomal SNVs with reference-group frequencies (1000 Genomes, "
                       "WBBC). Sample-independent.",
-    "ancestry_ref": "1000 Genomes East Asian reference people used by the ancestry module: population, "
-                    "leave-one-out principal components and cline score. No genotypes.",
+    "ancestry_ref": "1000 Genomes East Asian founders and the ancestry module's reference people among them: "
+                    "population, leave-one-out principal components and cline score. in_reference false = taken "
+                    "out as a close relative of another founder (exclusion, relatives, kinship_max); filter on "
+                    "in_reference to count the reference. No genotypes.",
     "ancestry_model": "Constants of the ancestry model (regional marks, PCA eigenvalues).",
     "prs": "Per sample, `genomemo prs run`: one row per polygenic score; status ok|too_few_sites|reference_mismatch|"
            "not_applicable|sex_unknown|no_callable, percentile and z among the reference people. Use the "
@@ -149,7 +166,11 @@ TABLE_NOTES = {
     "gene_disease": "GenCC gene-disease assertions.",
     "gene_moi": "Inheritance modes per gene from Definitive/Strong/Moderate GenCC assertions.",
     "findings": "Per sample, output of the ClinVar screen. tier act|look|carrier|info|review|check|"
-                "weak; pattern, moi, reasons[] say why.",
+                "weak; pattern, moi, reasons[] say why. pattern over_alpha0_deletion / over_alpha_plus_deletion: one "
+                "copy of an alpha-globin variant opposite a deletion the reads show (table hba), not two copies. "
+                "phase in_trans|in_cis|unknown with phase_partner and phase_source (reads|vcf) for two P/LP hets "
+                "in one recessive gene; unknown is never compound heterozygous. phase_hint trans|cis: what the "
+                "reads suggest for a pair they often get wrong (an indel, or 500+ bases apart): a hint, still unknown.",
     "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called. call_from "
                  "vcf|reads|mito says where the call came from (reads: CYP2D6, HLA-A/B from another tool; mito: "
                  "MT-RNR1 read from the chrM calls; both inferred).",
@@ -183,6 +204,75 @@ TABLE_NOTES = {
             "are not GBA1 variants and not counted (placement has the read counts). A called variant is also a risk factor for Parkinson's disease (odds ratios from "
             "case-control studies, no personal probability): sensitive, mention it only when the user asks about "
             "GBA1, Gaucher or Parkinson's disease. Not a clinical test: confirm in a clinical lab.",
+    "sv": "Per sample, structural variants and copy-number changes as the sequencing provider's own files report "
+          "them (source sv = breakpoint caller, cnv = depth caller). IMPORT ONLY: nothing here is interpreted (the "
+          "reading is table sv_leads), no row is a finding, and a healthy person carries about 13,000 confident events, about 50 of them in "
+          "coding sequence. Count rows with is_representative only (one event seen by both callers is two rows). "
+          "confident = passed the callers' filters and, from 10 kb up, reported by both callers (not_confident "
+          "lists why not): a rare large event that only one caller reports was wrong about nine times in ten "
+          "(depth caller) or two in three (breakpoint caller). Deletions of 50-299 bases are the noisiest (about "
+          "83% real; about one in five heterozygous ones is written homozygous). gnomad_match / kg_match "
+          "matched|no_match|not_assessed: no_match is NOT rare (a person has over 3,000 confident events matched "
+          "in neither set); a frequency is given only for a matched site. Absence is not a result: short reads "
+          "miss a quarter to over half of real structural variants, so no row never means no deletion; for "
+          "CYP2A6, GSTM1, GSTT1, UGT2B17, CYP2D6, SMN1, GBA1 and the alpha-globin genes use their own tables. "
+          "Cell-line DNA carries somatic events (flag ig_tr_locus). Never a clinical result.",
+    "cnv_ref_segments": "Per sample, stretches where the provider's depth caller measured the copy number and "
+                        "reported no change of 10 kb or more. Never 'no deletion': shorter changes, balanced "
+                        "rearrangements and changes between near-identical copies are not covered, and about one "
+                        "true deletion of 10-100 kb in five lay inside such a segment in the validation.",
+    "sv_genes": "Per sample, event x gene for the rows of `sv`: hit whole_gene|coding|utr|exonic|intronic on the "
+                "canonical transcript, exons and coding bases hit, frame (only where it can be told), the gene's "
+                "ClinGen dosage scores, LOEUF, inheritance modes. Join to `sv` on (sample, sv_id) and filter on "
+                "sv.is_representative AND sv.confident first: one artefact of several megabases gives hundreds "
+                "of rows. A gene hit is a fact about coordinates, not a finding.",
+    "sv_regions": "Per sample, event x ClinGen recurrent deletion/duplication region, with the share of the region "
+                  "and of the event that overlap. Join to `sv` and filter on confident first.",
+    "clingen_regions": "ClinGen's dosage-sensitivity curation of recurrent deletion and duplication regions "
+                       "(GRCh38), as published: hi_score, ts_score (3 = sufficient evidence).",
+    "sv_popfreq": "Structural-variant sites of gnomAD-SV v4.1 and of the 1000 Genomes high-coverage callset "
+                  "(partition `source`), compacted. Reference data for matching; no sample's genotypes.",
+    "sv_leads": "Per sample, `genomemo candidates sv`: the confident deletions, duplications and insertions of `sv` "
+                "(300 bases or more, known size) that touch coding sequence of a disease gene or cover most of a "
+                "ClinGen recurrent region and are not common; one row per event (genes[] lists every disease gene "
+                "it touches). tier lead|look|carrier|weak; pattern, mechanism, effect, reasons[], not_assessed[]. "
+                "Every row is a lead, never a diagnosis; prefer the structural_variant_leads tool. No row is never "
+                "'no structural variant'.",
+    "gene_copies": "Per sample and gene, copy number of four genes that are often deleted outright, read from the "
+                   "depth of the reads: CYP2A6 (deletion = *4), GSTM1, GSTT1, UGT2B17. status called|low_confidence|"
+                   "no_call, copies (0 = no enzyme, 1 = less, not none, 2 = no whole-gene deletion; NULL when "
+                   "no_call), deletion_state, quality, reasons, flags, star_alleles, star_meaning, guideline (what "
+                   "CPIC, FDA and ClinPGx say, with the date checked), evidence, not_assessed. A deletion here is "
+                   "common in East Asians and is not a disease; word it as information. no_call or no row is "
+                   "unknown, never 'two copies'. Two copies does not cover small variants inside the gene, and "
+                   "depth cannot tell a CYP2A6 deletion from a CYP2A6/CYP2A7 hybrid. More than two copies is a "
+                   "hint at most. Only UGT2B17 at 0 copies has a regulator's note (belzutifan, FDA). An inferred "
+                   "copy number, not a clinical test.",
+    "phase": "Per sample, heterozygous alleles phased from the reads (WhatsHap): hap 0|1 is the copy that carries "
+             "the ALT, ps the phase set. Two alleles compare only within one chrom and ps: same hap = same copy "
+             "(cis), different = one on each (trans). Rely on it for two SNVs less than 500 bases apart; with an "
+             "insertion or deletion, or further apart, it is wrong in a few percent of pairs: a hint only. No "
+             "common set, or no row, is unknown, never cis or trans. calls.gt with '|' and calls.ps hold the "
+             "VCF's own phase, which wins where it exists.",
+    "repeats": "Per sample and locus, disease-causing repeat expansions sized from the reads with ExpansionHunter "
+               "(the loci of panels/repeats.yaml: HTT, FMR1, DMPK, C9orf72, FXN, the ataxia genes and others): status "
+               "called|low_confidence|no_call; repeats (a count only when reads span the allele, else NULL), "
+               "repeat_min, repeat_max (the tool's interval; repeat_max is not an upper bound), sizing exact|weak|"
+               "at_least, allele_class normal|intermediate|reduced_penetrance|full|uncertain_size with "
+               "possible_classes and class_terms (the locus's own words), finding, ranges, copies (1 on chrX in a "
+               "man), reasons, flags, sensitive, not_assessed. no_call or no row is unknown, never 'normal'. A "
+               "called normal row means no expansion was seen, not that there is none: a long expansion can be "
+               "missed, and two alleles of one size cannot be told from one allele plus an unseen long one. Any "
+               "allele outside the normal range is a lead only (no laboratory-confirmed expansion was available "
+               "to validate the method) and such results are common in healthy people, intermediate ones most of "
+               "all; it needs a clinical laboratory (PCR, repeat-primed PCR, Southern blot). Rows with sensitive "
+               "= true are adult-onset neurodegenerative diseases without a treatment that changes their course "
+               "(Huntington disease and others): never mention their result unprompted; give it only when the "
+               "user asks about that gene or disease, say it is a lead, and suggest genetic counselling before a "
+               "confirming test.",
+    "phase_summary": "Per sample, the read-backed phasing run: status ok|partial|failed, chromosomes[] that were "
+                     "phased, n_het, n_phased, share_phased, block_n50, tool, tool_version. No row means the "
+                     "step never ran: then only the VCF's own phase is available.",
     "hla_types": "Per sample and gene, HLA class I and II typed from the reads (T1K, IPD-IMGT/HLA): status typed|"
                  "low_confidence|not_typed, allele1/allele2 at two fields, reasons. A gene without a row or not "
                  "typed is unknown, never negative. Not a clinical HLA test, not for transplant matching.",
@@ -192,6 +282,11 @@ TABLE_NOTES = {
     "traits": "Per sample, trait panel readings. status read|phase_assumed|ambiguous|other_haplotype|"
               "unknown|other_allele|low_confidence; the last four carry no reading. sensitive rows "
               "(APOE, RNF213) are not shown unprompted.",
+    "carrier_screen": "Per sample, `genomemo carrier run`: one row per gene of the ACMG Tier 3 carrier-screening list "
+                      "(panels/carrier_screening.yaml, 97 autosomal recessive + 16 X-linked). status carrier|"
+                      "see_findings|unclear|none_found|not_assessable (meanings: tool carrier_screening), pattern, "
+                      "basis, confidence, coverage columns, not_seen[], evidence[]. Use the tool carrier_screening, "
+                      "which withholds the sensitive FMR1 row unless asked; none_found is never 'not a carrier'.",
     "sources": "Provenance of every dataset and per-sample run: cite versions from here.",
 }  # fmt: skip
 
@@ -776,7 +871,7 @@ def genotype_site(chrom: str, pos: int, ref: str, alt: str, sample: str | None =
 # ---------------------------------------------------------------------------------------------
 # Genes and variants
 
-GENE_VARIANT_KEYS = ["chrom", "pos", "ref", "alt", "vtype", "zygosity", "gt", "dp", "gq", "vaf", "filter",
+GENE_VARIANT_KEYS = ["chrom", "pos", "ref", "alt", "vtype", "zygosity", "opposite_deletion", "gt", "dp", "gq", "vaf", "filter",
                      "in_callable", "consequence", "impact", "aa_change", "dna_change", "rsid", "clinvar_sig",
                      "clinvar_stars", "clinvar_conditions", "variation_id", "af_gnomad", "af_gnomad_eas",
                      "an_gnomad_eas", "af_wbbc"]  # fmt: skip
@@ -926,7 +1021,7 @@ FINDING_KEYS = ["tier", "pattern", "gene", "chrom", "pos", "ref", "alt", "rsid",
                 "dp", "gq", "filter", "in_callable", "trusted_call", "sig", "stars", "review_status", "conditions",
                 "consequence", "impact", "aa_change", "moi", "moi_source", "reasons", "af_max", "af_gnomad",
                 "af_gnomad_eas", "af_wbbc", "common", "low_penetrance", "in_acmg_sf", "acmg_rule_met",
-                "n_plp_in_gene"]  # fmt: skip
+                "n_plp_in_gene", "phase", "phase_hint", "phase_partner", "phase_source"]  # fmt: skip
 
 
 @_tool(
@@ -1076,6 +1171,100 @@ def rare_candidates(sample: str | None = None, tier: str | None = None, gene: st
     return out
 
 
+SV_LEAD_TIERS = ["lead", "look", "carrier", "weak"]  # = sv_leads.TIER_ORDER
+SV_LEAD_KEYS = ["sv_id", "chrom", "start_pos", "end_pos", "svtype", "svlen", "zygosity", "copies_lost", "copy_number",
+                "support", "gq", "tier", "pattern", "mechanism", "gene", "genes", "n_genes", "region", "effect", "frame",
+                "exons_hit", "n_exons", "moi", "hi_score", "ts_score", "loeuf", "diseases", "reasons", "inside_deletion",
+                "af_max", "freq_basis", "gnomad_match", "gnomad_af_max", "gnomad_af_eas", "kg_match", "kg_af_max",
+                "kg_af_eas", "segdup_share", "ends_in_segdup", "not_assessed"]  # fmt: skip
+
+
+@_tool(
+    "structural_variant_leads",
+    """
+    Leads from the sequencing provider's structural-variant files for one sample: confident deletions,
+    duplications and insertions of 300 bases or more that touch the coding sequence of a gene with an
+    established disease (GenCC), or cover most of a ClinGen recurrent deletion/duplication region, and
+    are not common in gnomAD-SV or the 1000 Genomes SV callset. One row per event; genes[] lists every
+    disease gene it touches. Tiers: lead (both copies of a recessive gene lost, one copy of a gene where
+    that is an established cause, a whole extra copy of a triplosensitive gene, most of a ClinGen
+    region), look (weaker mechanism, a small variant in the same recessive gene with phase unknown, one
+    caveat), carrier (one copy of a recessive gene), weak (left out unless tier='weak' is asked for).
+    Every row is a lead from short reads, never a diagnosis: word it as a possibility and name the
+    clinical confirmation (chromosomal microarray, MLPA, long reads). reasons[] carry caveats:
+    not_in_population_sets (NOT evidence of rarity), common_site_nearby, low_gq, ends_in_segdup,
+    in_frame, insertion_effect_uncertain, second_hit_inside_deletion. An empty list or available=false
+    is not a negative: short reads find about half of the real deletions and fewer insertions;
+    inversions, translocations and partial duplications are not read; CYP2A6, GSTM1, GSTT1, UGT2B17,
+    CYP2D6, SMN1/SMN2, GBA1, HBA1/HBA2 are answered by their own read-based tables. Not a clinical test.
+    """,
+    {"sample": SAMPLE_PROP,
+     "tier": {"type": "string", "enum": SV_LEAD_TIERS, "description": "Only this tier (default: every tier except weak)."},
+     "gene": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Only events touching this gene."},
+     "limit": _limit_prop(20, 100),
+     "offset": OFFSET_PROP},
+)
+def structural_variant_leads(sample: str | None = None, tier: str | None = None, gene: str | None = None,
+                             limit: int = 20, offset: int = 0) -> dict[str, Any]:  # fmt: skip
+    from .sv_leads import NOT_ASSESSED, TIER_MEANING
+
+    s = _sample(sample)
+    with _lake() as con:
+        meta = (_rows(con, "SELECT version, ingested_at, details FROM sources WHERE name = ?", [f"sv_leads_{s}"])
+                if queries.has_table(con, "sources") else [])  # fmt: skip
+        if not queries.has_table(con, "sv_leads") or not meta:
+            imported = queries.has_table(con, "sv") and con.execute(
+                "SELECT count(*) > 0 FROM sv WHERE sample = ?", [s]).fetchone()[0]
+            how = (f"`genomemo candidates sv {s}`" if imported else
+                   f"register sv_vcf / cnv_vcf in data/samples.toml, `genomemo ingest sv {s}`, then "
+                   f"`genomemo candidates sv {s}`")  # fmt: skip
+            return {"sample": s, "available": False,
+                    "reason": f"Not run for {s} ({how}). Not run is not 'no structural variant'."}  # fmt: skip
+        counts = dict(con.execute("SELECT tier, count(*) FROM sv_leads WHERE sample = ? GROUP BY 1", [s]).fetchall())
+        cond, params = ["sample = $sample"], {"sample": s}
+        if tier:
+            cond.append("tier = $tier")
+            params["tier"] = tier
+        else:
+            cond.append("tier <> 'weak'")
+        if gene:
+            cond.append("list_contains(list_transform(genes, lambda x: upper(x)), upper($gene))")
+            params["gene"] = gene
+        where = " AND ".join(cond)
+        total = con.execute(f"SELECT count(*) FROM sv_leads WHERE {where}", params).fetchone()[0]
+        rows = _rows(con, f"""
+            SELECT * FROM sv_leads WHERE {where}
+            ORDER BY list_position({SV_LEAD_TIERS}, tier), svlen DESC NULLS LAST, sv_id
+            LIMIT {int(limit)} OFFSET {int(offset)}""", params)  # fmt: skip
+    details = meta[0]["details"]
+    details = json.loads(details) if isinstance(details, str) else (details or {})
+    out: dict[str, Any] = {
+        "sample": s,
+        "run": {"version": meta[0]["version"], "ingested_at": meta[0]["ingested_at"],
+                **{k: details.get(k) for k in ("n_events", "excluded", "by_tier", "read_module_pointers", "rules")}},
+        "counts_by_tier": {t: counts.get(t, 0) for t in SV_LEAD_TIERS},
+        "tier_meaning": TIER_MEANING, "total": total,
+        "rows": [_pick(r, SV_LEAD_KEYS, {"diseases": 200}) for r in rows],
+        "not_assessed_meaning": NOT_ASSESSED,
+        "notes": [
+            ("Leads, not diagnoses: short-read calls read by rule, no ACMG classification. Not a clinical test; "
+             "anything that could change care needs a clinical geneticist and confirmation in a clinical lab."),
+            ("run.excluded counts every event of the sample at the first rule that set it aside, so 'none found' "
+             "can be told from 'not run'. An empty result covers only what the rules read."),
+            ("One deleted copy plus a small variant in the same recessive gene is phase unknown, never compound "
+             "heterozygous. A small variant inside a deleted stretch that the VCF writes as homozygous is one copy "
+             "(inside_deletion)."),
+            ("af_max is the highest matched frequency of gnomAD-SV and 1000 Genomes (East Asian where an_eas >= "
+             "2000). freq_basis unmatched means neither set has the event, which is not evidence of rarity."),
+        ],
+    }  # fmt: skip
+    page = _page_note(total, offset, len(rows), "Use offset to page, or filter by tier or gene.")
+    if page:
+        out["truncated"] = True
+        out["notes"].append(page)
+    return out
+
+
 ANCESTRY_NOTES = [
     ("Three separate answers with different certainty: (1) continental group, solid when the top share is above "
      "0.9; (2) nearest of five East Asian reference groups, fairly solid, but Han in Beijing and Southern Han "
@@ -1184,6 +1373,98 @@ def mitochondrial_dna(sample: str | None = None) -> dict[str, Any]:
             "notes": MITO_NOTES}  # fmt: skip
 
 
+CARRIER_STATUSES = ["carrier", "see_findings", "unclear", "none_found", "not_assessable"]  # = carrier.STATUSES
+CARRIER_NOTES = [
+    ("Carrier status (one P/LP copy in a recessive gene, or an X-linked one in a woman) usually does not affect the "
+     "person; it matters for children when the partner carries a variant in the same gene (X-linked: each son of a "
+     "carrier mother has a one-in-two chance). The partner can be tested. This is not a clinical carrier screen: a "
+     "laboratory adds copy number, repeat sizing and validated coverage; anything that matters for a pregnancy needs "
+     "that test."),
+    ("none_found = nothing found in what could be assessed (see coverage and not_seen): it lowers the chance of being "
+     "a carrier and does not remove it. Give no residual-risk number: the detection rates were not sourced. "
+     "not_assessable is never a negative. see_findings is not a carrier result: word it from clinical_findings (or "
+     "the read-based result), not from here. Leads (evidence role lead) are hints only."),
+    ("paper_frequency is the paper's own column (Tables 1-4: the highest gnomAD population; Table 5: the population "
+     "it names), not this person's chance and not an East Asian figure."),
+]
+CARRIER_ROW_KEYS = ["gene", "paper_symbol", "inheritance", "conditions", "status", "pattern", "basis", "confidence",
+                    "reasons", "module", "module_status", "coverage_level", "cds_callable_share", "cds_hard_to_map_share",
+                    "plp2_sites", "plp2_sites_assessable", "plp_sites", "plp_sites_assessable", "not_seen", "evidence",
+                    "n_leads"]  # fmt: skip
+
+
+@_tool(
+    "carrier_screening",
+    """
+    Carrier screening gene by gene for the ACMG Tier 3 list (Gregg et al. 2021, PMID 34285390: 97
+    autosomal recessive and 16 X-linked genes). Use for 'am I a carrier', carrier screening, family
+    planning, or one gene of that list. status per gene: carrier | see_findings (not a carrier result:
+    both copies, two variants with unknown phase, a man's only X copy, or a dominant reading; word it
+    from clinical_findings) | unclear | none_found (nothing found in what could be assessed; coverage
+    and not_seen say what supports it and what was not seen) | not_assessable (never a negative).
+    X-linked genes follow the registered sex. SMN1, HBA1/HBA2, GBA1, FMR1 and FXN take their status from
+    the reads (tables smn, hba, gba1, repeats). FMR1 is sensitive: its status is withheld unless
+    gene='FMR1' is asked. Unless one gene is asked, none_found genes come as a compact list.
+    """,
+    {"sample": SAMPLE_PROP,
+     "gene": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Only this gene symbol (HGNC)."},
+     "status": {"type": "string", "enum": CARRIER_STATUSES, "description": "Only genes with this status."}},
+)
+def carrier_screening(sample: str | None = None, gene: str | None = None, status: str | None = None) -> dict[str, Any]:
+    from .carrier import STATUS_MEANING as CARRIER_STATUS_MEANING
+    from .carrier import stored
+
+    s = _sample(sample)
+    with _lake() as con:
+        got = stored(con, s)
+    if got is None:
+        return {"sample": s, "available": False,
+                "reason": f"Not run for {s}: `genomemo carrier run {s}` (after the screen and the read steps). "
+                          "This is not a result."}  # fmt: skip
+    rows, run = got
+    asked = gene.strip().upper() if gene else None
+
+    def withheld(r: Mapping[str, Any]) -> bool:
+        return bool(r.get("sensitive")) and asked != r["gene"].upper()
+
+    counts = {st: sum(r["status"] == st and not r.get("sensitive") for r in rows) for st in CARRIER_STATUSES}
+    out: dict[str, Any] = {
+        "sample": s, "available": True,
+        "run": {k: run.get(k) for k in ("version", "ingested_at", "sex", "inputs_present", "panel", "rules")},
+        "counts_by_status": counts, "status_meaning": CARRIER_STATUS_MEANING, "notes": list(CARRIER_NOTES),
+    }  # fmt: skip
+    # A status filter never lists a withheld row: showing it only where its status matches would give the result away.
+    picked = [r for r in rows if (not asked or r["gene"].upper() == asked)
+              and (not status or (r["status"] == status and not withheld(r)))]  # fmt: skip
+    if asked and not picked:
+        out["rows"] = []
+        out["notes"].append(f"{gene} is not on the list (or has another status); the list is ACMG Tier 3 only.")
+        return out
+    full, compact = [], {}
+    for r in picked:
+        if withheld(r):
+            full.append({"gene": r["gene"], "status": "withheld_sensitive",
+                         "note": "assessed from the reads; the result is sensitive and withheld unless the user asks "
+                                 "about this gene (FMR1, fragile X) by name"})  # fmt: skip
+        elif not asked and r["status"] == "none_found":
+            share = r.get("cds_callable_share")
+            compact[r["gene"]] = (f"{r.get('coverage_level')}; CDS callable {share:.0%}" if share is not None else
+                                  str(r.get("coverage_level"))) + (
+                f"; P/LP >=2 stars assessable {r.get('plp2_sites_assessable')}/{r.get('plp2_sites')}" if r.get("plp2_sites") else "")
+        else:
+            row = _pick(r, CARRIER_ROW_KEYS)
+            row["evidence"] = [_pick(e, ["source", "ref", "gene", "role", "tier", "pattern", "zygosity"])
+                               for e in (r.get("evidence") or [])][:12]
+            full.append(row)
+    out["rows"] = full
+    if compact:
+        out["none_found_compact"] = compact
+    if any(r.get("sensitive") for r in rows) and not asked:
+        out["notes"].append("FMR1 was assessed from the reads; its result is sensitive, left out of the counts and "
+                            "withheld here: give it only if the user asks about FMR1 or fragile X by name.")
+    return out
+
+
 HAPLOGROUP_NOTES = [
     ("A haplogroup names one line of ancestors (maternal: mother's mother's mother...; paternal: father's father's "
      "father...) out of the thousands a person has. Never word it as ethnicity, a share of ancestry, a place of "
@@ -1250,8 +1531,8 @@ PRS_NOTES = [
     Published polygenic scores (PGS Catalog, `genomemo prs run`) for one sample: coronary artery disease,
     type 2 diabetes, stroke, atrial fibrillation, colorectal cancer, breast cancer (women), prostate
     cancer (men), and height as a plausibility check. Per score: status, the percentile and adjusted
-    z among the reference people (1000 Genomes East Asian founders, adjusted for two principal
-    components), coverage (share of the score's weight assessed), the published effect per standard
+    z among the reference people (1000 Genomes East Asians without close relatives among them, adjusted
+    for two principal components), coverage (share of the score's weight assessed), the published effect per standard
     deviation in the closest evaluated population with its PGS Catalog metric id, evidence grade,
     and validation of the method on the reference people. Use for "what is my genetic risk of
     diabetes / heart disease" style questions. Returns available=false when the reference has not
@@ -1274,7 +1555,7 @@ def polygenic_scores(sample: str | None = None) -> dict[str, Any]:
         item["matching"] = {k: v for k, v in (item.get("matching") or {}).items() if v.get("n")}
         v = item.get("validation") or {}
         item["validation"] = {k: v.get(k) for k in ("exact_max_diff_sd", "loo_chi2_9df", "pop_mean_range_raw",
-                                                    "pop_mean_range_adjusted", "pc_r2_full")}  # fmt: skip
+                                                    "pop_mean_range_adjusted", "pop_mean_range_chance", "pc_r2_full")}  # fmt: skip
         for k in ("development", "why", "citation", "harmonised"):
             item.pop(k, None)
     out["notes"] = PRS_NOTES
@@ -1721,7 +2002,7 @@ def run_sql(query: str, max_rows: int = SQL_DEFAULT_ROWS) -> dict[str, Any]:
 
 INSTRUCTIONS = """\
 genomemo: read-only access to one person's whole-genome data (GRCh38 small variants from a VCF, \
-plus annotations), stored and queried on this computer.
+plus annotations), on this computer.
 
 Privacy. The tools read only the local lake (data/lake) and notebook (data/notebook). The one \
 outbound request is the rsID lookup in genotype_rsid, which sends the rsID alone to the public \
@@ -1754,14 +2035,17 @@ evidence supports, not a personal prediction.
 - A heterozygous P/LP variant in a recessive gene is carrier status. Two hets in one gene are \
 compound heterozygous only if shown to be in trans.
 
-Blind spots of a short-read VCF: copy number and structural variants (CYP2D6, SMN1), HLA types, \
+Blind spots of a short-read VCF: copy number and structural variants (CYP2D6, SMN1; partly read by \
+structural_variant_leads), HLA types, \
 repeat expansions, mitochondrial heteroplasmy, genes with close pseudogenes (GBA1, PMS2, CYP21A2, \
-CYP2D6). Say they cannot be assessed from this data; never report a negative. Exception: CYP2D6 and \
+CYP2D6). Say they cannot be assessed; never report a negative. Exception: CYP2D6 and \
 HLA-A/B may have been called from the reads by another tool (pharmacogenomics_genes, call_from = \
-'reads'), and SMN1 copy number, alpha-thalassaemia deletions and GBA1 may be in tables smn, hba and \
-gba1. Word such a result as inferred, name the method, say it is not a clinical test; an HLA allele \
-is "not found" only when the gene was typed, two SMN1 copies do not rule out a carrier, αα/αα covers \
-only the assessed deletions, and gba1 none_found only the listed variants.
+'reads'), and SMN1 copy number, alpha-thalassaemia deletions, GBA1 and the whole-gene deletions of \
+CYP2A6, GSTM1, GSTT1, UGT2B17 may be in tables smn, hba, gba1 and gene_copies, repeat sizes in repeats \
+(sensitive rows only if asked). Word such a result as \
+inferred, name the method, say it is not a clinical test; an HLA allele is "not found" only when the \
+gene was typed, two SMN1 copies do not rule out a carrier, αα/αα covers only the assessed deletions, \
+gba1 none_found only the listed variants, and a deleted gene in gene_copies is common, not a disease.
 
 Mitochondrial DNA (tool mitochondrial_dna): a chrM result is a share of reads, never one or two copies. A \
 variant in part of the copies is not a diagnosis: the share in blood neither confirms nor excludes \

@@ -1918,6 +1918,20 @@ a.tag:hover {
   font-size: 17px;
 }
 
+/* 大片段变化线索 (Leads page): the structural-variant leads, a block of their own under the small-variant leads */
+.sv-leads {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scroll-margin-top: 70px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+
+.sv-leads .section-title {
+  font-size: 19px;
+}
+
 .tier-toggle {
   display: flex;
   align-items: center;
@@ -5322,4 +5336,129 @@ a.gene-sym:hover {
 
 .mito-counts {
   margin: 0;
+}
+
+/* Carrier screening on the findings page: a section of its own below the tiers. Nothing found is never green;
+   cannot be assessed is hatched + dashed + "?" like every unknown. */
+.carrier-section {
+  --tc: var(--carrier);
+  --ts: var(--carrier-soft);
+  margin-top: 8px;
+}
+
+.carrier-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.carrier-section .tier-intro {
+  padding-left: 0;
+}
+
+.carrier-summary {
+  margin: 0;
+  font-size: 15px;
+}
+
+.carrier-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.carrier-notes p {
+  margin: 0;
+}
+
+.carrier-callout {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+}
+
+.carrier-callout > .icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--text-3);
+}
+
+.carrier-cmd {
+  display: inline-block;
+  margin: 2px 6px 0 0;
+  font-size: 12px;
+}
+
+.carrier-cards,
+.carrier-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.carrier-filter-n {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+.toggle.is-on .carrier-filter-n {
+  color: inherit;
+}
+
+.carrier-genes td {
+  vertical-align: top;
+}
+
+.carrier-genes .carrier-note {
+  min-width: 260px;
+  max-width: 460px;
+  font-size: 13px;
+}
+
+.carrier-not-seen summary {
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+
+.carrier-not-seen ul,
+.carrier-plain-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.carrier-hidden td {
+  color: var(--text-3);
+}
+
+.pill-carrier {
+  background: var(--carrier-soft);
+  color: var(--carrier);
+  border-color: color-mix(in srgb, var(--carrier) 35%, transparent);
+}
+
+.pill-neutral .icon {
+  vertical-align: -1px;
+}
+
+.r-carrier-screen {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+}
+
+@media (max-width: 800px) {
+  .carrier-genes .carrier-note {
+    min-width: 200px;
+  }
 }

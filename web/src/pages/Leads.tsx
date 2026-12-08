@@ -1,5 +1,6 @@
 // 罕见变异线索: rare variants predicted to damage a protein that ClinVar does not classify
-// (lake table `candidates`, `genomemo candidates run <id>`). Every row is a lead, never a diagnosis.
+// (lake table `candidates`, `genomemo candidates run <id>`), and below them the structural-variant leads
+// (`sv_leads`, LeadsSv.tsx). Every row is a lead, never a diagnosis.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useApi } from "../api/client";
@@ -36,6 +37,7 @@ import {
   type LeadTierInfo,
 } from "../lib/labels";
 import { SLink, useSample } from "../lib/sample";
+import { SvLeadsSection } from "./LeadsSv";
 
 const EXCLUDED: Record<string, string> = {
   no_disease_gene: "所在基因没有确定的疾病关联（只计数，不列出）",
@@ -137,6 +139,7 @@ export default function Leads() {
           ))}
         </>
       ) : null}
+      <SvLeadsSection id={id} q={q} />
     </div>
   );
 }

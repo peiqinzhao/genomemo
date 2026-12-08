@@ -67,11 +67,23 @@ def reference_ready() -> bool:
     return all(name in tables for name in ("ancestry_sites", "ancestry_ref", "ancestry_model")) and matrix_path().exists()
 
 
+# The reference people, in the order of the genotype matrix. `ancestry_ref` also keeps a row for each East Asian
+# founder taken out as a close relative of another (in_reference false, with the reason): every reader filters.
+REFERENCE_PEOPLE = "FROM ancestry_ref WHERE in_reference ORDER BY ref_order"
+
+
+def reference_is_current(con) -> bool:
+    """False for an `ancestry_ref` written before relatives were taken out (no `in_reference` column)."""
+    return "in_reference" in [d[0] for d in con.execute("SELECT * FROM ancestry_ref LIMIT 0").description]
+
+
 def load_reference(con) -> dict[str, Any]:
     if not reference_ready():
         raise ReferenceMissing("no ancestry reference in the lake; run `genomemo fetch 1000g` and `genomemo ancestry build`")
+    if not reference_is_current(con):
+        raise ReferenceMissing("the ancestry reference was built by an earlier version; run `genomemo ancestry build` again")
     sites = con.execute("SELECT * FROM ancestry_sites ORDER BY idx").fetchnumpy()
-    ref = con.execute("SELECT * FROM ancestry_ref ORDER BY ref_order").fetchnumpy()
+    ref = con.execute(f"SELECT * {REFERENCE_PEOPLE}").fetchnumpy()
     m = len(sites["idx"])
     with np.load(matrix_path()) as z:
         gt, order = z["gt"], z["iid"]
@@ -225,6 +237,23 @@ LIMITS = [
 ]  # fmt: skip
 
 
+def relatives_summary(rel: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The build's record of close relatives taken out (`find_relatives`), East Asian part first, for the page."""
+    if not rel:
+        return None
+
+    def east_asian(d: dict[str, int] | None) -> dict[str, int]:
+        return {p: int((d or {}).get(p, 0)) for p in EAS_POPS}
+
+    return {
+        "estimator": rel.get("estimator"), "cutoff": rel.get("cutoff"), "cutoff_degree": rel.get("cutoff_degree"),
+        "rule": rel.get("rule"), "pairs_east_asian": (rel.get("pairs_by_group") or {}).get("EAS", {}),
+        "founders": east_asian(rel.get("founders_by_population")), "removed": east_asian(rel.get("removed_by_population")),
+        "reference": east_asian(rel.get("reference_by_population")),
+        "founders_all_groups": rel.get("n_founders"), "removed_all_groups": rel.get("n_removed"),
+    }  # fmt: skip
+
+
 def _between(score: float, marks: dict[str, float]) -> dict[str, Any]:
     """The two neighbouring marks a score lies between, and which one is nearer."""
     order = sorted(WBBC_REGIONS, key=lambda k: -marks[k])
@@ -246,6 +275,8 @@ def summarise(con, sample: str, points: bool = False) -> dict[str, Any]:
     # Everything is read through `con`, so the answer describes the lake that connection is on.
     if not all(has_table(con, name) for name in ("ancestry_sites", "ancestry_ref", "ancestry_model")):
         return {"sample": sample, "available": False, "reason": "reference_missing"}
+    if not reference_is_current(con):  # built by an earlier version: the page asks for a new build
+        return {"sample": sample, "available": False, "reason": "reference_missing"}
     row = None
     if has_table(con, TABLE):
         cur = con.execute(f"SELECT * FROM {TABLE} WHERE sample = ?", [sample])
@@ -266,16 +297,15 @@ def summarise(con, sample: str, points: bool = False) -> dict[str, Any]:
         "limits": LIMITS, "groups": GROUPS, "populations": POPULATIONS, "regions": REGIONS,
         "validation": {k: validation.get(k) for k in (
             "n_sites", "n_reference_people", "cline_reliability", "cline_vs_pc1_r_han", "nearest_pop_correct",
-            "own_continent_share", "pca_shrink_if_projected_naively")},
+            "own_continent_share", "pca_shrink_if_projected_naively")}
+            | {"relatives": relatives_summary(validation.get("relatives"))},
     }  # fmt: skip
     if row["status"] != "ok":
         return out
     out["continental"] = {
         "shares": {k: row[f"share_{k.lower()}"] for k in SUPERPOPS}, "top_group": row["top_group"],
     }
-    ref = con.execute(
-        "SELECT ref_order, iid, population, pc1, pc2, eas_share, cline_score FROM ancestry_ref ORDER BY ref_order"
-    ).fetchall()
+    ref = con.execute(f"SELECT ref_order, iid, population, pc1, pc2, eas_share, cline_score {REFERENCE_PEOPLE}").fetchall()
     if row["nearest_pop"] is None:
         return out
     share_by_pop: dict[str, list[float]] = {}

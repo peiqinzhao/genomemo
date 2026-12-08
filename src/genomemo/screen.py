@@ -10,6 +10,26 @@ Rules (kept deliberately conservative and visible; each row records why it lande
   copies       where the sample has one copy (a man's chrX outside the pseudo-autosomal regions,
                and chrY) the depth floor is 5 reads, and a heterozygous call there is untrusted:
                two alleles cannot both be real on one copy. A call on chrY in a woman is untrusted.
+  phase        two heterozygous P/LP alleles in one recessive gene. Whether they sit on different copies
+               comes from `phasing.py`: the VCF's own phased genotypes, and the reads where
+               `genomemo reads phase` ran (table `phase`). In trans with a partner that would itself stand
+               (sound call, at least one star, not common): `two_variants_in_trans`, tier act: the genotype
+               of a recessive disease (compound heterozygous). All partners in cis: `two_variants_in_cis`,
+               tier carrier: one affected copy. Anything else stays `two_variants_phase_unknown`, tier look.
+               Read-backed phase is relied on only where it was measured to be right (two SNVs less than
+               500 bases apart); for a pair with an insertion or deletion, or further apart, what the reads
+               suggest is kept as `phase_hint` (trans | cis) with a reason, and the pattern stays unknown.
+               Short reads reach about a kilobase, so unknown is the usual answer; it is never turned
+               into either.
+  alpha globin a stretch that one chromosome lacks by a called read-based deletion (table `hba`;
+               `reads/hba.py`: LOST) has one copy too. A P/LP variant there that the VCF writes as
+               homozygous is one copy opposite the deletion: `zygosity` becomes hemi, and instead of
+               "biallelic" the pattern says what the two chromosomes add up to. Opposite a
+               chromosome with both alpha genes deleted, `over_alpha0_deletion`: three of the four
+               genes out, the genotype of non-deletional haemoglobin H disease, tier act. Opposite a
+               single-gene deletion, `over_alpha_plus_deletion`: two of four, tier carrier. A
+               low-confidence deletion changes nothing and only adds a reason. Without the reads
+               (no `hba` row) such a variant stays "biallelic": the VCF alone cannot tell.
   inheritance  taken from GenCC for the variant's own condition when ClinVar's MONDO id matches
                a curated gene-disease pair, otherwise from everything curated for the gene.
   zygosity     het in a recessive-only gene = carrier. hom / hemi, or two different P/LP hets in
@@ -46,9 +66,9 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from . import db
+from . import db, phasing
 from .config import LAKE, expected_copies, sample_sex
-from .genotype import copy_conflict, depth_floor
+from .genotype import alpha_globin_arrangements, alpha_globin_copies, copy_conflict, depth_floor
 from .queries import _rows, has_table
 
 MIN_GQ = 30
@@ -76,7 +96,7 @@ def _candidates(con, sample: str) -> list[dict[str, Any]]:
     return _rows(
         con,
         f"""
-        SELECT c.chrom, c.pos, c.ref, c.alt, c.vtype, c.zygosity, c.gt, c.phased, c.dp, c.gq, c.vaf, c.filter,
+        SELECT c.chrom, c.pos, c.ref, c.alt, c.vtype, c.zygosity, c.gt, c.phased, c.ps, c.dp, c.gq, c.vaf, c.filter,
                c.in_callable,
                v.gene, v.genes, v.rsid, v.variation_id, v.sig, v.is_plp, v.conflicting_with_plp, v.low_penetrance,
                v.stars, v.clnsig, v.clnsigconf, v.review_status, v.conditions, v.consequence AS clinvar_consequence,
@@ -113,28 +133,22 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     reasons: list[str] = []
     moi_source = "condition" if row["moi_condition"] else "gene"
     moi = set(row["moi_condition"] or row["moi_set"] or [])
-    af = max(
-        [x for x in (row["af_gnomad"], row["af_gnomad_eas"], row["af_wbbc"], row["af_max_legacy"]) if x is not None],
-        default=None,
-    )
+    af = _af(row)
     # `copies`: how many copies of this position the sample has (1 on a man's chrX and chrY).
     copies = row.get("copies", 2)
     conflict = copy_conflict(copies, row["zygosity"])
-    trusted = (
-        row["filter"] == "PASS"
-        and (row["gq"] is None or row["gq"] >= MIN_GQ)
-        and (row["dp"] is None or row["dp"] >= min(MIN_DP, depth_floor(copies, row["zygosity"])))
-        and row["in_callable"] is not False
-        and conflict is None
-    )
+    trusted = _trusted(row)
     two_copies = row["zygosity"] in ("hom", "hemi")
     multi_het = not two_copies and n_plp_in_gene >= 2
+    phase = row.get("phase") if multi_het else None  # in_trans | in_cis | unknown, set by `_phase_pairs`
+    over = row.get("over_deletion") if row["zygosity"] == "hemi" else None  # (deletion name, its kind)
 
     if row["is_plp"]:
         if not moi:
             pattern = "unknown_inheritance"
         elif moi <= RECESSIVE:
             pattern = "biallelic" if two_copies else ("two_variants_phase_unknown" if multi_het else "carrier")
+            pattern = {"in_trans": "two_variants_in_trans", "in_cis": "two_variants_in_cis"}.get(phase or "", pattern)
         elif moi & RECESSIVE:
             pattern = "biallelic" if two_copies else "dominant_or_recessive"
         elif moi == {"SD"}:
@@ -145,15 +159,18 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         pattern = "conflicting"
     else:
         pattern = row["sig"]
+    if over and pattern == "biallelic":
+        pattern = "over_alpha0_deletion" if over[1] == "alpha_zero" else "over_alpha_plus_deletion"
 
-    recessive_pattern = pattern in ("carrier", "biallelic", "two_variants_phase_unknown")
+    recessive_pattern = pattern in ("carrier", "biallelic", "two_variants_phase_unknown", "two_variants_in_trans",
+                                    "two_variants_in_cis", "over_alpha0_deletion", "over_alpha_plus_deletion")
     common_cutoff = COMMON_AF_RECESSIVE if recessive_pattern else COMMON_AF
     common = af is not None and af > common_cutoff
 
     acmg_met = False
     if row["is_plp"] and row["in_acmg_sf"]:
         rules = set(row["acmg_rules"] or [])
-        biallelic = two_copies or multi_het
+        biallelic = two_copies or (multi_het and phase != "in_cis")
         if "any" in rules:
             acmg_met = True
         if "biallelic" in rules or "biallelic_or_hemi" in rules:
@@ -162,7 +179,7 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
             acmg_met = acmg_met or row["impact"] == "HIGH"
         if rules == {"hfe_c282y_hom"}:
             acmg_met = two_copies and (row["aa_change"] or "").startswith("282C>282Y")
-        if multi_het and not two_copies and rules <= {"biallelic", "biallelic_or_hemi"}:
+        if multi_het and phase not in ("in_trans", "in_cis") and rules <= {"biallelic", "biallelic_or_hemi"}:
             reasons.append("ACMG rule needs both copies affected; two variants found but phase is not determined")
 
     if pattern in ("risk", "protective", "drug_response") and row["stars"] == 0:
@@ -171,6 +188,8 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         tier = "check"
         if conflict == "one_copy_het":
             reasons.append("heterozygous call where this sample has one copy (possible artefact)")
+        elif conflict == "no_copy" and row["chrom"] != "chrY":
+            reasons.append("call where the read-based check finds no copy of this stretch (possible artefact)")
         elif conflict == "no_copy":
             reasons.append("call on chrY in a female sample (possible artefact)")
         else:
@@ -192,9 +211,21 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         reasons.append("meets the ACMG SF v3.3 reporting rule for this gene")
     elif pattern == "carrier":
         tier = "carrier"
+    elif pattern == "over_alpha0_deletion":
+        tier = "act"
+        reasons.append(f"read as homozygous, but the other chromosome lacks this stretch ({over[0]}, table hba): one "
+                       "copy of the variant opposite a chromosome with both alpha-globin genes deleted")
+    elif pattern == "over_alpha_plus_deletion":
+        tier = "carrier"
+        reasons.append(f"read as homozygous, but the other chromosome lacks this stretch ({over[0]}, table hba): one "
+                       "copy of the variant opposite a single-gene deletion")
     elif pattern == "biallelic":
         tier = "act"
         reasons.append("both copies carry the variant in a recessive gene")
+    elif pattern == "two_variants_in_trans":
+        tier = "act"
+    elif pattern == "two_variants_in_cis":
+        tier = "carrier"
     elif pattern == "two_variants_phase_unknown":
         tier = "look"
         reasons.append("two P/LP variants in a recessive gene; whether they sit on different copies is not determined")
@@ -218,6 +249,20 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         tier = "look"
         reasons.append("no curated inheritance mode for this gene")
 
+    if pattern in ("two_variants_in_trans", "two_variants_in_cis"):
+        how = "the reads" if row.get("phase_source") == "reads" else "the VCF's phased genotypes"
+        where = ("on different copies of a recessive gene" if pattern == "two_variants_in_trans"
+                 else "on the same copy: one affected copy, carrier status")
+        reasons.append(f"two P/LP variants {where} (phase from {how}); the other is {row.get('phase_partner')}")
+    hinted = row.get("phase_hint") if pattern == "two_variants_phase_unknown" else None
+    if hinted:
+        where = "on different copies" if hinted == "trans" else "on the same copy"
+        reasons.append(f"the reads suggest the two P/LP variants are {where}, but read-backed phase is often wrong "
+                       f"for such a pair (an insertion or deletion, or {phasing.STRONG_REACH} bases or more apart): "
+                       f"still unknown; the other is {row.get('phase_partner')}")
+    if row.get("deletion_hint") and two_copies:
+        reasons.append(f"may be one copy, not two: the read-based check hints at {row['deletion_hint']} "
+                       "(low confidence, table hba)")
     return {
         **{k: row[k] for k in (
             "chrom", "pos", "ref", "alt", "vtype", "zygosity", "gt", "phased", "dp", "gq", "vaf", "filter",
@@ -236,6 +281,10 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         "common": common,
         "trusted_call": trusted,
         "n_plp_in_gene": n_plp_in_gene,
+        "phase": phase,
+        "phase_hint": hinted,
+        "phase_partner": row.get("phase_partner") if phase in ("in_trans", "in_cis") or hinted else None,
+        "phase_source": row.get("phase_source") if phase in ("in_trans", "in_cis") or hinted else None,
         "pattern": pattern,
         "tier": tier,
         "reasons": reasons,
@@ -245,12 +294,97 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
 TIER_ORDER = ["act", "look", "carrier", "info", "review", "check", "weak"]
 
 
+def _af(row: dict[str, Any]) -> float | None:
+    return max(
+        [x for x in (row["af_gnomad"], row["af_gnomad_eas"], row["af_wbbc"], row["af_max_legacy"]) if x is not None],
+        default=None,
+    )
+
+
+def _trusted(row: dict[str, Any]) -> bool:
+    copies = row.get("copies", 2)
+    return (
+        row["filter"] == "PASS"
+        and (row["gq"] is None or row["gq"] >= MIN_GQ)
+        and (row["dp"] is None or row["dp"] >= min(MIN_DP, depth_floor(copies, row["zygosity"])))
+        and row["in_callable"] is not False
+        and copy_conflict(copies, row["zygosity"]) is None
+    )
+
+
+def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
+    """For each heterozygous P/LP allele that shares its gene with another one, say whether the two are on
+    different copies (rule: module docstring, "phase"). Sets `phase` in_trans | in_cis | unknown, with
+    `phase_partner` and `phase_source` for the first two; for unknown, `phase_hint` trans | cis (with the same
+    two fields) when the reads suggest one but the pair is of a kind they often get wrong."""
+    by_gene: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        if r["is_plp"] and r["gene"] and r["zygosity"] in ("het", "het_alt"):
+            by_gene.setdefault(r["gene"], []).append(r)
+    groups = [g for g in by_gene.values() if len(g) >= 2]
+    if not groups:
+        return
+    phasing.attach(con, sample, [r for g in groups for r in g])
+    for group in groups:
+        for r in group:
+            partners = [o for o in group if o is not r]
+            rel = [phasing.relation(r, o) for o in partners]
+            # a partner counts as the second hit only when it would itself stand: a sound call of an allele
+            # that is neither unreviewed nor too common for a recessive disease
+            solid = [o.get("stars", 0) and _trusted(o) and not ((_af(o) or 0) > COMMON_AF_RECESSIVE) for o in partners]
+            trans = [o for o, how, ok in zip(partners, rel, solid) if how == "trans" and ok]
+            if trans:
+                chosen, r["phase"] = trans[0], "in_trans"
+            elif all(how == "cis" for how in rel):
+                chosen, r["phase"] = partners[0], "in_cis"
+            else:
+                # no answer that can be relied on; keep what the reads suggest as a hint, with the same rules
+                r["phase"] = "unknown"
+                weak = [phasing.hint(r, o) or how for o, how in zip(partners, rel)]
+                maybe = [o for o, how, ok in zip(partners, weak, solid) if how == "trans" and ok]
+                if maybe:
+                    chosen, r["phase_hint"] = maybe[0], "trans"
+                elif all(how == "cis" for how in weak):
+                    chosen, r["phase_hint"] = partners[0], "cis"
+                else:
+                    continue
+            r["phase_partner"] = f"{chosen['chrom']}:{chosen['pos']} {chosen['ref']}>{chosen['alt']}"
+            r["phase_source"] = phasing.source_text(r, chosen)
+
+
+def _alpha_globin(con, sample: str, rows: list[dict[str, Any]]) -> None:
+    """Read the alpha-globin cluster by the deletions the reads show (rule: module docstring). Sets `copies`,
+    turns a homozygous call opposite a deletion into `hemi` with `over_deletion` (name, kind), and leaves a
+    `deletion_hint` when the deletion call is only low-confidence."""
+    if not any(r["chrom"] == "chr16" for r in rows):
+        return
+    from .reads import hba
+
+    arrangements = alpha_globin_arrangements(con, sample)
+    hint = None
+    if arrangements is None and has_table(con, "hba"):
+        doubt = _rows(con, "SELECT genotype, haplotypes FROM hba WHERE sample = ? AND status = 'low_confidence'", [sample])
+        hint = doubt[0] if doubt and len(doubt[0]["haplotypes"] or []) == 2 else None
+    for r in rows:
+        if arrangements:
+            found = alpha_globin_copies(arrangements, r["chrom"], r["pos"], len(r["ref"]))
+            if found is None:
+                continue
+            r["copies"], name = found
+            if r["copies"] == 1 and r["zygosity"] == "hom":
+                r["zygosity"], r["over_deletion"] = "hemi", (name, hba.HAPLOTYPE[name].kind)
+        elif hint and alpha_globin_copies(list(hint["haplotypes"]), r["chrom"], r["pos"], len(r["ref"])):
+            r["deletion_hint"] = hint["genotype"]
+
+
 def run_screen(sample: str) -> dict[str, Any]:
     con = db.connect()
     rows = _candidates(con, sample)
     sex = sample_sex(sample)
     for r in rows:
         r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
+    _alpha_globin(con, sample, rows)
+    _phase_pairs(con, sample, rows)
     per_gene: dict[str, int] = {}
     for r in rows:
         if r["is_plp"]:
@@ -262,7 +396,8 @@ def run_screen(sample: str) -> dict[str, Any]:
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
     schema_hint = {"af_gnomad": pa.float64(), "af_gnomad_eas": pa.float64(), "af_wbbc": pa.float64(),
-                   "af_max": pa.float64()}
+                   "af_max": pa.float64(), "phase": pa.string(), "phase_partner": pa.string(),
+                   "phase_source": pa.string(), "phase_hint": pa.string()}
     table = pa.Table.from_pylist(findings) if findings else pa.table({"tier": pa.array([], pa.string())})
     for name, typ in schema_hint.items():
         if name in table.column_names and table.schema.field(name).type == pa.null():

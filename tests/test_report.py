@@ -8,6 +8,7 @@ import re
 import duckdb
 import pytest
 
+from genomemo import report
 from genomemo.report import TERM_RE, build_report, drug_zh, glossary, load_plain_language
 
 S = "S1"
@@ -395,6 +396,34 @@ def test_a_read_based_check_shows_even_when_the_screen_has_not_run(con):
     assert check["state"] == "carrier" and r["summary"]["counts"]["fairly"] == 1
 
 
+def test_the_gene_by_gene_carrier_screen_is_one_line_that_adds_no_item_and_no_count(con):
+    """Docstring, "carrier list": a summary line with a link; not run says so; sensitive rows are not counted."""
+    _table(con, "findings", [finding()])
+    _sources(con, [f"findings_{S}"])
+    before = build_report(con, S)
+    line = before["carrier"]["screen"]
+    assert line["status"] == "not_run" and line["command"] == f"uv run genomemo carrier run {S}"
+    assert "不是结果" in line["text"]
+    rows = [{"sample": S, "gene": g, "status": st, "sensitive": sens} for g, st, sens in (
+        ("GENE1", "carrier", False), ("GENE2", "none_found", False), ("GENE3", "not_assessable", False),
+        ("FMR1", "none_found", True))]  # fmt: skip
+    _table(con, "carrier_screen", rows)
+    con.execute("DROP TABLE sources")
+    _table(con, "sources", [{"name": n, "kind": "analysis", "version": "v1", "ingested_at": "2026-01-01",
+                             "details": json.dumps({"sex": "female"})} for n in (f"findings_{S}", f"carrier_screen_{S}")])  # fmt: skip
+    after = build_report(con, S)
+    line = after["carrier"]["screen"]
+    assert line["status"] == "ok" and line["link"]["to"] == "/findings#carrier"
+    assert "查出是携带者的 1 个" in line["text"] and "在能评估的范围内没有发现的 1 个" in line["text"]
+    assert "无法评估的 1 个" in line["text"] and "FMR1" not in line["text"]
+    assert "不在这份清单上" not in line["text"]  # GENE1 is on this (synthetic) list
+    assert after["summary"]["counts"] == before["summary"]["counts"] and after["summary"]["top"] == before["summary"]["top"]
+    assert [i["id"] for i in after["carrier"]["items"]] == [i["id"] for i in before["carrier"]["items"]]
+    con.execute("DELETE FROM carrier_screen WHERE gene = 'GENE1'")
+    line = build_report(con, S)["carrier"]["screen"]
+    assert "上面的 GENE1 不在这份清单上，不计入这些数字" in line["text"]
+
+
 def hba(**over) -> dict:
     base = {"sample": S, "status": "called", "genotype": "αα/αα", "alpha_genes": 4, "clinical_class": "no_deletion_found",
             "alpha0_chromosomes": 0, "alpha_plus_chromosomes": 0, "triplication_chromosomes": 0, "reasons": ["x"],
@@ -458,6 +487,83 @@ def test_one_alpha_gene_left_is_a_health_item_for_a_doctor(con):
     assert item["tier"] == "act" and "HbH" in item["title"] and "血液科" in item["todo"]
 
 
+def _two(pattern: str, tier: str, pos: int, source: str = "reads") -> dict:
+    return finding(pos=pos, tier=tier, pattern=pattern, n_plp_in_gene=2, phase=pattern.removeprefix("two_variants_"),
+                   phase_partner="chr1:100 A>G", phase_source=source)
+
+
+def test_two_variants_on_different_copies_are_one_health_item_that_says_how_phase_is_known(con):
+    _table(con, "findings", [_two("two_variants_in_trans", "act", 100), _two("two_variants_in_trans", "act", 400)])
+    _screened(con)
+    r = build_report(con, S)
+    (item,) = r["health"]["items"]  # two rows, one item
+    assert item["confidence"] == "fairly"  # phase is an inference: never solid
+    assert "分别在两份拷贝上" in item["title"] and "原始测序读段" in item["what"] and "符合发病条件" in item["what"]
+    assert "不等于一定已经患病" in item["what"] and "检测父母" in item["todo"]
+    assert r["carrier"]["items"] == []
+
+
+def test_two_variants_on_one_copy_are_one_carrier_item(con):
+    _table(con, "findings", [_two("two_variants_in_cis", "carrier", 100, "vcf"), _two("two_variants_in_cis", "carrier", 400, "vcf")])
+    _screened(con)
+    r = build_report(con, S)
+    (item,) = r["carrier"]["items"]
+    assert item["confidence"] == "fairly" and "同一份拷贝上" in item["title"]
+    assert "变异列表里自带的" in item["what"] and "携带者" in item["what"] and "符合发病条件" not in item["what"]
+    assert r["health"]["items"] == []
+
+
+@pytest.mark.parametrize(("hint", "words"), [("trans", "分别在两份拷贝上"), ("cis", "在同一份拷贝上"), (None, None)])
+def test_what_the_reads_only_suggest_about_two_variants_is_worded_as_a_clue(con, hint, words):
+    """A pair the reads phase but often get wrong (an indel, or far apart): the item stays "unknown"."""
+    rows = [{**_two("two_variants_phase_unknown", "look", pos), "phase": "unknown", "phase_hint": hint} for pos in (100, 400)]
+    _table(con, "findings", rows)
+    _screened(con)
+    (item,) = build_report(con, S)["health"]["items"]
+    assert "是否在同一份拷贝上未知" in item["title"] and "分不清是哪一种" in item["what"]
+    assert ("只把它当作线索" in item["what"]) == bool(hint)
+    if hint:
+        assert f"原始测序读段提示它们{words}" in item["what"]
+    assert "符合发病条件。这不等于" not in item["what"] and "检测父母" in item["todo"]
+
+
+def _over_deletion(pattern: str, deletion: str, tier: str) -> dict:
+    kind = "both alpha-globin genes deleted" if pattern == "over_alpha0_deletion" else "a single-gene deletion"
+    return finding(chrom="chr16", pos=173_598, ref="T", alt="C", gene="HBA2", zygosity="hemi", tier=tier, pattern=pattern,
+                   moi="AD,AR", conditions="Hemoglobin H disease|not provided",
+                   reasons=[(f"read as homozygous, but the other chromosome lacks this stretch ({deletion}, table hba): one "
+                            f"copy of the variant opposite {'a chromosome with ' if 'both' in kind else ''}{kind}")])
+
+
+def test_a_point_variant_opposite_a_two_gene_deletion_is_worded_by_both_chromosomes(con):
+    _table(con, "findings", [_over_deletion("over_alpha0_deletion", "--SEA", "act")])
+    _screened(con)
+    _table(con, "hba", [hba(genotype="--SEA/αα", alpha_genes=2, clinical_class="trait", alpha0_chromosomes=1)])
+    r = build_report(con, S)
+    (item,) = (i for i in r["health"]["items"] if i["kind"] == "finding")
+    assert item["confidence"] == "fairly"  # never solid: it rests on a deletion inferred from the reads
+    assert "两个 α 基因都缺失" in item["title"] and "两份拷贝都受影响" not in item["title"]
+    assert "其实只有一份" in item["what"] and "--SEA" in item["what"] and "血红蛋白 H 病" in item["what"]
+    assert "PMID 20301608" in item["what"] and "不等于一定已经患病" in item["what"]
+    assert "血常规" in item["todo"] and "临床实验室" in item["todo"]
+    assert any("不是临床检测" in c for c in item["caveats"])
+    (carrier,) = (i for i in r["carrier"]["items"] if i["id"] == "reads:hba")
+    assert any("HBA2" in c and "合起来看" in c for c in carrier["caveats"])
+
+
+def test_a_point_variant_opposite_a_single_gene_deletion_is_a_carrier_item_not_a_disease(con):
+    _table(con, "findings", [_over_deletion("over_alpha_plus_deletion", "-α3.7", "carrier")])
+    _screened(con)
+    _table(con, "hba", [hba(genotype="-α3.7/αα", alpha_genes=3, clinical_class="silent_carrier", alpha_plus_chromosomes=1)])
+    r = build_report(con, S)
+    assert not [i for i in r["health"]["items"] if i["kind"] == "finding"]
+    (item,) = (i for i in r["carrier"]["items"] if i["kind"] == "finding")
+    assert item["confidence"] == "fairly"
+    assert "少一个 α 基因" in item["title"] and "其实只有一份" in item["what"] and "-α3.7" in item["what"]
+    assert "四个 α 珠蛋白基因里有两个" in item["what"] and "伴侣" in item["what"]
+    assert "符合发病条件" not in item["what"] and "每个孩子有 1/4" not in item["what"]
+
+
 def test_an_extra_alpha_gene_alone_is_not_a_finding(con):
     _screened(con)
     _table(con, "hba", [hba(genotype="αααanti3.7/αα", alpha_genes=5, clinical_class="extra_copies",
@@ -495,6 +601,20 @@ def test_every_read_based_check_done_leaves_nothing_to_add_in_the_next_steps(con
     assert "三个常见项目" in r["carrier"]["empty"]
     assert not any("SMN1 拷贝数" in s["text"] or "α-地中海贫血的缺失" in s["text"] or "GBA1（戈谢病）" in s["text"]
                    for s in r["next_steps"])
+
+
+@pytest.mark.parametrize(("status", "ran"), [(None, False), ("failed", False), ("ok", True), ("partial", True)])
+def test_the_blind_spots_say_how_far_phase_reaches_and_whether_the_reads_were_used(con, status, ran):
+    _screened(con)
+    if status:
+        _table(con, "phase_summary", [{"sample": S, "status": status}])
+    r = build_report(con, S)
+    spot = next(b for b in r["blind_spots"] if "同一份拷贝上" in b["title"])
+    assert "500 个碱基" in spot["text"] and "检测父母" in spot["text"]
+    assert ("已经用原始测序读段补查过" in spot["text"]) == ran
+    assert (f"genomemo reads phase {S}" in spot["text"]) == (not ran)
+    assert ("没有覆盖所有染色体" in spot["text"]) == (status == "partial")
+    assert any("相距很近的两个变异是否在同一份拷贝上" in s["text"] for s in r["next_steps"]) == (not ran)
 
 
 def test_two_of_three_read_based_checks_done_names_the_one_that_is_missing(con):
@@ -666,6 +786,105 @@ def test_a_variant_the_reads_cannot_place_is_worded(con):
     assert item["confidence"] == "hint" and "分不清它在哪一份上" in item["sure"] + "".join(item["caveats"])
 
 
+def copies(gene: str, n: int | None = 2, **over) -> dict:
+    base = {"sample": S, "gene": gene, "status": "called", "copies": n, "deletion_state": "x", "quality": 60,
+            "reasons": ["x"], "flags": ["x"], "star_alleles": "x", "evidence": "moderate", "method": "genomemo genedel",
+            "method_version": "1"}
+    return {**base, **over}
+
+
+ALL_FOUR = ("CYP2A6", "UGT2B17", "GSTM1", "GSTT1")
+
+
+def test_gene_copies_are_information_outside_the_counts_and_the_top_list(con):
+    _screened(con)
+    _table(con, "gene_copies", [copies("GSTM1", 0), copies("UGT2B17", 0), copies("CYP2A6", 1), copies("GSTT1", 2)])
+    r = build_report(con, S)
+    part = r["gene_copies"]
+    assert part["status"] == "ok" and "不计入" in part["intro"]
+    assert [i["facts"]["gene"] for i in part["items"]] == list(ALL_FOUR)  # a fixed order, whatever the table's
+    assert {i["confidence"] for i in part["items"]} == {"fairly"}  # an inferred copy number is never solid
+    assert all(i["state"] == "info" and "不是临床检测" in i["sure"] for i in part["items"])
+    assert sum(r["summary"]["counts"].values()) == 0 and r["summary"]["top"] == []
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert "CYP2A6、GSTM1、GSTT1、UGT2B17 的整基因缺失（见“用药”一节）" in cnv["text"].split("是例外")[0].split("。")[-1]
+    assert not any("四个基因" in s["text"] for s in r["next_steps"])
+
+
+def test_a_gene_deletion_is_never_worded_as_a_disease_and_its_numbers_carry_a_source(con):
+    _screened(con)
+    _table(con, "gene_copies", [copies(g, 0) for g in ALL_FOUR])
+    by_gene = {i["facts"]["gene"]: i for i in build_report(con, S)["gene_copies"]["items"]}
+    for gene in ("UGT2B17", "GSTM1", "GSTT1"):
+        assert "这不是疾病" in by_gene[gene]["what"]
+    assert all("不产生" in i["what"] for i in by_gene.values())  # zero copies: no enzyme
+    ugt = by_gene["UGT2B17"]
+    assert "belzutifan" in ugt["what"] and "2.5 倍" in ugt["what"] and "告诉医生" in ugt["todo"]
+    gstm1 = by_gene["GSTM1"]["what"]
+    assert "PMID 16112301" in gstm1 and "不能用来预测个人" in gstm1 and "1.5 到 1.9 倍" in gstm1
+    assert by_gene["GSTT1"]["todo"] is None and "不是随机抽样" in by_gene["GSTT1"]["what"]
+    assert any("CYP2A7" in c for c in by_gene["CYP2A6"]["caveats"])  # depth cannot tell a hybrid from the deletion
+
+
+def test_one_copy_is_less_enzyme_not_none_and_two_copies_do_not_cover_small_variants(con):
+    _screened(con)
+    _table(con, "gene_copies", [copies("CYP2A6", 2), copies("UGT2B17", 1), copies("GSTM1", 1), copies("GSTT1", 1)])
+    by_gene = {i["facts"]["gene"]: i for i in build_report(con, S)["gene_copies"]["items"]}
+    for gene in ("UGT2B17", "GSTM1", "GSTT1"):
+        assert "不是没有" in by_gene[gene]["what"]
+    assert "小变异" in by_gene["CYP2A6"]["what"] and by_gene["CYP2A6"]["caveats"] == []
+    assert "不在其中" in by_gene["UGT2B17"]["what"]  # the label's poor metabolizer is two deleted copies only
+
+
+def test_a_gene_copy_no_call_is_unknown_and_never_two_copies(con):
+    _screened(con)
+    _table(con, "gene_copies", [copies("GSTT1", None, status="no_call", reasons=["segments_do_not_fit_a_whole_number_of_copies"]),
+                                copies("GSTM1", 3, status="low_confidence",
+                                       reasons=["more_than_two_copies_without_truth_in_the_validation"]),
+                                copies("CYP2A6", 1, status="low_confidence", reasons=["segments_disagree"])])  # fmt: skip
+    r = build_report(con, S)
+    by_gene = {i["facts"]["gene"]: i for i in r["gene_copies"]["items"]}
+    gstt1 = by_gene["GSTT1"]
+    assert gstt1["state"] == "unknown" and gstt1["confidence"] == "unknown"
+    assert "只能算不知道" in gstt1["what"] and "拼不成一个整数" in gstt1["what"]
+    assert by_gene["GSTM1"]["confidence"] == "hint" and "可能多于两份" in by_gene["GSTM1"]["title"]
+    assert by_gene["CYP2A6"]["confidence"] == "hint"
+    assert any("把握不足" in c and "不一致" in c for c in by_gene["CYP2A6"]["caveats"])
+    assert sum(r["summary"]["counts"].values()) == 0  # still outside the counts
+
+
+def test_gene_copies_never_run_are_a_blind_spot_and_a_next_step_not_a_negative(con):
+    _screened(con)
+    r = build_report(con, S)
+    assert r["gene_copies"] == {"status": "not_run"}
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert "CYP2A6、GSTM1、GSTT1、UGT2B17 的整基因缺失" in cnv["text"].split("。")[0]  # among what cannot be seen
+    assert any("CYP2A6 等四个基因的整基因缺失" in s["text"] for s in r["next_steps"])
+    # every gene a no_call: the table exists, but nothing was settled, so the blind spot stays
+    _table(con, "gene_copies", [copies(g, None, status="no_call") for g in ALL_FOUR])
+    cnv = next(b for b in build_report(con, S)["blind_spots"] if "拷贝数" in b["title"])
+    assert "CYP2A6、GSTM1、GSTT1、UGT2B17 的整基因缺失" in cnv["text"].split("。")[0]
+
+
+def test_gene_copy_reasons_and_genes_in_the_report_match_the_module():
+    """A reason the module can give must have plain wording, and every gene and count a text."""
+    import inspect
+    import re
+
+    from genomemo import report
+    from genomemo.reads import genedel as module
+
+    source = inspect.getsource(module)
+    for needle, _ in report.GENE_COPIES_DOUBT:
+        assert f'"{needle}"' in source, needle
+    given = set(re.findall(r'(?:reasons|stop)\.append\("([a-z_0-9]+)"', source))
+    given |= set(re.findall(r'"([a-z_0-9]+)" if len\(fitted\) > 1 else "([a-z_0-9]+)"', source)[0])
+    assert given <= {k for k, _ in report.GENE_COPIES_DOUBT}, given - {k for k, _ in report.GENE_COPIES_DOUBT}
+    genes = {locus.gene for locus in module.LOCI}
+    assert genes == set(report.GENE_COPIES_ORDER) == set(report.GENE_COPIES_ROLE) == set(report.GENE_COPIES_COMPARED)
+    assert {(g, n) for g in genes for n in (0, 1, 2)} == set(report.GENE_COPIES_TEXT)
+
+
 def test_gba1_reasons_in_the_report_match_the_module():
     """The report words the module's reasons by a fragment of their text: a reworded reason must not go silent."""
     import inspect
@@ -814,7 +1033,7 @@ def test_leads_are_always_hints_and_at_most_three(con):
     assert leads["status"] == "ok" and leads["counts"]["carrier"] == 1 and leads["counts"]["weak"] == 1
     assert [i["facts"]["gene"] for i in leads["items"]] == ["GA", "GB", "GD"]  # by tier, then LoF before missense
     assert {i["confidence"] for i in leads["items"]} == {"hint"}  # never solid or fairly, whatever the tier
-    assert "另有 1 条同类线索" in leads["rest"] and "1 条只是隐性遗传病" in leads["rest"]
+    assert leads["rest"].startswith("此外还有 1 条同类线索，") and "1 条只是隐性遗传病" in leads["rest"]
     assert "不是诊断" in leads["intro"]
     for i in leads["items"]:
         assert "只是预测" in i["what"] and "没有相关的症状" in i["what"]
@@ -1196,3 +1415,219 @@ def test_every_mt_rnr1_reason_the_report_translates_still_occurs_in_the_module()
         assert fragment in source, fragment
     assert "is seen in" in source and "of reads, below" in source  # the low-share sentence the report parses
     assert set(report.MITO_UNKNOWN) == set(mito.STATUSES) - {"ok"}
+
+
+# ---- repeat expansions from the reads ------------------------------------------------------------------------
+
+REPEAT_RANGES = "normal <=34 (normal); intermediate 35-49 (mutable normal (premutation)); full >=50 (full penetrance)"
+
+
+def repeat_row(locus="DMPK", **kw):
+    """A made-up `repeats` row: two alleles read across, both normal, unless told otherwise."""
+    row = {
+        "locus": locus, "gene": locus, "disease": "a disease", "inheritance": "AD", "copies": 2, "status": "called",
+        "reasons": [], "flags": [], "sizing": ["exact", "exact"], "repeats": [12, 13], "repeat_min": [12, 13],
+        "repeat_max": [12, 13], "allele_class": ["normal", "normal"], "possible_classes": [["normal"], ["normal"]],
+        "class_terms": ["normal", "normal"], "finding": "none", "expanded_alleles": 0, "ranges": REPEAT_RANGES,
+        "sensitive": False, "evidence": "strong", "tool": "ExpansionHunter", "tool_version": "5.0.0",
+    }  # fmt: skip
+    return {**row, **kw}
+
+
+def expanded(locus="DMPK", **kw):
+    row = {"status": "low_confidence", "reasons": ["allele_longer_than_reads", "expansion_not_validated"],
+           "sizing": ["exact", "at_least"], "repeats": [12, None], "repeat_min": [12, 60], "repeat_max": [12, 90],
+           "allele_class": ["normal", "full"], "possible_classes": [["normal"], ["full"]], "finding": "full",
+           "expanded_alleles": 1}  # fmt: skip
+    return repeat_row(locus, **{**row, **kw})
+
+
+def test_a_locus_read_as_normal_is_listed_not_carded():
+    assert report._repeat_item(repeat_row()) is None
+
+
+def test_an_expansion_is_a_lead_that_names_the_lab_and_never_a_number_it_did_not_read():
+    item = report._repeat_item(expanded())
+    assert item["state"] == "finding" and item["confidence"] == "hint" and item["kind"] == "repeat"
+    assert "至少 60 次" in item["what"] and "90" not in item["what"]  # the upper end of the interval is no bound
+    assert "PCR" in item["todo"] and "心电图" in item["todo"]
+    assert "没有任何一例经实验室确认的扩增" in item["sure"]
+    assert any("并不少见" in c for c in item["caveats"])
+    assert report._rank(item)[0] == 6
+
+
+def test_an_allele_that_could_not_be_sized_is_unclear_and_lists_only_its_own_possible_classes():
+    item = report._repeat_item(repeat_row(
+        status="low_confidence", reasons=["allele_not_spanned", "expansion_not_validated"], sizing=["exact", "at_least"],
+        repeats=[12, None], repeat_min=[12, 40], repeat_max=[12, 55], allele_class=["normal", "uncertain_size"],
+        possible_classes=[["normal"], ["intermediate", "full"]], finding="uncertain_size", expanded_alleles=1))  # fmt: skip
+    assert item["state"] == "unclear" and item["confidence"] == "hint"
+    assert "可能属于：中间范围、致病范围。" in item["what"]
+    assert "没有读段完整跨过" in item["caveats"][0]
+    assert report._rank(item)[0] == 9 and item["todo"]
+
+
+def test_an_intermediate_allele_is_information_with_no_action():
+    item = report._repeat_item(repeat_row(
+        status="low_confidence", reasons=["expansion_not_validated"], repeats=[12, 37], repeat_min=[12, 37],
+        repeat_max=[12, 37], allele_class=["normal", "intermediate"], possible_classes=[["normal"], ["intermediate"]],
+        finding="intermediate", expanded_alleles=1))  # fmt: skip
+    assert item["state"] == "info" and item["todo"] is None
+    assert "本人一般不因此发病" in item["title"] and "正常范围 ≤34；中间范围 35 到 49；致病范围 ≥50" in item["what"]
+
+
+def test_one_expanded_allele_of_a_recessive_locus_is_possible_carrier_status_and_stays_out_of_the_top_list():
+    item = report._repeat_item(expanded("FXN", inheritance="AR"))
+    assert "可能是携带者" in item["title"] and "只有一个变长是携带者" in item["what"]
+    assert report._rank(item)[0] == 9
+    both = report._repeat_item(expanded("FXN", inheritance="AR", expanded_alleles=2))
+    assert "两个等位基因" in both["title"] and report._rank(both)[0] == 6
+
+
+def test_a_repeat_no_call_is_unknown_and_never_normal():
+    item = report._repeat_item(repeat_row("FMR1", status="no_call", reasons=["low_coverage"], sizing=None, repeats=None,
+                                          finding=None, sensitive=True))
+    assert item["state"] == "unknown" and item["confidence"] == "unknown" and item["sensitive"]
+    assert "这不是“正常”" in item["what"]
+
+
+def test_a_sensitive_repeat_suggests_counselling_before_the_confirming_test():
+    item = report._repeat_item(expanded("HTT", sensitive=True))
+    assert item["sensitive"] and "遗传咨询师" in item["todo"]
+
+
+def test_the_repeat_block_hides_nothing_in_its_own_text_and_counts_no_sensitive_locus(monkeypatch):
+    rows = [repeat_row("DMPK"), expanded("CNBP"), repeat_row("HTT", sensitive=True), expanded("ATXN3", sensitive=True),
+            repeat_row("NOTCH2NLC", sensitive=True, status="low_confidence", reasons=["locus_ceiling"])]
+    monkeypatch.setattr(report, "has_table", lambda con, name: name == "repeats")
+    monkeypatch.setattr(report, "_rows", lambda con, sql, params=None: [dict(r) for r in rows])
+    part = report._repeats_part(None, "S")
+    assert part["status"] == "ok" and part["n_loci"] == 5 and part["n_sensitive"] == 3
+    assert [i["facts"]["locus"] for i in part["items"]] == ["CNBP", "ATXN3"]
+    assert [(c["locus"], c["sensitive"], c["confidence"]) for c in part["clear"]] == [
+        ("DMPK", False, "fairly"), ("HTT", True, "fairly"), ("NOTCH2NLC", True, "hint")]
+    # nothing the page shows before the reader's choice says how the sensitive loci came out
+    for text in (part["intro"], part["sensitive_note"], part["clear_note"], part["not_assessed"]):
+        assert "ATXN3" not in text and "HTT" not in text
+    assert "备孕" in part["sensitive_note"]
+    monkeypatch.setattr(report, "_rows", lambda con, sql, params=None: [])
+    assert report._repeats_part(None, "S") == {"status": "not_run"}
+
+
+def test_the_blind_spots_say_whether_repeats_were_sized():
+    cov = {"missing_chroms": [], "has_callable": True, "callable_fraction": 0.999}
+    spot = next(b for b in report._blind_spots(cov, sample="S") if "repeat" in b["title"])
+    assert "genomemo reads repeats S" in spot["text"]
+    spot = next(b for b in report._blind_spots(cov, sample="S", repeats=23) if "repeat" in b["title"])
+    assert "量了 23 个" in spot["text"] and "RFC1" in spot["text"] and "genomemo reads repeats" not in spot["text"]
+
+
+# --------------------------------------------------------------------------- structural-variant leads (sv_leads)
+
+
+def sv_lead(**over) -> dict:
+    base = {
+        "sample": S, "sv_id": "E1", "chrom": "chr4", "start_pos": 1000, "end_pos": 25999, "svtype": "DEL",
+        "svlen": 25000, "zygosity": "het", "copies_lost": "one", "support": "both_callers", "gene": "GENEV",
+        "genes": ["GENEV"], "region": None, "effect": "whole_gene", "moi": "AD", "diseases": ["Example disease V"],
+        "n_diseases": 1, "pattern": "dominant", "mechanism": "lof_mechanism_established", "tier": "lead",
+        "reasons": ["lof_mechanism_established"], "af_max": 0.00002, "freq_basis": "matched",
+    }  # fmt: skip
+    return {**base, **over}
+
+
+def _sv_rows(con, rows: list[dict]) -> None:
+    _table(con, "sv_leads", rows)
+    _sources(con, [f"sv_leads_{S}"])
+
+
+def test_no_sv_file_leaves_the_block_out_and_the_blind_spot_says_so(con):
+    r = build_report(con, S)
+    assert r["sv_leads"] is None and not r["modules"]["sv_leads"]["ran"]
+    cnv = next(b for b in r["blind_spots"] if "cnv" in b["title"])
+    assert "没有登记" in cnv["text"] and "sv_vcf" in cnv["text"]
+    assert not any("大片段变化线索" in s["text"] for s in r["next_steps"])
+
+
+def test_registered_sv_files_not_yet_read_are_not_run_never_nothing_found(con):
+    r = build_report(con, S, {"has_sv_files": True})
+    assert r["sv_leads"]["status"] == "not_run" and "既不是“正常”" in r["sv_leads"]["text"]
+    assert "genomemo ingest sv S1" in r["sv_leads"]["command"] and "genomemo candidates sv S1" in r["sv_leads"]["command"]
+    assert any("大片段变化线索" in s["text"] for s in r["next_steps"] if s["kind"] == "pending")
+    assert "还没有解读" in next(b for b in r["blind_spots"] if "cnv" in b["title"])["text"]
+    _table(con, "sv", [{"sample": S, "sv_id": "E1"}])  # imported, not interpreted
+    r = build_report(con, S)
+    assert r["sv_leads"]["status"] == "not_run" and "ingest sv" not in r["sv_leads"]["command"]
+
+
+def test_sv_leads_are_hints_at_most_two_one_per_event_and_only_a_lead_enters_the_top_list(con):
+    _sv_rows(con, [
+        sv_lead(),
+        sv_lead(sv_id="E2", tier="look", gene="GENEW", genes=["GENEW", "GENEX"], pattern="two_hits_phase_unknown",
+                moi="AR", mechanism="recessive", reasons=["second_hit:chr4:500 A>G", "second_hit_is_clinvar_plp"],
+                svlen=9000),
+        sv_lead(sv_id="E3", tier="look", gene=None, genes=[], region="Synthetic 1p36 region", pattern="region_deletion",
+                effect="region", mechanism="haploinsufficient_region", moi=None, diseases=[],
+                reasons=["clingen_region:ISCA-1:hi=3", "region_cover:90%", "region_seen_in_population:0.30%"],
+                svlen=5000),
+        sv_lead(sv_id="E4", tier="carrier", pattern="carrier", moi="AR", gene="GENEC", genes=["GENEC"]),
+        sv_lead(sv_id="E5", tier="weak", gene="GENEK", genes=["GENEK"], freq_basis="unmatched", af_max=None,
+                reasons=["lof_mechanism_not_established", "not_in_population_sets"]),
+    ])  # fmt: skip
+    r = build_report(con, S)
+    p = r["sv_leads"]
+    assert p["status"] == "ok" and p["counts"] == {"lead": 1, "look": 2, "carrier": 1, "weak": 1}
+    assert [i["id"] for i in p["items"]] == ["sv_lead:E1", "sv_lead:E2"]  # by tier, then size
+    assert {i["confidence"] for i in p["items"]} == {"hint"} and {i["kind"] for i in p["items"]} == {"sv_lead"}
+    assert p["rest"].startswith("此外还有 1 条同类线索，") and "1 条只是隐性遗传病" in p["rest"] and "1 条证据薄弱" in p["rest"]
+    assert "不是诊断" in p["intro"] and "三分之二" in p["scope"]
+    lead, two = p["items"]
+    assert "一份拷贝缺了一段" in lead["title"] and "两种独立的检测方法" in lead["sure"]
+    assert "CMA" in lead["todo"] and lead["todo"].startswith("不需要因此做任何事")
+    assert "相位" in two["what"] and "复合杂合" not in _all_text(two) and "GENEX" in two["what"]
+    assert r["summary"]["top"] == ["sv_lead:E1"]  # look never enters the top list
+    assert r["summary"]["counts"]["hint"] == 2  # the two items shown, like the candidates' items
+    assert r["leads"]["status"] == "not_run"  # the block keeps its own counts; nothing is added to `leads`
+    cnv = next(b for b in r["blind_spots"] if "cnv" in b["title"])
+    assert "已经按规则筛查过" in cnv["text"] and "三分之二" in cnv["text"]
+    used = {m.group(1) for m in TERM_RE.finditer(_all_text(p))}
+    assert {"cnv", "carrier", "recessive", "phase"} <= used <= set(glossary())
+
+
+def test_a_region_and_a_duplication_are_worded_by_what_changed(con):
+    region = report._sv_lead_item(sv_lead(gene=None, genes=[], region="Synthetic region", pattern="region_deletion",
+                                          effect="region", reasons=["region_seen_in_population:0.30%"]))  # fmt: skip
+    assert region["title"] == "Synthetic region：这段染色体少了一份" and any("外显率" in c for c in region["caveats"])
+    dup = report._sv_lead_item(sv_lead(svtype="DUP", pattern="triplosensitive", effect="whole_gene_duplicated",
+                                       copies_lost=None))  # fmt: skip
+    assert "整个基因多了一份" in dup["title"] and "插在哪里" in dup["what"]
+    unmatched = report._sv_lead_item(sv_lead(freq_basis="unmatched", af_max=None, support="breakpoints_only",
+                                             reasons=["not_in_population_sets"]))  # fmt: skip
+    assert "不说明它罕见" in unmatched["sure"] and "只有一种检测方法" in unmatched["sure"]
+    assert any("3,200" in c for c in unmatched["caveats"])
+
+
+def test_a_second_hit_inside_the_deletion_is_not_worded_as_phase_unknown_and_chry_is_not_called_x():
+    outside = report._sv_lead_item(sv_lead(pattern="two_hits_phase_unknown", moi="AR", tier="look",
+                                           reasons=["second_hit:chr4:30000 A>T"]))  # fmt: skip
+    assert "未知" in outside["title"] and "分不清" in outside["what"]
+    inside = report._sv_lead_item(sv_lead(pattern="two_hits_phase_unknown", moi="AR", tier="look",
+                                          reasons=["second_hit:chr4:2000 A>T", "second_hit_inside_deletion:chr4:2000 A>T"]))  # fmt: skip
+    assert "剩下的一份上" in inside["title"] and "未知" not in inside["title"] and "分不清" not in inside["what"]
+    assert "如果两个调用都正确" in inside["what"] and inside["confidence"] == "hint"
+    y = report._sv_lead_item(sv_lead(chrom="chrY", pattern="hemizygous", copies_lost="only", moi="XL"))
+    x = report._sv_lead_item(sv_lead(chrom="chrX", pattern="hemizygous", copies_lost="only", moi="XL"))
+    assert "Y 染色体" in y["title"] and "X 染色体" not in y["what"] and "X 染色体" in x["title"]
+
+
+def test_sv_leads_ran_with_nothing_to_show_says_within_what_could_be_assessed(con):
+    _sv_rows(con, [sv_lead(tier="carrier", pattern="carrier", moi="AR")])
+    p = build_report(con, S)["sv_leads"]
+    assert p["items"] == [] and p["empty"].startswith("在能评估的范围内") and "这不等于没有" in p["empty"]
+    assert "三分之二" in p["empty"] and "1 条只是隐性遗传病" in p["rest"]
+
+
+def test_sizes_are_worded_in_chinese_units():
+    assert [report._size_text(n) for n in (None, 397, 4000, 25000, 10000, 2_000_000, 1_234_567)] == [
+        "长度不明", "约 397 个碱基", "约 4,000 个碱基", "约 2.5 万个碱基", "约 1 万个碱基", "约 200 万个碱基",
+        "约 123 万个碱基"]

@@ -165,6 +165,35 @@ def candidates(sample: str, tier: str | None = None) -> dict[str, Any]:
                    "run": {"version": meta[0], "ingested_at": str(meta[1]), **details}})  # fmt: skip
 
 
+@app.get("/api/samples/{sample}/sv_leads")
+def sv_leads(sample: str) -> dict[str, Any]:
+    """Structural-variant leads (`genomemo candidates sv`): one row per event, every row a lead only.
+    `files_registered`: the sample has the provider's SV or CNV file; `imported`: `genomemo ingest sv` ran;
+    `available`: the leads ran, and `run` carries the counts at each filter from `sources` (so "none found" can be
+    told from "not run")."""
+    import json
+
+    from .sv_leads import TABLE, TIER_ORDER, has_imported
+
+    info = load_samples()[_sample(sample)]
+    files = info.sv_vcf is not None or info.cnv_vcf is not None
+    con = db.connect()
+    out: dict[str, Any] = {"rows": [], "available": False, "run": None, "files_registered": files,
+                           "imported": bool(has_imported(con, sample))}  # fmt: skip
+    if not has_table(con, "sources"):
+        return out
+    meta = con.execute("SELECT version, ingested_at, details FROM sources WHERE name = ?",
+                       [f"{TABLE}_{sample}"]).fetchone()  # fmt: skip
+    if meta is None:
+        return out
+    rows = _rows(con, f"""SELECT * FROM {TABLE} WHERE sample = $sample
+        ORDER BY list_position({TIER_ORDER}, tier), svlen DESC NULLS LAST, sv_id""",
+                 {"sample": sample}) if has_table(con, TABLE) else []  # fmt: skip
+    details = json.loads(meta[2]) if isinstance(meta[2], str) else (meta[2] or {})
+    return _clean({**out, "rows": rows, "available": True,
+                   "run": {"version": meta[0], "ingested_at": str(meta[1]), **details}})  # fmt: skip
+
+
 @app.get("/api/samples/{sample}/ancestry")
 def ancestry(sample: str) -> dict[str, Any]:
     """Ancestry (`genomemo ancestry run`): continental shares, nearest East Asian reference group, position on
@@ -197,6 +226,18 @@ def mitochondrial_dna(sample: str) -> dict[str, Any]:
         variants = stored_variants(con, sample)
         out.update(summary=row, variants=variants, checks=mito_checks(row, variants))
     return _clean(out)
+
+
+@app.get("/api/samples/{sample}/carrier")
+def carrier_screen(sample: str) -> dict[str, Any]:
+    """Carrier screening gene by gene for the ACMG Tier 3 list (`genomemo carrier run`): a summary, cards for the
+    carrier genes (worded by the report's own helpers) and every gene with its status, coverage and what the data
+    cannot see. `available: false` when the step never ran for the sample: that is not a result. Rows marked
+    `sensitive` (FMR1 when the repeats were sized) are for the page to hide until the reader chooses to see them."""
+    from .carrier import view
+
+    _sample(sample)
+    return _clean(view(db.connect(), sample))
 
 
 @app.get("/api/samples/{sample}/prs")
@@ -371,7 +412,8 @@ def variants(
 def report(sample: str) -> dict[str, Any]:
     """Plain-language report composed from findings, PGx, traits and coverage (genomemo.report)."""
     info = load_samples()[_sample(sample)]
-    return _clean(build_report(db.connect(), sample, {"label": info.label, "sex": info.sex, "role": info.role}))
+    return _clean(build_report(db.connect(), sample, {"label": info.label, "sex": info.sex, "role": info.role,
+                                                      "has_sv_files": info.sv_vcf is not None or info.cnv_vcf is not None}))
 
 
 @app.get("/api/glossary")

@@ -129,6 +129,53 @@ def ingest_csq_all_cmd() -> None:
     print(json.dumps(annotate_all_transcripts(), indent=2))
 
 
+@ingest_app.command("regions")
+def ingest_regions_cmd() -> None:
+    """Segmental duplications and low-mappability stretches (GIAB stratifications) -> `hard_to_map`."""
+    from .ingest.regions import ingest_regions
+
+    print(json.dumps(ingest_regions(), indent=2, default=str))
+
+
+@ingest_app.command("sv")
+def ingest_sv_cmd(sample_id: str) -> None:
+    """The provider's SV and CNV VCFs -> `sv`, `cnv_ref_segments`, `sv_genes`, `sv_regions` (import only)."""
+    from .ingest.sv import build_sv, summary_json
+
+    s = get_sample(sample_id)
+    if s.sv_vcf is None and s.cnv_vcf is None:
+        raise typer.BadParameter(f"{sample_id}: no `sv_vcf` or `cnv_vcf` in data/samples.toml")
+    for path in (s.sv_vcf, s.cnv_vcf):
+        if path is not None and not path.exists():
+            raise typer.BadParameter(f"{sample_id}: {path.name} is registered but the file does not exist")
+    stats = build_sv(sample_id, s.sv_vcf, s.cnv_vcf)
+    if not stats["population_sources"]:
+        console.print("[yellow]No structural-variant frequencies in the lake: every event reads `not_assessed`. "
+                      "`genomemo fetch` clingen_regions, gnomad_sv and 1kg_sv, then `genomemo ingest sv-reference` "
+                      "and this command again.[/yellow]")
+    print(summary_json(stats))
+
+
+@ingest_app.command("sv-reference")
+def ingest_sv_reference_cmd() -> None:
+    """ClinGen regions and SV frequencies (gnomAD-SV v4.1, 1000 Genomes) -> `clingen_regions`, `sv_popfreq`."""
+    from .ingest.sv import POP_DOWNLOADS, build_clingen_regions, build_popfreq, summary_json
+
+    out: dict[str, object] = {}
+    missing: list[str] = []
+    for name, build in (("clingen_regions", build_clingen_regions),
+                        *((source, lambda source=source: build_popfreq(source)) for source in POP_DOWNLOADS)):
+        try:
+            out[name] = build()
+        except FileNotFoundError as e:  # a source that was not downloaded: built without it, and said so
+            missing.append(str(e))
+    print(summary_json(out))
+    for line in missing:
+        console.print(f"[yellow]skipped: {line}[/yellow]")
+    if not out:
+        raise typer.Exit(1)
+
+
 @ingest_app.command("constraint")
 def ingest_constraint_cmd() -> None:
     """ClinGen dosage sensitivity and gnomAD v4.1 constraint -> `gene_dosage`, `gene_constraint`."""
@@ -380,14 +427,22 @@ def pipeline(
     if not skip_shared:
         steps += [("consequences", ["ingest", "csq"]), ("consequences, all transcripts", ["ingest", "csq-all"]),
                   ("frequencies", ["ingest", "freq"]), ("alphamissense", ["ingest", "alphamissense"])]  # fmt: skip
-    steps.append(("clinical screen", ["screen", "-s", sample_id]))
+    # The callers that read the CRAM come before the screen: it reads the alpha-globin deletions (`hba`) and
+    # the read-backed phase (`phase`) when they exist.
     if sample.cram is not None and "reads" in MOUNTED:
         steps += _read_callers(sample_id)
+    # After the read callers: the import sets their copy numbers next to what the provider's files say.
+    if sample.sv_vcf is not None or sample.cnv_vcf is not None:
+        steps.append(("structural variants from the provider's files", ["ingest", "sv", sample_id]))
+    steps.append(("clinical screen", ["screen", "-s", sample_id]))
     for name in OPTIONAL_MODULES:
         if name in MOUNTED and name not in NO_RUN_COMMAND:
             steps.append((name, [name, "run", sample_id]))
             if name == "ancestry":
                 steps += _haplogroup_step(sample_id)
+            if name == "candidates" and (sample.sv_vcf is not None or sample.cnv_vcf is not None):
+                # After the screen and the small-variant leads: a second hit in a recessive gene is read from both.
+                steps.append(("structural-variant leads", ["candidates", "sv", sample_id]))
     _run_steps(steps)
 
 
@@ -411,11 +466,12 @@ def _haplogroup_step(sample_id: str) -> list[tuple[str, list[str]]]:
 
 def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
     """The callers that read the CRAM: for a pharmacogene (CYP2D6, HLA; they run before PharmCAT, which
-    takes their result) and for carrier status (SMN1 copy number, alpha-thalassaemia deletions, GBA1). One whose
-    tool is not installed is skipped with a line saying so: its result then stays "not called", never
-    negative."""
+    takes their result), for carrier status (SMN1 copy number, alpha-thalassaemia deletions, GBA1), for the
+    whole-gene deletions (CYP2A6, GSTM1, GSTT1, UGT2B17), for repeat expansions and for phase (which variants
+    share a copy; the longest step, about an hour). One whose tool is not installed is skipped with a line saying so: its
+    result then stays "not called", never negative."""
     from .config import LAKE
-    from .reads import cyp2d6, gba1, hba, hla, smn
+    from .reads import cyp2d6, gba1, genedel, hba, hla, phase, repeats, smn
     from .vcftools import require
 
     steps = []
@@ -424,7 +480,11 @@ def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
                                         ("SMN1 copy number from the reads", "smn", smn.find_tool, smn.TABLE),
                                         ("alpha-thalassaemia deletions from the reads", "hba",
                                          lambda: require("samtools"), hba.TABLE),
-                                        ("GBA1 from the reads", "gba1", gba1.find_tool, gba1.TABLE)]:  # fmt: skip
+                                        ("GBA1 from the reads", "gba1", gba1.find_tool, gba1.TABLE),
+                                        ("whole-gene deletions from the reads", "genedel",
+                                         lambda: require("samtools"), genedel.TABLE),
+                                        ("repeat expansions from the reads", "repeats", repeats.find_tool, repeats.TABLE),
+                                        ("phase from the reads", "phase", phase.find_tool, phase.SUMMARY)]:  # fmt: skip
         if (LAKE / table / f"sample={sample_id}").exists():
             console.print(f"[dim]{label}: already done (run `genomemo reads {command} {sample_id}` to redo it)[/dim]")
             continue
@@ -456,12 +516,13 @@ def _run_steps(steps: list[tuple[str, list[str]]]) -> None:
 
 # What a fresh clone needs before the first sample: (catalog name, rough download size).
 SETUP_SOURCES = [("reference", "0.9 GB"), ("clinvar", "0.2 GB"), ("ensembl", "0.1 GB"), ("genelists", "30 MB"),
-                 ("clingen_dosage", "1 MB"), ("gnomad_constraint", "0.1 GB"), ("gnomad_mt", "5 MB"),
+                 ("clingen_dosage", "1 MB"), ("gnomad_constraint", "0.1 GB"), ("giab_strat", "6 MB"), ("gnomad_mt", "5 MB"),
                  ("pharmcat", "0.1 GB"), ("alphamissense", "0.6 GB"), ("wbbc", "2.1 GB"), ("gnomad", "19 GB")]  # fmt: skip
 # The tables every sample shares: (label, command arguments, dataset that shows the step was done).
 SETUP_TABLES = [("ClinVar", ["ingest", "clinvar"], "clinvar"), ("genes", ["ingest", "genes"], "genes"),
                 ("gene lists", ["ingest", "genelists"], "gene_disease"),
-                ("gene constraint", ["ingest", "constraint"], "gene_constraint")]  # fmt: skip
+                ("gene constraint", ["ingest", "constraint"], "gene_constraint"),
+                ("hard-to-map regions", ["ingest", "regions"], "hard_to_map")]  # fmt: skip
 
 
 @app.command()
@@ -512,7 +573,9 @@ def db_cmd() -> None:
 # Order is the pipeline's order: `mito` before `pgx` (PharmCAT takes its MT-RNR1 call), `candidates` after the
 # screen (it reads `findings`), `prs` after `ancestry`.
 OPTIONAL_MODULES = {"mito": "genomemo.mito", "pgx": "genomemo.pgx.cli", "traits": "genomemo.traits.cli",
-                    "candidates": "genomemo.candidates", "ancestry": "genomemo.ancestry.cli",
+                    "candidates": "genomemo.candidates",
+                    # after the screen, the read callers and both kinds of leads: it reads all of them
+                    "carrier": "genomemo.carrier", "ancestry": "genomemo.ancestry.cli",
                     "prs": "genomemo.prs.cli", "reads": "genomemo.reads.cli"}
 NO_RUN_COMMAND = {"reads"}  # `reads` has named commands (callable, ...), not `run <sample>`
 MOUNTED: list[str] = []

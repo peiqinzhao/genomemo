@@ -43,10 +43,12 @@ const PAGES = [
   { id: "overview", path: "/data" },
   { id: "findings", path: "/findings" },
   { id: "findings-review", path: "/findings#tier-review", clip: true },
+  { id: "findings-carrier", path: "/findings#carrier", clip: true }, // the gene-by-gene carrier screen
   { id: "ancestry", path: "/ancestry" },
   { id: "prs", path: "/prs" },
   { id: "leads", path: "/leads" },
   { id: "leads-weak", path: "/leads#lead-weak", clip: true },
+  { id: "leads-sv", path: "/leads#sv-weak", clip: true }, // the structural-variant leads, weak tier opened
   { id: "pgx", path: "/pgx" },
   { id: "traits", path: "/traits", expect4xx: true }, // 404 = table not generated yet, a valid state
   { id: "gene-search", path: "/gene", type: { selector: "input[role=combobox]", text: "BRC" } },
@@ -123,13 +125,13 @@ for (const sample of samples) {
 }
 // Dark mode and half-width laptop views for the first sample.
 const s0 = samples[0];
-for (const id of ["report", "overview", "findings", "leads", "pgx", "traits", "ancestry", "prs", "variant-unknown", "gene-brca2", "notebook-entry"]) {
+for (const id of ["report", "overview", "findings", "findings-carrier", "leads", "pgx", "traits", "ancestry", "prs", "variant-unknown", "gene-brca2", "notebook-entry"]) {
   if (only.length && !only.includes(id)) continue;
   const p = PAGES.find((x) => x.id === id);
   if (!p) continue;
   await shoot({ sample: s0, page: p, scheme: "dark", suffix: "-dark" });
 }
-for (const id of ["report", "overview", "findings", "leads", "pgx", "traits", "ancestry", "prs", "variant-rs671", "variants"]) {
+for (const id of ["report", "overview", "findings", "findings-carrier", "leads", "pgx", "traits", "ancestry", "prs", "variant-rs671", "variants"]) {
   if (only.length && !only.includes(id)) continue;
   const p = PAGES.find((x) => x.id === id);
   await shoot({ sample: s0, page: p, width: 720, suffix: "-720" });

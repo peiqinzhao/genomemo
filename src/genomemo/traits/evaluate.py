@@ -17,6 +17,13 @@ Result status values
   other_allele     a different allele sits at a site (het_alt / other_allele): cannot read
   low_confidence   a call exists but is flagged (GQ, DP, FILTER, outside callable, ploidy):
                    cannot read
+
+Phase. When every heterozygous site of a multi-site rule is phased in one phase set and that phase can be
+relied on (`phasing.together`: the VCF's own phased genotypes, or the reads for SNVs that span less than 500
+bases), the two haplotypes are known: the status is `read` with a note saying where the phase comes from, or
+`other_haplotype` when one of the two is not in the panel. Nothing is assumed then. Without such phase the
+rules above apply unchanged; read-backed phase that is not relied on (an insertion or deletion among the
+sites, or a wider span) only adds a note.
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ from dataclasses import dataclass, field
 from itertools import product
 from typing import Any
 
+from .. import phasing
 from .panel import Entry, PanelSite, Reading
 
 CANNOT_READ = {
@@ -188,7 +196,37 @@ def match_diplotypes(entry: Entry, genotypes: Sequence[tuple[str, str]]) -> tupl
     return named_sorted, unnamed
 
 
-def evaluate_rule(entry: Entry, calls: Sequence[SiteCall]) -> Result:
+PHASE_SOURCE = {"reads": "原始测序读段", "vcf": "变异列表自带的相位信息"}
+
+
+def phased_haplotypes(calls: Sequence[SiteCall], phase: Sequence[dict[str, Any] | None] | None,
+                      ) -> tuple[tuple[str, ...], tuple[str, ...], str, str] | None:  # fmt: skip
+    """The two haplotypes when every heterozygous site of the rule is phased in one phase set:
+    (copy 0, copy 1, source reads | vcf, strength strong | hint). None when there are fewer than two
+    heterozygous sites (nothing to phase), the phase does not cover them all, or the VCF and the reads
+    disagree. `phase` holds one row of `phasing.lookup` per site."""
+    if not phase:
+        return None
+    het = [i for i, c in enumerate(calls) if c.alleles and len(c.alleles) == 2 and c.alleles[0] != c.alleles[1]]
+    if len(het) < 2 or any(phase[i] is None for i in het):
+        return None
+    found = phasing.together([phase[i] for i in het])  # type: ignore[misc]
+    if found is None:
+        return None
+    side = dict(zip(het, found["copies"]))  # which copy carries the ALT, the first heterozygous site on copy 0
+    copies: list[list[str]] = [[], []]
+    for i, c in enumerate(calls):
+        if i in side:
+            copies[side[i]].append(c.site.alt)
+            copies[1 - side[i]].append(c.site.ref)
+        else:
+            copies[0].append(c.alleles[0])  # type: ignore[index]
+            copies[1].append(c.alleles[0])  # type: ignore[index]
+    return tuple(copies[0]), tuple(copies[1]), "reads" if found["source"] == "reads" else "vcf", found["strength"]
+
+
+def evaluate_rule(entry: Entry, calls: Sequence[SiteCall],
+                  phase: Sequence[dict[str, Any] | None] | None = None) -> Result:  # fmt: skip
     if any(c.problem for c in calls):
         return _cannot_read(calls, multi=True)
     genotypes = [c.alleles for c in calls]
@@ -199,6 +237,24 @@ def evaluate_rule(entry: Entry, calls: Sequence[SiteCall]) -> Result:
     n_het = sum(1 for a, b in genotypes if a != b)  # type: ignore[misc]
     geno = _genotype(calls)
     notes = [f"{c.site.rsid}: {n}" for c in calls for n in c.notes]
+    known = phased_haplotypes(calls, phase)
+    if known is not None and known[3] != "strong":
+        notes.append("原始测序读段给出了这几个杂合位点的相位，但其中有插入或缺失，或者位点相距较远，"
+                     "这种情况下读段定相出错的比例较高，所以没有采用。")
+        known = None
+    if known is not None:
+        # The phase says which alleles travel together: no arrangement has to be assumed or left open.
+        assert entry.haplotypes is not None
+        by_alleles = {v: k for k, v in entry.haplotypes.items()}
+        h0, h1, source, _ = known
+        how = f"{n_het} 个杂合位点的相位由{PHASE_SOURCE.get(source, source)}确定"
+        if h0 in by_alleles and h1 in by_alleles:
+            key = entry.diplotype_key(by_alleles[h0], by_alleles[h1])
+            r = entry.readings[key]
+            return Result("read", r.label, r.text, True, geno, key, [*notes, how + "。"])
+        text = ("按相位排出的两条单倍型里，有一条不在面板列出的已知单倍型之中：可能是少见的单倍型，"
+                "也可能是检测问题，需要人工核对。")
+        return Result("other_haplotype", CANNOT_READ["other_haplotype"], text, False, geno, None, [*notes, how + "。"])
     if len(named) == 1:
         r: Reading = entry.readings[named[0]]
         if unnamed:
@@ -230,8 +286,10 @@ def evaluate_rule(entry: Entry, calls: Sequence[SiteCall]) -> Result:
 
 
 def evaluate_entry(entry: Entry, genotypes: Sequence[dict[str, Any]], *, sex: str | None = None,
-                   covered_chroms: set[str] | None = None) -> Result:  # fmt: skip
-    """Evaluate one entry from its sites' genotype_sites dicts (same order as entry.sites)."""
+                   covered_chroms: set[str] | None = None,
+                   phase: Sequence[dict[str, Any] | None] | None = None) -> Result:  # fmt: skip
+    """Evaluate one entry from its sites' genotype_sites dicts (same order as entry.sites). `phase`, in the
+    same order, is `phasing.lookup`'s row per site."""
     if len(genotypes) != len(entry.sites):
         raise ValueError(f"{entry.id}: {len(entry.sites)} sites but {len(genotypes)} genotypes")
     calls = [
@@ -244,5 +302,5 @@ def evaluate_entry(entry: Entry, genotypes: Sequence[dict[str, Any]], *, sex: st
         for s, g in zip(entry.sites, genotypes)
     ]
     if entry.is_rule:
-        return evaluate_rule(entry, calls)
+        return evaluate_rule(entry, calls, phase)
     return evaluate_single(entry, calls[0])

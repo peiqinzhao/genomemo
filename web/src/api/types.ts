@@ -191,6 +191,102 @@ export interface CandidatesResponse {
   } | null;
 }
 
+/** One gene's reading of a structural-variant lead (sv_leads.gene_calls). */
+export interface SvGeneCall {
+  gene: string;
+  hit?: string | null;
+  effect?: string | null;
+  frame?: string | null;
+  moi?: string | null;
+  hi_score?: number | null;
+  ts_score?: number | null;
+  loeuf?: number | null;
+  pattern?: string | null;
+  mechanism?: string | null;
+  tier?: string | null;
+  reasons?: string[] | null;
+}
+
+/** One row of `sv_leads`: one event of the provider's SV / CNV files read against disease genes (a lead). */
+export interface SvLead {
+  sample?: string;
+  sv_id: string;
+  chrom: string;
+  start_pos: number;
+  end_pos: number;
+  svtype: "DEL" | "DUP" | "INS" | string;
+  svlen?: number | null;
+  ins_kind?: string | null;
+  source?: string | null;
+  zygosity?: string | null;
+  copies?: number | null;
+  copy_number?: number | null;
+  copies_lost?: "one" | "both" | "only" | string | null;
+  support?: string | null;
+  gq?: number | null;
+  segdup_share?: number | null;
+  ends_in_segdup?: number | null;
+  flags?: string[] | null;
+  gene?: string | null;
+  genes?: string[] | null;
+  n_genes?: number | null;
+  other_genes?: string[] | null;
+  n_other_genes?: number | null;
+  region?: string | null;
+  regions?: string[] | null;
+  hit?: string | null;
+  effect?: string | null;
+  frame?: string | null;
+  exons_hit?: number[] | null;
+  n_exons?: number | null;
+  moi?: string | null;
+  moi_class?: string | null;
+  hi_score?: number | null;
+  ts_score?: number | null;
+  loeuf?: number | null;
+  in_acmg_sf?: boolean | null;
+  diseases?: string[] | null;
+  n_diseases?: number | null;
+  pattern?: string | null;
+  mechanism?: string | null;
+  tier: string;
+  reasons?: string[] | null;
+  gene_calls?: SvGeneCall[] | null;
+  inside_deletion?: string[] | null;
+  af_max?: number | null;
+  freq_basis?: string | null;
+  gnomad_match?: string | null;
+  gnomad_af_max?: number | null;
+  gnomad_af_eas?: number | null;
+  gnomad_an_eas?: number | null;
+  kg_match?: string | null;
+  kg_af_max?: number | null;
+  kg_af_eas?: number | null;
+  kg_an_eas?: number | null;
+  not_assessed?: string[] | null;
+  [key: string]: unknown;
+}
+
+export interface SvLeadsResponse {
+  rows: SvLead[];
+  available: boolean;
+  files_registered?: boolean;
+  imported?: boolean;
+  run: {
+    version: string | null;
+    ingested_at: string | null;
+    n_events?: number;
+    events_by_type?: Record<string, number>;
+    excluded?: Record<string, number>;
+    n_rows?: number;
+    by_tier?: Record<string, number>;
+    read_module_pointers?: Record<string, number>;
+    input_versions?: Record<string, string>;
+    rules?: Record<string, number | string | boolean>;
+    not_assessed?: Record<string, string>;
+  } | null;
+}
+
 export interface FindingsResponse {
   rows: Finding[];
   available: boolean;
@@ -220,6 +316,8 @@ export interface GeneVariant {
   alt: string;
   vtype?: string | null;
   zygosity: string;
+  /** set when a homozygous-looking call lies opposite an alpha-globin deletion: one copy, not two */
+  opposite_deletion?: string | null;
   gt?: string | null;
   dp?: number | null;
   gq?: number | null;
@@ -504,9 +602,20 @@ export interface ReportGeneBlock {
 
 export interface ReportItem {
   id: string;
-  kind: "finding" | "drug_gene" | "trait" | "uncalled_gene" | "candidate" | "reads_carrier" | "mito_finding" | "mito_check";
+  kind:
+    | "finding"
+    | "drug_gene"
+    | "trait"
+    | "uncalled_gene"
+    | "candidate"
+    | "reads_carrier"
+    | "mito_finding"
+    | "mito_check"
+    | "gene_copy"
+    | "repeat"
+    | "carrier_unclear";
   /** reads_carrier, mito_*: what the check found (info: mixed mitochondrial positions, not a health item) */
-  state?: "carrier" | "finding" | "clear" | "unknown" | "info";
+  state?: "carrier" | "finding" | "clear" | "unknown" | "info" | "unclear";
   section?: string;
   tier?: string;
   title: string;
@@ -536,12 +645,46 @@ export interface ReportItem {
   n_drugs?: number;
 }
 
+/** A repeat locus where every allele was read as normal: listed, not carded. */
+export interface ReportRepeatClear {
+  locus: string;
+  gene: string;
+  name: string;
+  sensitive: boolean;
+  confidence: Confidence;
+  /** why the reading is weaker than usual (a locus with near-identical copies elsewhere), or null */
+  doubt: string | null;
+}
+
+export interface ReportRepeats {
+  status: "ok";
+  intro: string;
+  n_loci: number;
+  /** loci with something to say: finding | unclear | info | unknown */
+  items: ReportItem[];
+  clear: ReportRepeatClear[];
+  clear_note: string;
+  n_sensitive: number;
+  sensitive_note: string | null;
+  not_assessed: string;
+}
+
 export interface ReportPartNotRun {
   status: "not_run";
   text: string;
   command: string;
   /** checks that do not depend on the screen: carrier part, from the reads; health part, mitochondrial DNA */
   checks?: ReportItem[];
+  /** carrier part: the one line about the gene-by-gene carrier screen */
+  screen?: ReportCarrierScreenLine;
+}
+
+/** The report's one line about `genomemo carrier run` (no item, no count). */
+export interface ReportCarrierScreenLine {
+  status: "ok" | "not_run";
+  text: string;
+  link?: ReportLink;
+  command?: string;
 }
 
 export interface ReportFindingsPart {
@@ -552,6 +695,8 @@ export interface ReportFindingsPart {
   /** what was checked and found clear or could not be settled: carrier part, from the reads; health part,
    *  mitochondrial DNA */
   checks?: ReportItem[];
+  /** carrier part: the one line about the gene-by-gene carrier screen */
+  screen?: ReportCarrierScreenLine;
 }
 
 export interface ReportLowerPart {
@@ -621,8 +766,14 @@ export interface Report {
   carrier: ReportFindingsPart | ReportPartNotRun;
   lower: ReportLowerPart | ReportPartNotRun;
   drugs: ReportDrugsPart | ReportPartNotRun;
+  /** whole-gene deletions read from depth (CYP2A6, UGT2B17, GSTM1, GSTT1): information, never counted */
+  gene_copies?: { status: "ok"; intro: string; items: ReportItem[] } | { status: "not_run" };
+  /** repeat expansions sized from the reads; a sensitive locus is hidden whatever its result, clear ones included */
+  repeats?: ReportRepeats | { status: "not_run" };
   traits: ReportTraitsPart | ReportPartNotRun;
   leads?: ReportLeadsPart | ReportPartNotRun;
+  /** structural-variant leads; null or missing: no SV file registered (or a server older than this page) */
+  sv_leads?: ReportLeadsPart | ReportPartNotRun | null;
   ancestry?: AncestryPlain;
   prs?: PrsPlain;
   blind_spots: { kind: "sample" | "method"; title: string; text: string }[];
@@ -714,6 +865,22 @@ export interface AncestryValidation {
   cline_vs_pc1_r_han?: number | null;
   nearest_pop_correct?: Record<string, number> | null;
   own_continent_share?: Record<string, { n: number; median: number; p05: number; min: number }> | null;
+  /** the build's record of close relatives taken out of the reference (East Asian part by population) */
+  relatives?: AncestryRelatives | null;
+}
+
+export interface AncestryRelatives {
+  estimator?: string | null;
+  cutoff?: number | null;
+  cutoff_degree?: string | null;
+  rule?: string | null;
+  /** pairs among the East Asian founders by degree: first | second | third */
+  pairs_east_asian?: Record<string, number>;
+  founders?: Record<string, number>;
+  removed?: Record<string, number>;
+  reference?: Record<string, number>;
+  founders_all_groups?: number | null;
+  removed_all_groups?: number | null;
 }
 
 export interface AncestryResponse {
@@ -858,6 +1025,10 @@ export interface PrsScore {
     by_population: Record<string, PrsPopulationCheck> | null;
     pop_mean_range_raw: number | null;
     pop_mean_range_adjusted: number | null;
+    /** range of the five group means that chance alone gives at these group sizes (labels shuffled) */
+    pop_mean_range_chance?: { median: number; p95: number; draws: number } | null;
+    /** share of shuffles at least as wide as the adjusted range */
+    pop_mean_range_p_adjusted?: number | null;
     pc_r2_full: number | null;
   };
   /** adjusted z of every reference person, in the order of `reference_populations` */
@@ -935,4 +1106,82 @@ export interface MitoResponse {
   variants?: MitoVariant[];
   /** the same plain entries the report shows */
   checks?: ReportItem[];
+}
+
+// ---------------------------------------------------------------- carrier screening (genomemo carrier run)
+
+export type CarrierStatus = "carrier" | "see_findings" | "unclear" | "none_found" | "not_assessable";
+
+export interface CarrierNotSeen {
+  key: string;
+  /** plain Chinese, may carry glossary markup */
+  text: string;
+}
+
+export interface CarrierGene {
+  gene: string;
+  paper_symbol: string | null;
+  table_no: number | null;
+  inheritance: "AR" | "XL";
+  condition_zh: string;
+  conditions: string[] | null;
+  status: CarrierStatus | string;
+  pattern: string | null;
+  confidence: Confidence;
+  reasons: string[] | null;
+  /** FMR1 when the repeats were sized: hidden until the reader chooses to see sensitive items, never counted */
+  sensitive: boolean;
+  module: string | null;
+  basis: string | null;
+  /** one plain sentence: what the status rests on */
+  note: string;
+  coverage: {
+    coverage_level: "good" | "partial" | "poor" | "none" | string;
+    cds_bp: number | null;
+    cds_callable_share: number | null;
+    cds_hard_to_map_share: number | null;
+    plp_sites: number | null;
+    plp_sites_assessable: number | null;
+    plp2_sites: number | null;
+    plp2_sites_assessable: number | null;
+  };
+  not_seen: CarrierNotSeen[];
+  leads: { source: string; ref: string; tier: string | null; kind: string | null }[];
+  lead_note: string | null;
+  review_note: string | null;
+  /** the paper's own carrier-frequency column, as the paper's */
+  paper_frequency: string | null;
+  /** where a see_findings / unclear result is worded (this view does not re-word it) */
+  link: ReportLink | null;
+}
+
+/** GET /api/samples/{id}/carrier. `available: false`: the step never ran, which is not a result. */
+export interface CarrierResponse {
+  sample: string;
+  available: boolean;
+  command: string;
+  run?: Record<string, unknown> & { version?: string; ingested_at?: string; sex?: string | null };
+  intro?: string;
+  not_clinical?: string;
+  negative?: string;
+  list_note?: string;
+  freq_note?: string;
+  sex_note?: string | null;
+  /** carrier rows of the clinical findings in genes the list does not hold */
+  off_list_note?: string | null;
+  general_not_seen?: CarrierNotSeen[];
+  summary?: {
+    counts: Record<CarrierStatus, number>;
+    n_genes: number;
+    n_counted: number;
+    hidden_genes: string[];
+    sentence: string;
+    hidden_note?: string;
+  };
+  /** report-style items: the carrier genes first, then the unclear ones */
+  cards?: ReportItem[];
+  genes?: CarrierGene[];
+  /** read-based steps that did not run for this sample, as commands */
+  missing_steps?: string[];
+  panel?: { citation: string | null; pmid: number | null; read: string | null; version: string | null; counts: Record<string, number> };
 }

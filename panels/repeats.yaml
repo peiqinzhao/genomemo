@@ -1,0 +1,922 @@
+# Repeat-expansion catalogue: the loci `genomemo reads repeats` sizes from the reads with ExpansionHunter.
+#
+# Sample-independent; holds no genotype and no allele size of any person.
+#
+# Coordinates: GRCh38, 1-based, closed, plus strand, one entry per repeat component in the order of
+# `structure` (the ExpansionHunter locus structure). Every component was checked against this project's
+# FASTA (GCA_000001405.15_GRCh38_no_alt_analysis_set) on 2026-12-07: the sequence between start and end is
+# a whole number of `motif` units. The coordinates are those of ExpansionHunter v5.0.0's own GRCh38 catalogue
+# (variant_catalog/hg38 in the release; the v5.0.0 tag is Apache-2.0, the catalogue file carries no licence
+# of its own), except PABPN1, widened here to the whole GCN tract (see its count_note).
+#
+# Counting: the tool reports the number of motif units in the component's region. `count_offset` is added to
+# it to get the count the size ranges use; `count_note` says how that was worked out (the reference sequence
+# read in the gene's orientation from the FASTA, set against the source's own description of the repeat).
+# `count_uncertainty` is how many units that count may exceed the count behind the ranges, where the sources do
+# not say whether they count the CAT, CAA or GGA triplets this count includes; an exactly sized allele that would
+# fall in a lower class with that many units fewer is low_confidence (reason count_convention_uncertain).
+#
+# Size classes cover 0..infinity without gaps, in order. Class names are fixed (normal, intermediate,
+# reduced_penetrance, full); `term` is the locus's own word (premutation, mutable normal, gray zone,
+# uncertain significance ...). A range the sources leave undescribed is given the class next to it with a term
+# that says so. Where sources disagree, the GeneReviews chapter is followed and the other is named in `notes`.
+#
+# How each source was read (all on 2026-12-07, by two literature passes made for this catalogue, whose quoted
+# text the figures here were transcribed from; "abstract only" and "not verified" are marked where they apply):
+#   GeneReviews   the NCBI Bookshelf pages were blocked by a reCAPTCHA; every chapter was read in full from
+#                 NCBI's XML archive of the book (ftp.ncbi.nlm.nih.gov/pub/litarch/ca/84/gene_NBK1116.tar.gz,
+#                 archive of 2026-12-01). "updated" is the XML's `updated` field, taken to be the page's
+#                 "Last Update" (not seen on the page itself). Chapter PMIDs from PubMed / Europe PMC.
+#   full text     Europe PMC or PubMed Central full text.
+#   abstract      the PubMed / Europe PMC abstract only.
+# Accuracy of the tool, quoted in `short_reads` and `notes`: Dolzhenko E et al. 2017, Genome Res, PMID 28887402
+# (full text); Ibañez K et al. 2022, Lancet Neurol, PMID 35182509 (full text; ExpansionHunter 3.1.2 against PCR
+# in 404 patients; per-locus appendix tables not read).
+#
+# Evidence grade of the size ranges (not of any one person's result):
+#   strong    a current GeneReviews chapter and a professional best-practice document that agree, or a
+#             current chapter with sharply defined ranges validated across many families
+#   moderate  one current authoritative source, or sources that disagree at a boundary or leave ranges open
+#   limited   a retired chapter, review articles, or a single population
+#
+# sensitive: true for adult-onset neurodegenerative conditions without a disease-modifying treatment; a
+# report hides these by default. `sensitive_why` gives the reason either way.
+
+schema: 1
+version: "2026.12.07"
+
+loci:
+  - id: HTT
+    gene: HTT
+    disease: Huntington disease
+    inheritance: AD
+    chrom: chr4
+    structure: "(CAG)*CAACAG(CCG)*"
+    components:
+      - {id: HTT, start: 3074877, end: 3074933, motif: CAG}
+      - {id: HTT_CCG, start: 3074940, end: 3074966, motif: CCG}
+    classify: HTT
+    gene_motif: CAG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: >-
+      The ranges count the uninterrupted CAG tract only; the CAA-CAG that follows and the CCG tract are not
+      counted (EMQN 2013: "The 3'-CAA ... and following CAG ... are not counted"; GRCh38's (CAG)19 CAACAG reads
+      as 19). The tool's HTT component is exactly that tract. An allele that has lost the CAA interruption is
+      underestimated by 2 by laboratory assays (GeneReviews) and by this structure alike.
+    classes:
+      - {class: normal, max: 26, term: normal}
+      - {class: intermediate, min: 27, max: 35, term: intermediate (mutable normal)}
+      - {class: reduced_penetrance, min: 36, max: 39, term: reduced penetrance}
+      - {class: full, min: 40, term: full penetrance}
+    short_reads: >-
+      150 bp reads span alleles up to about 40 CAG, so every class boundary up to full penetrance can be read
+      across; longer alleles are sized from flanking reads as "at least".
+    sensitive: true
+    sensitive_why: >-
+      Adult-onset neurodegeneration (mean onset about 45 years) with no disease-modifying treatment
+      (GeneReviews: "There is no cure for HD. Pharmacologic therapy is limited to symptomatic treatment").
+    evidence: strong
+    notes:
+      - "Intermediate alleles: expansion into the HD range estimated at 0.1-1% per generation (EMQN 2013), large expansions almost only in paternal transmission (GeneReviews)."
+      - "GeneReviews also writes 'more than 40' as completely penetrant in one place; ACMG 2014 (abstract) says '>40'. The chapter's table (40 or more) is used."
+    sources:
+      - "GeneReviews: Huntington Disease (Caldeira Brás I, Dawson J, Kay C, Caron NS, Hayden MR), NBK1305, PMID 20301482, updated 2026-02-12; full chapter, 2026-12-07."
+      - "EMQN best practice: Losekoot M et al. 2013, Eur J Hum Genet, PMID 22990145; full text (PMC3641377), 2026-12-07. Ranges agree."
+      - "ACMG technical standard: Bean L, Bayrak-Toydemir P 2014, PMID 25356969; abstract only, 2026-12-07."
+
+  - id: FMR1
+    gene: FMR1
+    disease: fragile X syndrome (full mutation); FXTAS and FXPOI (premutation)
+    inheritance: XL
+    chrom: chrX
+    structure: "(CGG)*"
+    components:
+      - {id: FMR1, start: 147912051, end: 147912110, motif: CGG}
+    classify: FMR1
+    gene_motif: CGG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: >-
+      The size is the total number of triplets including AGG interruptions (Nolin 2019: "(CGG)10AGG(CGG)9AGG(CGG)9"
+      is a 30-repeat allele). The tool counts every triplet of the region, AGG included.
+    classes:
+      - {class: normal, max: 44, term: normal}
+      - {class: intermediate, min: 45, max: 54, term: intermediate (gray zone)}
+      - {class: intermediate, min: 55, max: 200, term: premutation}
+      - {class: full, min: 201, term: full mutation}
+    rare_repeat: true
+    short_reads: >-
+      Normal alleles (most are 29-30 repeats) are spanned. Any allele from about 45 repeats on is longer than a
+      read can span and is "at least"; the GC-rich repeat is under-sequenced, so a full mutation cannot be told
+      from a premutation (Dolzhenko 2017: 15 of 16 full mutations estimated as premutations; Ibañez 2022: full
+      mutations >200 by PCR had a mean ExpansionHunter size of 92.6). Methylation, which separates full
+      mutations clinically, is not read.
+    sensitive: true
+    sensitive_why: >-
+      A premutation carries the risk of FXTAS, a late-onset neurodegeneration with no specific treatment
+      (GeneReviews: onset typically 60-65 years; "No specific treatment is available"; penetrance over age 50
+      about 45.5% in men and 16.5% in women). Carrier status itself matters for children and is not sensitive
+      in the same way; a report that wants to show it unprompted needs to word it apart from FXTAS.
+    evidence: strong
+    notes:
+      - "Transmission: about 14% of maternal intermediate alleles expand into the premutation range (GeneReviews); the risk that a maternal premutation becomes a full mutation when it is passed on (the paper's \"risk of transition\") is above 98% for alleles of more than 100 repeats (EMQN 2015), and a child receives that allele with a chance of one in two; AGG interruptions lower that risk below 100 repeats (GeneReviews). Paternal premutations do not become full mutations (GeneReviews)."
+      - "FXPOI in about 20% of women with a premutation, against 1% in the general population (GeneReviews)."
+      - "GeneReviews: 'it may be prudent to consider reported test results with 55 repeats as potential premutations'."
+    sources:
+      - "GeneReviews: FMR1 Disorders (Hunter JE, Berry-Kravis E, Hipp H, Todd PK), NBK1384, PMID 20301558, updated 2019-11-21 (revised 2024-05-16); full chapter, 2026-12-07."
+      - "ACMG laboratory clarification: Kronquist KE et al. 2008, PMID 18941415; full text, 2026-12-07. Ranges agree."
+      - "EMQN best practice: Biancalana V et al. 2015, PMID 25227148; full text (PMC4666582), 2026-12-07. Ranges agree."
+      - "AGG counting: Nolin SL et al. 2019, PMID 31050164; full text (PMC6619443), 2026-12-07."
+      - "ACMG technical standard: Spector E et al. 2021, PMID 33795824; abstract only: its ranges were not verified."
+
+  - id: DMPK
+    gene: DMPK
+    disease: myotonic dystrophy type 1
+    inheritance: AD
+    chrom: chr19
+    structure: "(CAG)*"
+    components:
+      - {id: DMPK, start: 45770205, end: 45770264, motif: CAG}
+    classify: DMPK
+    gene_motif: CTG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: >-
+      CTG on the gene (minus) strand, CAG on the plus strand; the region is the whole pure tract (20 CTG in
+      GRCh38). Interruptions (GGC, CCG or CTC repeats in under 5% of DM1 patients, EMQN 2012) count as units here.
+    classes:
+      - {class: normal, max: 34, term: normal}
+      - {class: intermediate, min: 35, max: 49, term: mutable normal (premutation)}
+      - {class: full, min: 50, term: full penetrance}
+    short_reads: >-
+      Normal alleles (5-34 repeats) are spanned; from about 45 repeats an allele is "at least". Expansions run
+      to thousands of repeats; their size (mild, classic, congenital) cannot be read.
+    sensitive: false
+    sensitive_why: >-
+      Adult-onset, but surveillance changes care: an annual EKG finds conduction defects, and pacemakers or
+      defibrillators "may prevent life-threatening arrhythmias" (GeneReviews).
+    evidence: strong
+    notes:
+      - "EMQN 2012 puts every boundary one higher (normal 5-35, premutation 36-50, disease from 51); GeneReviews is followed."
+      - "Congenital DM1 is mostly maternally transmitted (GeneReviews)."
+      - "Ibañez 2022 (EH 3.1.2 against PCR): agreement for alleles shorter than the read length was low at DMPK and TBP."
+    sources:
+      - "GeneReviews: Myotonic Dystrophy Type 1 (Bird TD), NBK1165, PMID 20301344, updated 2018-07-12 (revised 2024-11-14); full chapter, 2026-12-07."
+      - "EMQN best practice: Kamsteeg EJ et al. 2012, PMID 22643181; full text (PMC3499739), 2026-12-07. Ranges one higher."
+
+  - id: CNBP
+    gene: CNBP
+    disease: myotonic dystrophy type 2
+    inheritance: AD
+    chrom: chr3
+    structure: "(CAGG)*(CAGA)*(CA)*"
+    components:
+      - {id: CNBP, start: 129172577, end: 129172656, motif: CAGG}
+      - {id: CNBP_CAGA, start: 129172657, end: 129172696, motif: CAGA}
+      - {id: CNBP_CA, start: 129172697, end: 129172732, motif: CA}
+    classify: CNBP
+    gene_motif: CCTG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: >-
+      CCTG on the gene (minus) strand, CAGG on the plus strand. The tool's CNBP component counts every
+      tetranucleotide of the CCTG tract including TCTG/GCTG interruptions; GeneReviews gives one normal range
+      for interrupted alleles (11-26) and another for uninterrupted ones (up to 30), which this count cannot
+      tell apart.
+    classes:
+      - {class: normal, max: 26, term: normal}
+      - {class: intermediate, min: 27, max: 74, term: "uncertain significance or mutable normal (27-74)"}
+      - {class: full, min: 75, term: pathogenic}
+    short_reads: >-
+      Normal alleles are spanned. Pathogenic expansions average about 5,000 repeats (EMQN 2012) and are only
+      ever "at least" here.
+    sensitive: false
+    sensitive_why: >-
+      Adult-onset (third to fourth decade), with cardiac surveillance that changes care (GeneReviews: annual
+      EKG, Holter and echocardiogram; "Fatal arrhythmias can occur before onset of other symptoms").
+    evidence: moderate
+    notes:
+      - "GeneReviews 2025 splits 27-74 into 27-29 uncertain, ~30-54 mutable normal and ~55-74 uncertain; EMQN 2012 calls 26-75 a gray area."
+      - "DM2 is predominantly found in Central Europe (GeneReviews)."
+      - "Validation of this module (2026-12-07, public genomes; counts in the docstring of reads/repeats.py): at this interrupted repeat the tool sometimes reports a short second allele that the assemblies and the parents do not show. The class was right each time, but a size can be off by several units."
+    sources:
+      - "GeneReviews: Myotonic Dystrophy Type 2 (Kleefeld F, Erdmann H, Schoser B), NBK1466, PMID 20301639, updated 2025-09-25; full chapter, 2026-12-07."
+      - "EMQN best practice: Kamsteeg EJ et al. 2012, PMID 22643181; full text, 2026-12-07."
+
+  - id: C9orf72
+    gene: C9orf72
+    disease: frontotemporal dementia and/or amyotrophic lateral sclerosis
+    inheritance: AD
+    chrom: chr9
+    structure: "(GGCCCC)*"
+    components:
+      - {id: C9orf72, start: 27573529, end: 27573546, motif: GGCCCC}
+    classify: C9orf72
+    gene_motif: GGGGCC
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: GGGGCC on the gene (minus) strand; hexanucleotide units of the pure repeat.
+    classes:
+      - {class: normal, max: 24, term: normal}
+      - {class: intermediate, min: 25, max: 60, term: "uncertain significance (intermediate, 25-60)"}
+      - {class: full, min: 61, term: pathogenic}
+    rare_repeat: true
+    tool_locus_id: C9ORF72
+    short_reads: >-
+      Normal alleles (most people carry 2) are spanned; from about 20 units an allele is longer than a read and
+      is "at least". Pathogenic expansions run to thousands of units and cannot be sized.
+    sensitive: true
+    sensitive_why: >-
+      Adult-onset neurodegeneration (penetrance about 50% at 58 years, near 100% at 80, GeneReviews) without a
+      disease-modifying treatment (only antisense trials named).
+    evidence: moderate
+    notes:
+      - "The pathogenic cut-off varies: GeneReviews ALS overview: '>60 repeats is widely accepted, although >23 was deemed sufficient in recent meta-analysis'; Iacoangeli 2019 found 24-30 repeats associated with ALS in Europeans (odds ratio 14.83, 95% CI 1.99-110.57, 5,071 cases, 3,747 controls) and treats >30 as expanded."
+      - "van der Zee 2013 uses 'intermediate' for 7-24 units, inside the normal range here."
+      - "GeneReviews: in Asian populations the expansion frequency is much lower (no number given)."
+    sources:
+      - "GeneReviews: C9orf72 Frontotemporal Dementia and/or Amyotrophic Lateral Sclerosis (Gossye H, Engelborghs S, Van Broeckhoven C, van der Zee J), NBK268647, PMID 25577942, updated 2020-12-17; full chapter, 2026-12-07."
+      - "GeneReviews: Amyotrophic Lateral Sclerosis Overview (Siddique N, Siddique T), NBK1450, PMID 20301623, updated 2019-10-03; full chapter, 2026-12-07."
+      - "Iacoangeli A et al. 2019, PMID 31315673; full text (PMC6637621), 2026-12-07."
+
+  - id: FXN
+    gene: FXN
+    disease: Friedreich ataxia
+    inheritance: AR
+    chrom: chr9
+    structure: "(A)*(GAA)*"
+    components:
+      - {id: FXN_A, start: 69037262, end: 69037286, motif: A}
+      - {id: FXN, start: 69037287, end: 69037304, motif: GAA}
+    classify: FXN
+    gene_motif: GAA
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: GAA triplets on each allele (gene on the plus strand; 6 in GRCh38).
+    classes:
+      - {class: normal, max: 33, term: normal}
+      - {class: intermediate, min: 34, max: 65, term: "intermediate (mutable normal; 44-65 borderline)"}
+      - {class: full, min: 66, term: full penetrance}
+    short_reads: >-
+      Normal alleles are spanned; from about 45 GAA an allele is "at least". Pathogenic alleles (66 to about
+      1,300) cannot be sized, and the onset-relevant size of the shorter expanded allele cannot be read.
+    sensitive: false
+    sensitive_why: >-
+      Recessive: one expanded allele is carrier status (about 1% of people, GeneReviews). The disease usually
+      begins at 10-15 years, and omaveloxolone "has been shown to slow progression" (GeneReviews).
+    evidence: strong
+    notes:
+      - "An expanded allele of GAAGGA hexanucleotides (~130 GAA equivalents) is non-pathogenic (GeneReviews); the motif inside a long allele is not checked here."
+      - "About 4% of patients carry one expansion and a sequence variant or deletion on the other allele (GeneReviews): check the VCF."
+      - "Reduced penetrance may go with borderline alleles (44-65) and expansions under 100 (GeneReviews)."
+    sources:
+      - "GeneReviews: Friedreich Ataxia (Bidichandani SI, Delatycki MB, Napierala M, Duquette A), NBK1281, PMID 20301458, updated 2024-10-31 (revised 2025-06-26); full chapter, 2026-12-07."
+
+  - id: AR
+    gene: AR
+    disease: spinal and bulbar muscular atrophy (Kennedy disease)
+    inheritance: XL
+    chrom: chrX
+    structure: "(GCA)*"
+    components:
+      - {id: AR, start: 67545317, end: 67545385, motif: GCA}
+    classify: AR
+    gene_motif: CAG
+    count_offset: 0
+    count_uncertainty: 1
+    count_note: >-
+      CAG on the gene (plus) strand, read in another frame by the tool. The region covers the (CAG)22 tract of
+      GRCh38 and the CAA that ends it, so the count is the glutamine tract (23 in GRCh38). GeneReviews does not
+      say whether its ranges count that CAA; if they do not, this count is one higher than a laboratory's
+      (uncertainty 1).
+    classes:
+      - {class: normal, max: 34, term: normal}
+      - {class: intermediate, min: 35, max: 35, term: "no consensus on significance (35)"}
+      - {class: reduced_penetrance, min: 36, max: 37, term: reduced penetrance}
+      - {class: full, min: 38, term: full penetrance}
+    short_reads: >-
+      Alleles up to about 40 CAG are spanned, so every class boundary can be read across; Dolzhenko 2017 notes
+      the tool may underestimate very long AR repeats.
+    sensitive: true
+    sensitive_why: >-
+      In men an adult-onset motor neuron disease (symptoms usually from 30-50 years) without a disease-modifying
+      treatment outside Japan (GeneReviews: leuprorelin approved in Japan only). In women an expanded allele is
+      mostly carrier status ("heterozygous females usually do not have significant motor neuron disease").
+    evidence: strong
+    notes:
+      - "GeneReviews uses '>35 CAGs' for diagnosis and 'greater than 36' for heterozygous women in other places."
+      - "Population: 1 in 6,887 males in European and North American cohorts carry a pathogenic expansion (GeneReviews)."
+    sources:
+      - "GeneReviews: Spinal and Bulbar Muscular Atrophy (La Spada A), NBK1333, PMID 20301508, updated 2022-12-15 (revised 2026-01-08); full chapter, 2026-12-07."
+
+  - id: ATXN1
+    gene: ATXN1
+    disease: spinocerebellar ataxia type 1
+    inheritance: AD
+    chrom: chr6
+    structure: "(TGC)*"
+    components:
+      - {id: ATXN1, start: 16327634, end: 16327723, motif: TGC}
+    classify: ATXN1
+    gene_motif: CAG
+    count_offset: -1
+    count_uncertainty: 2
+    count_note: >-
+      CAG with CAT interruptions on the gene (minus) strand. Read in the gene's orientation, GRCh38 has 29
+      CAG/CAT triplets ((CAG)12 CAT CAG CAT (CAG)14), while the tool's region is 90 bases (30 units, 3 bases
+      beyond the tract): the count minus 1 is the triplet count. Whether the ranges count the CAT triplets
+      (1 to 4 per allele, EMQN 2010) is not stated in the sources read, hence an uncertainty of 2. The CAT
+      interruptions decide the class of 36-44 and are not read here.
+    classes:
+      - {class: normal, max: 35, term: normal}
+      - {class: intermediate, min: 36, max: 44, term: "normal if CAT-interrupted; if uninterrupted, mutable normal (36-38) or full penetrance (39-44)"}
+      - {class: full, min: 45, term: full penetrance}
+    short_reads: >-
+      Alleles up to about 45 triplets are spanned; longer ones are "at least". Interruption status is not
+      reported, so 36-44 stays undecided.
+    sensitive: true
+    sensitive_why: >-
+      Adult-onset neurodegeneration ("typically in the third or fourth decade"); riluzole "has been shown to
+      provide some symptomatic relief" and troriluzole trials are ongoing (GeneReviews); no disease-modifying
+      treatment is named.
+    evidence: strong
+    notes:
+      - "EMQN 2010: normal 6-38 (39-44 if CAT-interrupted); full 39-44 uninterrupted and 45-91."
+      - "GeneReviews: interrupted alleles with a stretch of 45 or more uninterrupted CAGs may have caused disease; further studies are needed."
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 1 (Opal P, Ashizawa T), NBK1184, PMID 20301363, updated 2023-02-02; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J, Seneca S, Martindale J 2010, Eur J Hum Genet, PMID 20179748; full text (PMC2987480, Tables 1 and 3), 2026-12-07."
+
+  - id: ATXN2
+    gene: ATXN2
+    disease: spinocerebellar ataxia type 2
+    inheritance: AD
+    chrom: chr12
+    structure: "(GCT)*"
+    components:
+      - {id: ATXN2, start: 111598950, end: 111599018, motif: GCT}
+    classify: ATXN2
+    gene_motif: CAG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: >-
+      CAG with CAA interruptions on the gene (minus) strand; the ranges count CAG and CAA together (GeneReviews:
+      both code for glutamine). The tool's region holds the whole 23-triplet tract of GRCh38.
+    classes:
+      - {class: normal, max: 31, term: normal}
+      - {class: intermediate, min: 32, max: 32, term: "uncommon, uncertain (32)"}
+      - {class: reduced_penetrance, min: 33, max: 34, term: reduced penetrance}
+      - {class: full, min: 35, term: full penetrance}
+    short_reads: Every class boundary lies well inside what a 150 bp read spans.
+    sensitive: true
+    sensitive_why: >-
+      Adult-onset neurodegeneration (fourth decade); "no known therapy to delay or halt the progression"
+      (GeneReviews). Intermediate lengths are also a risk factor for ALS.
+    evidence: strong
+    notes:
+      - "ALS risk: GeneReviews lists 30, 31 or 32 repeats as ALS-risk alleles; Neuenschwander 2014 (cohorts incl. mainland China): OR 2.70 (95% CI 1.47-4.93) for 31, 11.09 (4.16-29.57) for 32, 5.76 (1.79-18.57) for 33; risk rises from 29 (abstract)."
+      - "EMQN 2010: normal 14-31, uncertain 32-34, full 35-500. GeneReviews gives no explicit lower bound of full penetrance ('most common disease-causing alleles have 37 to 39'); 35 follows EMQN."
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 2 (Pulst SM), NBK1275, PMID 20301452, updated 2019-02-14; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
+      - "Neuenschwander AG et al. 2014, JAMA Neurol, PMID 25285812; abstract only, 2026-12-07."
+
+  - id: ATXN3
+    gene: ATXN3
+    disease: spinocerebellar ataxia type 3 (Machado-Joseph disease)
+    inheritance: AD
+    chrom: chr14
+    structure: "(GCT)*"
+    components:
+      - {id: ATXN3, start: 92071010, end: 92071042, motif: GCT}
+    classify: ATXN3
+    gene_motif: CAG
+    count_offset: 3
+    count_uncertainty: 0
+    count_note: >-
+      The repeat is (CAG)2 CAA AAG CAG CAA (CAG)n on the gene (minus) strand (EMQN 2010), and sizes count all
+      its triplets: GRCh38 reads (CAG)2 CAA AAG CAG CAA (CAG)8 = 14, the most common allele in 1,003 Han Chinese
+      (Gan 2015, full text). The tool's 33-base region covers 11 units of that structure, so 3 is added.
+    classes:
+      - {class: normal, max: 44, term: normal}
+      - {class: intermediate, min: 45, max: 59, term: "intermediate, uncertain (45-59)"}
+      - {class: full, min: 60, term: full penetrance}
+    short_reads: >-
+      Normal alleles are spanned; from about 45 repeats an allele is "at least", so a full-penetrance allele
+      (about 60-87) cannot be told from an intermediate one by size.
+    sensitive: true
+    sensitive_why: >-
+      Adult-onset neurodegeneration (second to fifth decade); "no medication has been proven to slow or halt
+      the progression of SCA3" (GeneReviews).
+    evidence: strong
+    notes:
+      - "SCA3 is the most common SCA in China (48%-49% of SCA families) and Japan (28%-63%) (GeneReviews)."
+      - "EMQN 2010: normal 11-44, uncertain 45-59, full 61-87. Gan 2015 proposes 45-49 intermediate and >=50 expanded for Han Chinese."
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 3 (Paulson H, Shakkottai V), NBK1196, PMID 20301375, updated 2020-06-04; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
+      - "Gan SR et al. 2015, PLoS One, PMID 26266536; full text, 2026-12-07."
+
+  - id: CACNA1A
+    gene: CACNA1A
+    disease: spinocerebellar ataxia type 6
+    inheritance: AD
+    chrom: chr19
+    structure: "(CTG)*"
+    components:
+      - {id: CACNA1A, start: 13207859, end: 13207897, motif: CTG}
+    classify: CACNA1A
+    gene_motif: CAG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: CAG on the gene (minus) strand; the region is the whole pure tract (13 in GRCh38).
+    classes:
+      - {class: normal, max: 18, term: normal}
+      - {class: intermediate, min: 19, max: 19, term: "questionable significance (19)"}
+      - {class: full, min: 20, term: full penetrance}
+    short_reads: Every class boundary lies well inside what a 150 bp read spans.
+    sensitive: true
+    sensitive_why: >-
+      Adult-onset neurodegeneration (mean onset 43-52 years); acetazolamide may stop episodes but "does not
+      delay or slow overall progression" (GeneReviews).
+    evidence: strong
+    notes:
+      - "EMQN 2010 calls 19 reduced penetrance; EMQN best practice accepts only +-1 sizing error for SCA6."
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 6 (Casey HL, Gomez CM), NBK1140, PMID 20301319, updated 2019-11-21; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
+
+  - id: ATXN7
+    gene: ATXN7
+    disease: spinocerebellar ataxia type 7
+    inheritance: AD
+    chrom: chr3
+    structure: "(GCA)*(GCC)+"
+    components:
+      - {id: ATXN7, start: 63912685, end: 63912714, motif: GCA}
+      - {id: ATXN7_GCC, start: 63912715, end: 63912726, motif: GCC}
+    classify: ATXN7
+    gene_motif: CAG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: CAG on the gene (plus) strand, read in another frame by the tool; 10 in GRCh38, the whole tract.
+    classes:
+      - {class: normal, max: 27, term: normal}
+      - {class: intermediate, min: 28, max: 33, term: mutable normal}
+      - {class: reduced_penetrance, min: 34, max: 36, term: reduced penetrance}
+      - {class: full, min: 37, term: full penetrance}
+    short_reads: Every class boundary lies inside what a 150 bp read spans.
+    sensitive: true
+    sensitive_why: >-
+      Neurodegeneration with retinal degeneration, onset at any age, mostly adult; "no known therapy to delay
+      or halt the progression" (GeneReviews).
+    evidence: strong
+    notes:
+      - "EMQN 2010: reduced penetrance 34-35, full from 36 (its normal range 4-19 leaves 20-27 unassigned, possibly a table error)."
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 7 (La Spada AR), NBK1256, PMID 20301433, updated 2020-07-23; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
+
+  - id: TBP
+    gene: TBP
+    disease: spinocerebellar ataxia type 17
+    inheritance: AD
+    chrom: chr6
+    structure: "(GCA)*"
+    components:
+      - {id: TBP, start: 170561907, end: 170562017, motif: GCA}
+    classify: TBP
+    gene_motif: CAG
+    count_offset: 1
+    count_uncertainty: 0
+    count_note: >-
+      Sizes count all CAG and CAA triplets (GeneReviews). GRCh38's tract, in the gene (plus) orientation, has
+      38 CAG/CAA triplets; the tool's region, read in another frame, covers 37 units of it and leaves the last
+      triplet out, so 1 is added.
+    classes:
+      - {class: normal, max: 40, term: normal}
+      - {class: reduced_penetrance, min: 41, max: 48, term: reduced penetrance}
+      - {class: full, min: 49, term: full penetrance}
+    short_reads: >-
+      Alleles up to about 45 triplets are spanned; from there an allele is "at least", so 46-48 cannot be told
+      from full penetrance. Ibañez 2022 found low agreement with PCR at this locus.
+    sensitive: true
+    sensitive_why: >-
+      Neurodegeneration with onset from 3 to 55 years and symptomatic treatment only (GeneReviews).
+    evidence: moderate
+    notes:
+      - "Penetrance of 41-44 is 'particularly controversial ... estimated to be 50%' (GeneReviews); TBP 41-46 with a STUB1 variant is a digenic cause."
+      - "EMQN 2010: normal 25-42, reduced penetrance 43-48, full 49-66."
+      - "Validation of this module (2026-12-07, public genomes; counts in the docstring of reads/repeats.py): at this interrupted repeat the tool sometimes reports a short second allele that the assemblies and the parents do not show. The class was right each time, but a size can be off by several units."
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 17 (Toyoshima Y et al.), NBK1438, PMID 20301611, updated 2019-09-12 (revised 2022-07-28); full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
+
+  - id: PPP2R2B
+    gene: PPP2R2B
+    disease: spinocerebellar ataxia type 12
+    inheritance: AD
+    chrom: chr5
+    structure: "(GCT)*"
+    components:
+      - {id: PPP2R2B, start: 146878728, end: 146878757, motif: GCT}
+    classify: PPP2R2B
+    gene_motif: CAG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: CAG on the gene (minus) strand; the region is the whole pure tract (10 in GRCh38).
+    classes:
+      - {class: normal, max: 32, term: normal}
+      - {class: intermediate, min: 33, max: 50, term: "not described (33-39, 46-50) or unclear (40-45)"}
+      - {class: full, min: 51, term: pathogenic}
+    short_reads: Normal alleles are spanned; from about 45 an allele is "at least".
+    sensitive: true
+    sensitive_why: Neurodegeneration, typically midlife onset, symptomatic treatment only (GeneReviews, retired chapter).
+    evidence: limited
+    notes:
+      - "The GeneReviews chapter is retired ('for historical reference only') and says the boundary between normal and mutated sizes 'remains to be determined'."
+    sources:
+      - "GeneReviews (retired): Spinocerebellar Ataxia Type 12 (Margolis RL et al.), NBK1202, PMID 20301381, updated 2011-11-17; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07 (normal 4-32, uncertain 40-45, full 51-78)."
+
+  - id: ATXN10
+    gene: ATXN10
+    disease: spinocerebellar ataxia type 10
+    inheritance: AD
+    chrom: chr22
+    structure: "(ATTCT)*"
+    components:
+      - {id: ATXN10, start: 45795355, end: 45795424, motif: ATTCT}
+    classify: ATXN10
+    gene_motif: ATTCT
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: ATTCT pentanucleotides on the gene (plus) strand; 14 in GRCh38.
+    classes:
+      - {class: normal, max: 32, term: normal}
+      - {class: intermediate, min: 33, max: 279, term: "not observed (33-279)"}
+      - {class: reduced_penetrance, min: 280, max: 799, term: reduced penetrance}
+      - {class: full, min: 800, term: full penetrance}
+    short_reads: >-
+      Normal alleles are spanned; anything above about 25 units is "at least". Expansions (800-4,500) need a
+      Southern blot to size (GeneReviews), and ATCCT interruptions are not read.
+    sensitive: true
+    sensitive_why: Adult-onset neurodegeneration (12-48 years) with treatment of seizures only (GeneReviews).
+    evidence: moderate
+    notes:
+      - "'identified in Asian populations including Japanese ... and Chinese' (GeneReviews)."
+      - "GeneReviews lets reduced- and full-penetrance ranges overlap (800-850); 800 and up is called full here."
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 10 (Matsuura T, Ashizawa T), NBK1175, PMID 20301354, updated 2019-09-19; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
+
+  - id: ATN1
+    gene: ATN1
+    disease: dentatorubral-pallidoluysian atrophy (DRPLA)
+    inheritance: AD
+    chrom: chr12
+    structure: "(CAG)*"
+    components:
+      - {id: ATN1, start: 6936717, end: 6936773, motif: CAG}
+    classify: ATN1
+    gene_motif: CAG
+    count_offset: 0
+    count_uncertainty: 2
+    count_note: >-
+      CAG on the gene (plus) strand. GRCh38's tract is CAG CAA CAG CAA (CAG)15 followed by CAT; the tool's
+      region is the 19 CAG/CAA triplets. The sources read do not say whether the two CAA triplets are counted
+      (uncertainty 2).
+    classes:
+      - {class: normal, max: 35, term: normal}
+      - {class: reduced_penetrance, min: 36, max: 47, term: "intermediate, reduced penetrance"}
+      - {class: full, min: 48, term: full penetrance}
+    short_reads: Alleles up to about 45 are spanned; from there an allele is "at least".
+    sensitive: true
+    sensitive_why: Neurodegeneration (mean onset 31.5 years, range 0-72); "There is no cure for DRPLA" (GeneReviews).
+    evidence: moderate
+    notes:
+      - "GeneReviews puts 35 in both its normal (6-35) and intermediate (35-47) ranges; EMQN 2010: normal 6-35, full 49-93."
+      - "'extremely rare outside of Japanese populations'; the chapter's population list gives 'China: 1%' (GeneReviews)."
+    sources:
+      - "GeneReviews: DRPLA (Prades S et al.), NBK1491, PMID 20301664, updated 2023-09-21; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
+
+  - id: JPH3
+    gene: JPH3
+    disease: Huntington disease-like 2
+    inheritance: AD
+    chrom: chr16
+    structure: "(CTG)*"
+    components:
+      - {id: JPH3, start: 87604288, end: 87604329, motif: CTG}
+    classify: JPH3
+    gene_motif: CTG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: CTG on the sense strand of JPH3 (minus strand of GRCh38); the region is the whole tract (14 in GRCh38).
+    classes:
+      - {class: normal, max: 28, term: normal}
+      - {class: intermediate, min: 29, max: 39, term: "questionable significance (29-39)"}
+      - {class: full, min: 40, term: full penetrance}
+    short_reads: Every class boundary lies inside what a 150 bp read spans.
+    sensitive: true
+    sensitive_why: Adult-onset neurodegeneration (mean onset 41 years) with symptomatic treatment only (GeneReviews).
+    evidence: moderate
+    notes:
+      - "Described exclusively in people with confirmed or likely African ancestry; not found in Japan (GeneReviews)."
+    sources:
+      - "GeneReviews: Huntington Disease-Like 2 (Anderson DG, Krause A, Margolis RL), NBK1529, PMID 20301701, updated 2025-04-10; full chapter, 2026-12-07."
+
+  - id: NOP56
+    gene: NOP56
+    disease: spinocerebellar ataxia type 36
+    inheritance: AD
+    chrom: chr20
+    structure: "(GGCCTG)*(CGCCTG)*"
+    components:
+      - {id: NOP56, start: 2652734, end: 2652757, motif: GGCCTG}
+      - {id: NOP56_CGCCTG, start: 2652758, end: 2652775, motif: CGCCTG}
+    classify: NOP56
+    gene_motif: GGCCTG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: GGCCTG hexanucleotides on the gene (plus) strand; 4 in GRCh38, followed by 3 CGCCTG.
+    classes:
+      - {class: normal, max: 14, term: normal}
+      - {class: intermediate, min: 15, max: 649, term: "not settled (15-649): large normal, expansion-prone or pathogenic"}
+      - {class: full, min: 650, term: pathogenic}
+    short_reads: >-
+      Normal alleles are spanned; anything above about 20 units is "at least". Pathogenic expansions (650 to
+      about 2,500) cannot be sized, so an expansion is always uncertain_size here.
+    sensitive: true
+    sensitive_why: Adult-onset neurodegeneration (45-55 years), complete age-dependent penetrance, no treatment named (GeneReviews, retired chapter).
+    evidence: limited
+    notes:
+      - "0.6%-3.6% of SCAs in Japan (GeneReviews); one Han Chinese pedigree reported (Zou 2023); no Chinese frequency found."
+    sources:
+      - "GeneReviews (retired): Spinocerebellar Ataxia Type 36 (Arias M et al.), NBK231880, PMID 25101480, posted 2014-08-07; full chapter, 2026-12-07."
+      - "Kobayashi H et al. 2011, Am J Hum Genet, PMID 21683323; full text (PMC3135815), 2026-12-07 (controls 3-8 repeats in 300 Japanese; 1,500-2,500 in cases)."
+      - "García-Murias M et al. 2012, Brain, PMID 22492559; abstract only, 2026-12-07 (normal 5-14, expanded ~650-2,500)."
+
+  - id: NOTCH2NLC
+    gene: NOTCH2NLC
+    disease: neuronal intranuclear inclusion disease (NIID)
+    inheritance: AD
+    chrom: chr1
+    structure: "(GGC)*"
+    components:
+      - {id: NOTCH2NLC, start: 149390803, end: 149390841, motif: GGC}
+    classify: NOTCH2NLC
+    gene_motif: GGC
+    count_offset: 0
+    count_uncertainty: 2
+    count_note: >-
+      GGC triplets in the 5' UTR. GRCh38 carries (GGC)9 (GGA)2 (GGC)2 (Tian 2019; the same read from the
+      FASTA), 13 units here with the GGA triplets counted. Whether the published ranges count them is not stated
+      in the sources read (uncertainty 2).
+    classes:
+      - {class: normal, max: 41, term: normal}
+      - {class: intermediate, min: 42, max: 59, term: intermediate}
+      - {class: full, min: 60, term: pathogenic}
+    tool_locus_id: NOTCH2NL
+    ceiling: low_confidence
+    short_reads: >-
+      NOTCH2NLA, NOTCH2NLB and NOTCH2NLC share more than 98% sequence over exons 1-5 (Tian 2019), so reads near
+      the repeat can belong to a paralog; every result here stays low_confidence. Normal alleles are spanned;
+      from about 45 an allele is "at least".
+    sensitive: true
+    sensitive_why: >-
+      Adult-onset neurodegeneration (average onset 59.7 years in about 140 Japanese cases, Sone 2019 abstract);
+      "NIID lacks a specific targeted treatment" (Zhang 2024).
+    evidence: limited
+    notes:
+      - "Thresholds are from reviews (healthy controls 4-43 worldwide, 4-41 in China; intermediate 42-58; pathogenic 60-517: Zhang 2024) and Wan 2023 (pathogenic >60, intermediate 40-60); normal here ends at 41 (the Chinese control range), 42-59 is intermediate. The discovery papers' own cut-offs (Sone 2019, Ishiura 2019) were not verified (abstracts only)."
+      - "Intermediate lengths were reported in Parkinson disease (41-52 repeats in 11 of 1,011 patients, none of 1,134 controls: Shi 2021, abstract) and essential tremor."
+      - "'most common causative factor in NIID in Asians ... rarely identified in patients of European ancestry' (Fan 2022, abstract)."
+      - "No source read states the inheritance mode explicitly (the onset figure covers 'mostly sporadic and several familial cases', Sone 2019 abstract; one de novo expansion, Okubo 2019); AD here is not verified."
+    sources:
+      - "Tian Y et al. 2019, Am J Hum Genet, PMID 31178126; full text (PMC6612530), 2026-12-07 (211 Chinese controls 5-38 repeats; patients >100)."
+      - "Zhang 2024, Neurol Genet (review), PMID 38586597; full text, 2026-12-07."
+      - "Wan 2023, Brain Sci, PMID 36672065; full text, 2026-12-07."
+      - "Sone J et al. 2019, Nat Genet, PMID 31332381; abstract only, 2026-12-07."
+      - "Fan Y et al. 2022, J Med Genet (review), PMID 34675123; abstract only, 2026-12-07."
+
+  - id: PABPN1
+    gene: PABPN1
+    disease: oculopharyngeal muscular dystrophy
+    inheritance: AD
+    chrom: chr14
+    structure: "(GCN)*"
+    components:
+      - {id: PABPN1, start: 23321473, end: 23321502, motif: GCN}
+    classify: PABPN1
+    gene_motif: GCN
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: >-
+      Sizes count all GCN (alanine) codons: normal is GCN[10] = (GCG)6 (GCA)3 GCG (GeneReviews; older papers
+      counted GCG only and are 4 lower). The region here is the whole 10-codon tract with the motif GCN, so an
+      expansion of the GCG part or an extra GCA both count (ExpansionHunter's own catalogue covers the 6 GCG only).
+    classes:
+      - {class: normal, max: 10, term: normal}
+      - {class: full, min: 11, term: "expanded (11-18; GCN[11] may be mild)"}
+    short_reads: Every allele (10-18 codons) lies well inside what a read spans.
+    sensitive: false
+    sensitive_why: >-
+      An adult-onset muscle disease (ptosis about 48, dysphagia about 50 years), not neurodegenerative, with
+      symptomatic surgery (eyelid surgery, cricopharyngeal myotomy) (GeneReviews).
+    evidence: strong
+    notes:
+      - "GCN[11] alleles in 1%-2% of North American, European and Japanese populations (GeneReviews)."
+      - "Penetrance of GCN[13]: 31% at 50-59 years, 99% above 69 (GeneReviews)."
+    sources:
+      - "GeneReviews: Oculopharyngeal Muscular Dystrophy (Trollet C et al.), NBK1126, PMID 20301305, updated 2026-11-05; full chapter, 2026-12-07."
+
+  - id: PHOX2B
+    gene: PHOX2B
+    disease: congenital central hypoventilation syndrome
+    inheritance: AD
+    chrom: chr4
+    structure: "(GCN)*"
+    components:
+      - {id: PHOX2B, start: 41745973, end: 41746032, motif: GCN}
+    classify: PHOX2B
+    gene_motif: GCN
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: Alanine (GCN) codons of the second polyalanine tract of exon 3; 20 in GRCh38, the whole tract.
+    classes:
+      - {class: normal, max: 20, term: normal}
+      - {class: intermediate, min: 21, max: 23, term: "uncertain significance (21-23, not described with CCHS)"}
+      - {class: reduced_penetrance, min: 24, max: 25, term: "later onset or variable penetrance (24-25)"}
+      - {class: full, min: 26, term: "neonatal onset (26-33)"}
+    short_reads: Every allele (up to 33 codons) lies well inside what a read spans.
+    sensitive: false
+    sensitive_why: >-
+      Congenital, and care-changing even for a mild 20/24 or 20/25 adult: avoid "medications/sedatives/
+      anesthetics that could induce respiratory depression" (GeneReviews).
+    evidence: strong
+    notes:
+      - "Somatic or germline mosaicism in 5%-25% of asymptomatic parents (GeneReviews): a mosaic allele below the share a genotyper calls is not seen."
+      - "The non-repeat PHOX2B variants (NPARMs) are in the VCF, not here."
+    sources:
+      - "GeneReviews: Congenital Central Hypoventilation Syndrome (Weese-Mayer DE et al.), NBK1427, PMID 20301600, updated 2021-01-28; full chapter, 2026-12-07."
+
+  - id: CSTB
+    gene: CSTB
+    disease: progressive myoclonic epilepsy type 1 (Unverricht-Lundborg disease)
+    inheritance: AR
+    chrom: chr21
+    structure: "(CGCGGGGCGGGG)*"
+    components:
+      - {id: CSTB, start: 43776444, end: 43776479, motif: CGCGGGGCGGGG}
+    classify: CSTB
+    gene_motif: CCCCGCCCCGCG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: Dodecamer copies (CCC-CGC-CCC-GCG on the gene, minus, strand); 3 in GRCh38.
+    classes:
+      - {class: normal, max: 3, term: normal}
+      - {class: intermediate, min: 4, max: 29, term: "not observed (4-11, 18-29) or unstable, uncertain (12-17)"}
+      - {class: full, min: 30, term: full penetrance}
+    short_reads: >-
+      Normal alleles (2-3 copies, 24-36 bases) are spanned; from about 10 copies an allele is "at least". The
+      repeat is very GC-rich and can be under-sequenced.
+    sensitive: false
+    sensitive_why: >-
+      Recessive: one expansion is carrier status; the disease begins at 6-15 years, and phenytoin "should be
+      avoided" (GeneReviews), which changes care.
+    evidence: strong
+    notes:
+      - "Disease needs an expansion on both alleles, or an expansion and a sequence variant on the other (GeneReviews): check the VCF."
+    sources:
+      - "GeneReviews: Unverricht-Lundborg Disease (Lehesjoki AE, Kälviäinen R), NBK1142, PMID 20301321, updated 2020-07-02; full chapter, 2026-12-07."
+
+  - id: TCF4
+    gene: TCF4
+    disease: Fuchs endothelial corneal dystrophy (CTG18.1 risk allele)
+    inheritance: AD
+    chrom: chr18
+    structure: "(CAG)*"
+    components:
+      - {id: TCF4, start: 55586156, end: 55586227, motif: CAG}
+    classify: TCF4
+    gene_motif: CTG
+    count_offset: 0
+    count_uncertainty: 0
+    count_note: CTG on the gene (minus) strand (CTG18.1); the region is the whole pure tract (24 in GRCh38).
+    classes:
+      - {class: normal, max: 39, term: normal}
+      - {class: intermediate, min: 40, max: 49, term: "expanded by some studies' threshold (>40)"}
+      - {class: reduced_penetrance, min: 50, term: "risk allele (>=50; incomplete penetrance)"}
+    short_reads: Alleles up to about 45 are spanned; from there an allele is "at least" (risk alleles reach the hundreds).
+    sensitive: false
+    sensitive_why: >-
+      A late-onset eye disease with "incomplete penetrance and variable expressivity" (Fautsch 2021), not
+      neurodegenerative.
+    evidence: moderate
+    notes:
+      - "Wieben 2012 (Caucasian participants): >50 repeats in 79% of FECD cases and 3% of controls."
+      - "Chinese: odds ratio 66.5 (95% CI 12.6-350.1) per expanded allele, 57 cases and 121 controls (Xing 2014, abstract); Japanese: >50 repeats in 26% of 47 cases and 0 of 96 controls (Nakano 2015, abstract)."
+      - "Thresholds in use range from >=40 to >50 (Fautsch 2021); there is no GeneReviews chapter."
+    sources:
+      - "Wieben ED et al. 2012, PLoS One, PMID 23185296; full text (PMC3504061), 2026-12-07."
+      - "Fautsch MP et al. 2021 (review), PMID 32735996; full text, 2026-12-07."
+      - "Xing C et al. 2014, PMID 25298419; abstract only, 2026-12-07."
+      - "Nakano M et al. 2015, PMID 26218914; abstract only, 2026-12-07."
+
+# Loci that are NOT assessed: their pathogenic allele is another motif, an insertion, or needs two tracts phased
+# together, which a reference-motif short-read genotyper does not read. They get no row; the report should say
+# that they were not checked. Halman 2024 (Curr Protoc, PMID 39499075; full text, 2026-12-07) on such
+# "replaced/nested" repeats: "the genotyping result likely reflects a genotype for the benign (TTTTA) motif.
+# This occurs because ExpansionHunter counts all motifs with similar size and minor nucleotide differences".
+not_assessed:
+  - id: RFC1
+    gene: RFC1
+    disease: CANVAS (biallelic)
+    why: >-
+      The pathogenic alleles are AAGGG (250 to over 2,000 repeats) or ACAGG ("almost exclusively in individuals
+      from East Asia and the Pacific region"), while the reference is (AAAAG)11 and expanded AAAAG or AAAGG
+      alleles are benign; the tool counts all of them alike. GeneReviews: short-read genome sequencing "is not
+      able to determine the number of repeats". Carrier frequency of pathogenic motifs: East Asian 4.7%.
+    sources:
+      - "GeneReviews: RFC1-Related Disorders (Cortese A et al.), NBK564656, PMID 33237689, updated 2026-09-22; full chapter, 2026-12-07."
+      - "Cortese A et al. 2019, Nat Genet, PMID 30926972; abstract only, 2026-12-07."
+  - id: FGF14
+    gene: FGF14
+    disease: spinocerebellar ataxia 27B
+    why: >-
+      Pathogenic only as pure GAA from 250 (reduced penetrance 250-300, pathogenic >300; GeneReviews); 88.9% of
+      alleles over 250 triplets in controls are not pure GAA (GAAGGA, GAA-GCA). GeneReviews: short-read genome
+      sequencing "cannot accurately differentiate pathogenic from non-pathogenic FGF14 alleles beyond
+      approximately 50 triplets". Not in the tool's catalogue either.
+    sources:
+      - "GeneReviews: GAA-FGF14-Related Ataxia (Pellerin D et al.), NBK599589, PMID 38271551, posted 2024-01-25; full chapter, 2026-12-07."
+      - "Pellerin D et al. 2023, NEJM, PMID 36516086; abstract only, 2026-12-07."
+      - "Rafehi H et al. 2023, Am J Hum Genet, PMID 36493768; abstract only, 2026-12-07."
+  - id: SCA31
+    gene: BEAN1/TK2
+    disease: spinocerebellar ataxia type 31
+    why: >-
+      A 2.5-3.8 kb insertion of complex pentanucleotide repeats with a long (TGGAA)n stretch; shorter
+      insertions without (TGGAA)n occur in controls (Sato 2009). There is no reference repeat to size. Common in
+      Japan (GeneReviews Hereditary Ataxia Overview).
+    sources:
+      - "Sato N et al. 2009, Am J Hum Genet, PMID 19878914; abstract only, 2026-12-07."
+      - "GeneReviews: Hereditary Ataxia Overview (Perlman S), NBK1138, PMID 20301317, updated 2022-06-16; full chapter, 2026-12-07."
+  - id: SCA37
+    gene: DAB1
+    disease: spinocerebellar ataxia type 37
+    why: >-
+      Pathogenic alleles carry an ATTTC insertion (31-75 units) inside the ATTTT repeat; ATTTT alone (7-400
+      units) is normal (GeneReviews). The tool would size the ATTTT tract.
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 37 (Matilla-Dueñas A, Volpini V), NBK541729, PMID 31145571, posted 2019-05-30; full chapter, 2026-12-07."
+      - "Seixas AI et al. 2017, Am J Hum Genet, PMID 28686858; abstract only, 2026-12-07."
+  - id: FAME
+    gene: SAMD12, STARD7, MARCHF6, YEATS2, TNRC6A, RAPGEF2
+    disease: familial adult myoclonic epilepsy (FAME/BAFME)
+    why: >-
+      Pathogenic alleles are TTTCA (or ATTTC) insertions inside TTTTA repeats; TTTTA expansions alone occur in
+      healthy people (Yeetong 2019: none of 1,116 Thai controls with TTTCA, four with TTTTA expansions). SAMD12
+      (FAME1) is the main cause in Asia (Florian 2019); in Chinese families every affected member had >105 TTTCA
+      (Cen 2018). Halman 2024 names YEATS2 as the example a genotyper misreads.
+    sources:
+      - "Ishiura H et al. 2018, Nat Genet, PMID 29507423; abstract only, 2026-12-07."
+      - "Cen Z et al. 2018, Brain, PMID 29939203; abstract only, 2026-12-07."
+      - "Corbett MA et al. 2019, Nat Commun, PMID 31664034; abstract only, 2026-12-07."
+      - "Florian RT et al. 2019, Nat Commun, PMID 31664039; abstract only, 2026-12-07."
+      - "Yeetong P et al. 2019, Brain, PMID 31539032; abstract only, 2026-12-07."
+  - id: PRNP
+    gene: PRNP
+    disease: genetic prion disease (octapeptide repeat insertions)
+    why: >-
+      Normal alleles have one nonapeptide and four octapeptide repeats of 24 nucleotides whose sequence varies
+      between units ("described as an octapeptide repeat rather than a 24-bp nucleotide repeat because the
+      nucleotide sequence encoding the octapeptide varies"); 1-12 extra repeats are pathogenic, one extra or one
+      fewer is found in healthy people (GeneReviews; Takada 2017). A single-motif repeat model does not fit units
+      that differ from each other, and the tool's own catalogue has no PRNP locus. Sensitive if ever added.
+    sources:
+      - "GeneReviews: Genetic Prion Disease (Zerr I, Schmitz M), NBK1229, PMID 20301407, updated 2021-01-07; full chapter, 2026-12-07."
+      - "Takada LT et al. 2017, Am J Med Genet B, PMID 27943639; full text (PMC7207989), 2026-12-07."
+  - id: ATXN8OS
+    gene: ATXN8OS/ATXN8
+    disease: spinocerebellar ataxia type 8
+    why: >-
+      The ranges use the combined length of the CTA and CTG tracts of one allele (GeneReviews), and the tool
+      reports the two tracts separately and unphased. Expansions of 71 to over 1,300 repeats are found both in
+      people who develop ataxia and in those who do not (GeneReviews); EMQN 2010: "Pathogenic ranges and
+      incomplete penetrance are very uncertain in SCA8". A size would carry little meaning.
+    sources:
+      - "GeneReviews: Spinocerebellar Ataxia Type 8 (Cleary JD, Subramony SH, Ranum LPW), NBK1268, PMID 20301445, updated 2021-04-22; full chapter, 2026-12-07."
+      - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
+  - id: AFF2_CBL_DIP2B_GIPC1_GLS_NIPA1
+    gene: AFF2, CBL, DIP2B, GIPC1, GLS, NIPA1
+    disease: FRAXE intellectual disability, and other conditions of the tool's own catalogue
+    why: >-
+      These six repeats are in ExpansionHunter v5.0.0's own GRCh38 catalogue, but no size ranges were read
+      from a source for this catalogue version, and a class is never given from memory. Adding one needs its
+      ranges, sources and sensitivity like every locus above.
+    sources:
+      - "ExpansionHunter v5.0.0 variant_catalog/hg38/variant_catalog.json (repository file at the v5.0.0 tag, read 2026-12-07); no clinical source read: not verified."

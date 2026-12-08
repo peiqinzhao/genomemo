@@ -20,6 +20,11 @@ const HARD_GENES: Record<string, string> = {
   SMN2: "与 SMN1 几乎相同，拷贝数需要专门工具判定。",
 };
 
+// Genes where a disease comes from a repeat that grows (the loci of panels/repeats.yaml). The note is the same for
+// every sample and says nothing about this one's result: most of these loci are sensitive and hidden by default.
+const REPEAT_GENES = new Set(["HTT", "FMR1", "DMPK", "CNBP", "C9orf72", "FXN", "AR", "ATXN1", "ATXN2", "ATXN3", "CACNA1A",
+  "ATXN7", "TBP", "PPP2R2B", "ATXN10", "ATN1", "JPH3", "NOP56", "NOTCH2NLC", "PABPN1", "PHOX2B", "CSTB", "TCF4"]);
+
 const PLP = new Set(["P", "LP", "P/LP"]);
 const CLASS_RANK = ["Definitive", "Strong", "Moderate", "Supportive", "Limited"];
 
@@ -92,6 +97,18 @@ function GeneBody({ r }: { r: GeneReport }) {
           <span>
             <strong>这个基因的结果不可靠：</strong>
             {hard}这里的“未发现”不能当作阴性结果。
+          </span>
+        </p>
+      ) : null}
+      {REPEAT_GENES.has(g.symbol) ? (
+        <p className="callout callout-unknown">
+          <Icon name="unknown" />
+          <span>
+            <strong>这一页看不到重复次数：</strong>
+            这个基因有一种致病方式是一小段序列的重复次数增多（重复扩增），普通的变异列表不记录重复次数，所以这里没有记录不说明重复次数正常。
+            有原始读段（CRAM）时由 <span className="mono">genomemo reads repeats</span> 去量，结果在
+            <SLink to="/#repeats">报告的“重复序列扩增”一节</SLink>
+            （其中敏感位点默认隐藏）。这个基因里其他类型的变异照常读取。
           </span>
         </p>
       ) : null}

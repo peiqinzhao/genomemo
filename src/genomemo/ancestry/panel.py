@@ -17,8 +17,42 @@ ruler: autosomal SNVs that are biallelic and PASS in both sources, common in Han
 selected for differing between regions: picking sites by an observed difference and then
 scoring with that same difference overstates how far apart the groups are.
 
-Only founders (people with no parent in the set) enter frequencies and reference scores, so
-relatives do not count twice.
+Reference people (`find_relatives`; measured 2026-12-08, scripts and per-pair tables in
+data/results/relatives_validation/)
+  Founders only: people with no parent in the pedigree file, so the recorded children do not count
+  twice. The pedigree file does not record every relative, so the founders are checked against each
+  other: KING-robust kinship (robust to population structure) between every two founders of one
+  continental group, on the panel sites. Above 0.0442, third degree (first cousins) or closer, one of
+  the pair leaves: the person with the most such relatives first, on a tie the id that sorts last.
+  - Why third degree and not second (0.0884): with only first- and second-degree pairs out, the 11
+    people still in third-degree pairs carry up to three times their share of the squared loadings of
+    components 5 to 12 (3-7% against 2%); with third-degree pairs out too, the kept member of each
+    pair carries its chance share (at most 3% against 2%). It costs five more people (500 left, not 505).
+    Among East Asians the next kinship below the cut-off is 0.040, the lowest above it 0.047.
+  - Why every continental group: the other four hold related pairs too (AFR 26, SAS 9, AMR 5, EUR 5 at
+    third degree or closer; 37 people out), they feed the continental mixture, and one rule for every
+    reference person is simpler to state and audit. Taking them out moved the mixture shares of four test
+    genomes by at most 0.0001, and a reference person's own-group share by at most 0.006 (100 fixed
+    people per group, tables/mixture_scope.json).
+  - East Asians: 18 pairs among the 512 founders (7 first degree, all full siblings by their shared
+    genotypes, 2 second, 9 third), each within one population: CHS 14, CDX 4. 12 people leave (CHS 9,
+    CDX 3): 500 reference people, CHB 103, CHS 103, CDX 89, JPT 104, KHV 101.
+  - Checks: plink2 --make-king-table gives the same kinships (largest difference 5e-7, its rounding);
+    plink2 --king-cutoff takes out as many people (49 of 2,583) and differs only in which member of a
+    few pairs goes (4 people). An independent check with another estimator (Gram matrix on each population's own
+    frequencies above 0.088) agrees on 17 of the 18 East Asian pairs; among the 500 left it finds one pair,
+    which KING puts below the cut-off. The highest kinship left is 0.040, in CDX (0.0439 by that check, on
+    its own site set): close to the cut-off, so which side such a pair falls on depends on the sites used.
+  `ancestry_ref` keeps a row for every East Asian founder: `in_reference`, and for the people taken out
+  `exclusion`, their `relatives` and `kinship_max`; the counts are in the `sources` details (`relatives`).
+
+Principal components: N_PC = 2 are stored, and that is a measured choice (held-out tests,
+summarised in the prs/model.py docstring), not a storage limit. Before the relatives were taken
+out, 82-89% of the variance of components 3, 4 and 5 sat on the 21 related East Asians. Without them
+no component follows a family; component 3 is the long-range linkage block around the chr11
+centromere (one 1-Mb window holds 9% of its squared loadings), 4 the one around chr6's (5%), 5 is the
+one further ancestry axis, Dai against Kinh (52% of its variance between populations), and from 6 on
+the eigenvalues form a continuum.
 """
 
 from __future__ import annotations
@@ -50,6 +84,8 @@ EAS_POPS = ["CHB", "CHS", "CDX", "JPT", "KHV"]
 WBBC_REGIONS = ["north", "central", "south", "lingnan"]  # along the cline, north to far south
 MIX_STEP = 8  # the continental mixture uses every 8th site: continents differ so much that this is plenty
 PCA_MAF = 0.01
+# KING-robust kinship above this is third degree or closer (model.KING_DEGREES): one of each such pair leaves.
+RELATIVE_CUTOFF = 0.0442
 N_PC = 2
 VALIDATION_PER_GROUP = 60
 SEED = 20261205
@@ -241,26 +277,92 @@ def assemble(con) -> dict:
     iid, pop, sp = iid[cols], pop[cols], sp[cols]
     g = read_bed(wk / "kgp", bed_row, cols)
     site_cols, ref_cols, constants, validation = reference_tables(g, iid, pop, sp, t)
-    write_reference(site_cols, ref_cols, constants)
+    n_rows = write_reference(site_cols, ref_cols, constants)
     db.record_source(
         "ancestry_ref", "reference", version=f"1000G {kdir.name} + WBBC GRCh38", source=kdir,
         url="https://www.cog-genomics.org/plink/2.0/resources ; https://wbbc.westlake.edu.cn/",
-        n_rows=len(ref_cols["iid"]), details=validation,
+        n_rows=n_rows, details=validation,
     )
     return validation
+
+
+def find_relatives(g: np.ndarray, iid: np.ndarray, pop: np.ndarray, sp: np.ndarray,
+                   cutoff: float = RELATIVE_CUTOFF) -> dict:  # fmt: skip
+    """Close relatives among the founders, and who leaves so that no close pair is left.
+
+    KING-robust kinship (`model.king_robust`) between every two people of one continental group, on the panel
+    sites; above `cutoff` the pair is close, and `model.prune_relatives` decides who leaves. Pairs across
+    continental groups are not looked at. Returns `keep` and, per person, `kinship_max` (highest kinship with
+    anyone of the same group), `closest_degree` and `relatives` (ids above the cut-off, whoever stayed), plus
+    `summary` for the `sources` details: pairs by group, population and degree, people out and left.
+    """
+    n = len(iid)
+    keep = np.ones(n, dtype=bool)
+    kin_max = np.full(n, np.nan)
+    relatives: list[list[str]] = [[] for _ in range(n)]
+    pairs: list[tuple[str, str, str]] = []  # (group, population label, degree)
+    for k in sorted(set(sp.tolist())):
+        idx = np.flatnonzero(sp == k)
+        if len(idx) < 2:
+            continue
+        kin = model.king_robust(g[idx])
+        keep[idx] = model.prune_relatives(kin, iid[idx], cutoff)
+        np.fill_diagonal(kin, -np.inf)
+        kin_max[idx] = kin.max(axis=1)
+        for a, b in zip(*np.nonzero(np.triu(kin > cutoff, 1))):
+            i, j = idx[a], idx[b]
+            relatives[i].append(str(iid[j]))
+            relatives[j].append(str(iid[i]))
+            label = pop[i] if pop[i] == pop[j] else "/".join(sorted((str(pop[i]), str(pop[j]))))
+            pairs.append((str(k), str(label), str(model.king_degree(float(kin[a, b])))))
+    degree = np.array([model.king_degree(float(x)) if np.isfinite(x) else None for x in kin_max], dtype=object)
+
+    def count(rows: list[tuple[str, str]]) -> dict[str, dict[str, int]]:
+        out: dict[str, dict[str, int]] = {}
+        for key, deg in rows:
+            out.setdefault(key, {})
+            out[key][deg] = out[key].get(deg, 0) + 1
+        return out
+
+    pops = sorted(set(pop.tolist()))
+    summary = {
+        "estimator": "KING-robust kinship (Manichaikul et al. 2010, PMID 20926424; the between-family form plink2 "
+                     "--make-king computes), between every two founders of one continental group, on the panel sites",
+        "cutoff": cutoff,
+        "cutoff_degree": f"{next((d for d, low in model.KING_DEGREES if cutoff >= low), 'any')} degree or closer",
+        "rule": "one of each close pair leaves: the person with the most close relatives still in first; on a tie, "
+                "the id that sorts last",
+        "n_founders": n, "n_pairs": len(pairs), "n_removed": int((~keep).sum()),
+        "pairs_by_group": count([(gk, d) for gk, _, d in pairs]),
+        "pairs_by_population": count([(lb, d) for _, lb, d in pairs]),
+        "founders_by_population": {p: int((pop == p).sum()) for p in pops},
+        "removed_by_population": {p: int(((pop == p) & ~keep).sum()) for p in pops},
+        "reference_by_population": {p: int(((pop == p) & keep).sum()) for p in pops},
+    }  # fmt: skip
+    return {"keep": keep, "kinship_max": kin_max, "closest_degree": degree, "relatives": relatives, "summary": summary}
 
 
 def reference_tables(g: np.ndarray, iid: np.ndarray, pop: np.ndarray, sp: np.ndarray, t: dict) -> tuple[dict, dict, dict, dict]:
     """Everything derived from the reference genotypes: (site columns, reference people, constants, validation).
 
-    `g` is (people, sites) ALT dosage of unrelated reference people, `pop` / `sp` their population and
-    continental group, `t` the panel columns (alleles and the WBBC regional frequencies). No I/O, so the
-    same code runs on simulated populations in the tests.
+    `g` is (people, sites) ALT dosage of the founders (people with no parent in the pedigree file), `pop` / `sp`
+    their population and continental group, `t` the panel columns (alleles and the WBBC regional frequencies).
+    One of each pair of close relatives is taken out first (`find_relatives`); everything after uses the people
+    left. `ref_cols` holds the East Asian reference people, and under "excluded" the East Asian founders taken
+    out, so the table keeps a row for each with the reason. No I/O, so the same code runs on simulated
+    populations in the tests.
     """
     if (g < 0).any():
         raise RuntimeError("the reference has missing genotypes; this build expects the phased panel")
     m = g.shape[1]
     rng = np.random.default_rng(SEED)
+    rel = find_relatives(g, iid, pop, sp, RELATIVE_CUTOFF)
+    inref = rel["keep"]
+    out_eas = np.flatnonzero((sp == "EAS") & ~inref)
+    founder_pop = pop
+    # people taken out get no group and no population, so that no frequency, mixture or PCA below counts them
+    sp = np.where(inref, sp, "")
+    pop = np.where(inref, pop, "")
 
     def freq_of(mask: np.ndarray) -> np.ndarray:
         return model.smooth_freq(g[mask].sum(axis=0, dtype=np.int64), 2 * int(mask.sum()))
@@ -334,7 +436,14 @@ def reference_tables(g: np.ndarray, iid: np.ndarray, pop: np.ndarray, sp: np.nda
         "ref_order": np.arange(n_ref, dtype=np.int32), "iid": iid[e], "population": pe,
         "superpop": np.array(["EAS"] * n_ref), "cline_score": cline, "pc1": loo[:, 0], "pc2": loo[:, 1],
         "nearest_pop": nearest, "eas_share": eas_share, "u1": vecs[:, 0], "u2": vecs[:, 1],
-        "k_mean": k_mat.mean(axis=0), "gt": [g[i] for i in e],
+        "k_mean": k_mat.mean(axis=0),
+        "in_reference": pa.array([True] * n_ref), "exclusion": pa.array([None] * n_ref, pa.string()),
+        "kinship_max": rel["kinship_max"][e], "closest_degree": pa.array(rel["closest_degree"][e].tolist(), pa.string()),
+        "relatives": pa.array([rel["relatives"][i] for i in e], pa.list_(pa.string())),
+        "gt": [g[i] for i in e],
+        "excluded": [{"iid": str(iid[i]), "population": str(founder_pop[i]), "superpop": "EAS", "in_reference": False,
+                      "exclusion": "close_relative", "kinship_max": float(rel["kinship_max"][i]),
+                      "closest_degree": rel["closest_degree"][i], "relatives": rel["relatives"][i]} for i in out_eas],
     }  # fmt: skip
     constants = {f"mark.{k}": v for k, v in marks.items()} | {f"wbbc_an.{k}": v for k, v in an.items()}
     constants |= {"pca.eigenvalue1": float(vals[0]), "pca.eigenvalue2": float(vals[1]), "pca.grand_mean": float(k_mat.mean())}
@@ -345,7 +454,8 @@ def reference_tables(g: np.ndarray, iid: np.ndarray, pop: np.ndarray, sp: np.nda
 
     validation = {
         "n_sites": m, "n_sites_mixture": int(in_mix.sum()), "n_sites_pca": int(in_pca.sum()),
-        "n_founders": g.shape[0], "n_reference_people": n_ref,
+        "n_founders": g.shape[0], "n_reference_all_groups": int(inref.sum()), "n_reference_people": n_ref,
+        "relatives": rel["summary"],
         "cline_split_half_r": round(r_half, 4), "cline_reliability": round(2 * r_half / (1 + r_half), 4),
         "cline_by_population": {k: {"n": int((pe == k).sum()), "median": round(float(np.median(cline[pe == k])), 5),
                                     "p10": round(float(np.quantile(cline[pe == k], 0.1)), 5),
@@ -362,12 +472,19 @@ def reference_tables(g: np.ndarray, iid: np.ndarray, pop: np.ndarray, sp: np.nda
 
 
 def _arrow(values) -> pa.Array:
+    if isinstance(values, pa.Array):
+        return values
     if isinstance(values, np.ndarray) and values.dtype.kind in "OU":
         return pa.array([None if v is None else str(v) for v in values])
     return pa.array(values)
 
 
-def write_reference(site_cols: dict, ref_cols: dict, constants: dict) -> None:
+def write_reference(site_cols: dict, ref_cols: dict, constants: dict) -> int:
+    """Write the three tables and the genotype matrix. Returns the number of rows of `ancestry_ref`.
+
+    `ancestry_ref` has a row for every East Asian founder: the reference people (`in_reference`, numbered by
+    `ref_order` in the order of the matrix) and the ones taken out, with the reason and no analysis columns.
+    """
     lake = config.LAKE
     for name in TABLES:
         d = lake / name
@@ -376,14 +493,20 @@ def write_reference(site_cols: dict, ref_cols: dict, constants: dict) -> None:
         d.mkdir(parents=True)
     pq.write_table(pa.table({k: _arrow(v) for k, v in site_cols.items()}),
                    lake / "ancestry_sites" / "ancestry_sites.parquet", compression="zstd")  # fmt: skip
-    ref = {k: _arrow(v) for k, v in ref_cols.items() if k != "gt"}
-    pq.write_table(pa.table(ref), lake / "ancestry_ref" / "ancestry_ref.parquet", compression="zstd")
+    ref = pa.table({k: _arrow(v) for k, v in ref_cols.items() if k not in ("gt", "excluded")})
+    out = ref_cols.get("excluded") or []
+    if out:
+        cols = [pa.array([r[f.name] for r in out], f.type) if f.name in out[0] else pa.nulls(len(out), f.type)
+                for f in ref.schema]  # fmt: skip
+        ref = pa.concat_tables([ref, pa.Table.from_arrays(cols, schema=ref.schema)])
+    pq.write_table(ref, lake / "ancestry_ref" / "ancestry_ref.parquet", compression="zstd")
     # The reference people's genotypes are a matrix, not a table: kept beside the lake tables (a folder
     # starting with "_" is not exposed as a view), so that SQL over the lake never drags it along.
     matrix_path().parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(matrix_path(), gt=np.stack(ref_cols["gt"]), iid=np.array([str(v) for v in ref_cols["iid"]]))
     pq.write_table(pa.table({"key": pa.array(list(constants)), "value": pa.array([float(v) for v in constants.values()])}),
                    lake / "ancestry_model" / "ancestry_model.parquet", compression="zstd")  # fmt: skip
+    return ref.num_rows
 
 
 def build(keep_work: bool = False) -> dict:

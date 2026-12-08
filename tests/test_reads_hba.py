@@ -344,3 +344,48 @@ def test_a_sample_without_reads_is_refused(tmp_path):
                     callable_bed=None, mother=None, father=None, notes=None, cram=None)  # fmt: skip
     with pytest.raises(ValueError, match="no `cram`"):
         m.build_hba(sample)
+
+
+# --- small variants under a deletion
+
+CS = 173_598  # the stop codon of HBA2, where Hb Constant Spring lies
+
+
+@pytest.mark.parametrize(("pair", "pos", "copies", "over"), [
+    (["αα", "αα"], CS, 2, None),
+    (["-α3.7", "αα"], CS, 1, "-α3.7"),
+    (["-α4.2", "αα"], CS, 1, "-α4.2"),
+    (["--SEA", "αα"], CS, 1, "--SEA"),
+    (["-α3.7", "--SEA"], CS, 0, None),            # nothing left to genotype
+    (["-α3.7", "-α3.7"], 175_000, 0, None),
+    (["αααanti3.7", "αα"], CS, 2, None),           # a triplication is not counted as a third copy
+    (["-α3.7", "αα"], 172_950, 2, None),           # the first exons of HBA2: not claimed under -α3.7
+    (["-α4.2", "αα"], 172_950, 1, "-α4.2"),        # -α4.2 takes all of HBA2
+    (["-α4.2", "αα"], 176_800, 2, None),           # and leaves HBA1
+    (["--SEA", "αα"], 176_800, 1, "--SEA"),
+    (["--SEA", "αα"], 190_000, 2, None),
+])  # fmt: skip
+def test_how_many_chromosomes_still_have_a_site(pair, pos, copies, over):
+    assert m.copies_at(pair, pos) == copies
+    found = m.deletion_over(pair, pos)
+    assert (found.name if found else None) == over
+
+
+def test_a_site_counts_as_lost_only_when_all_of_it_is():
+    lo, hi = m.LOST["-α3.7"]
+    assert m.copies_at(["-α3.7", "αα"], hi - 1, hi) == 1
+    assert m.copies_at(["-α3.7", "αα"], hi - 1, hi + 2) == 2  # a deletion allele reaching past the stretch
+    assert m.copies_at(["-α3.7", "αα"], lo - 1) == 2
+
+
+def test_arrangements_that_are_not_two_known_ones_give_no_answer():
+    assert m.copies_at([], CS) is None and m.deletion_over([], CS) is None
+    assert m.copies_at(["--", "αα"], CS) is None  # an unnamed two-gene deletion: its extent is not known
+    assert m.copies_at(["αα"], CS) is None
+
+
+def test_every_two_gene_deletion_has_a_lost_stretch_inside_the_cluster():
+    for h in m.HAPLOTYPES:
+        if h.kind == "alpha_zero":
+            assert m.LOST[h.name] == h.span
+    assert all(m.CLUSTER[0] <= lo < hi <= m.CLUSTER[1] for lo, hi in m.LOST.values())

@@ -7,7 +7,7 @@ Allele matching (a scoring-file row against the one 1000 Genomes record at its p
   flip          the complements match: the file is on the minus strand at this SNV
   palindromic   A/T or C/G: a strand flip cannot be seen from the letters. Kept only when the
                 file gives the effect allele's frequency in an Asian population and it agrees
-                with the 1000 Genomes East Asian founders on which allele is the minor one, with
+                with the 1000 Genomes East Asian reference people on which allele is the minor one, with
                 both minor-allele frequencies at most 0.4; otherwise dropped
   mismatch      anything else (a third allele, an indel in 1000 Genomes): dropped
 Score = sum over sites of weight x copies of the effect allele, written per site as
@@ -17,6 +17,49 @@ Placement (the PCA-based adjustment the PGS Catalog Calculator documents as Z_no
 the reference people's scores on [1, PC1, PC2], take the residuals, and place the sample's
 residual among them. z = residual / residual SD; the percentile is the sample's mid-rank among
 the reference residuals.
+
+Why two components (measured 2026-12-08 on the 500 reference people without close relatives, held out, by
+two tests of different design; scripts and tables in data/results/relatives_validation/, the same tests on
+the 512 founders before the relatives were taken out in data/results/prs_validation/).
+  Test A: 8-fold cross-validation stratified by population, 5 splits: the axes and the regression come
+  from the training people only, held-out people are projected the way a sample is (also with only the
+  panel and score sites a lake sample knows), k = 0..20 components.
+  Test B (independent code): every reference person in turn is the new sample (axes from the others,
+  bases aligned by a rotation), and the regression leaves that person out.
+  Changes below are of the held-out squared error relative to the score's variance, summed over the eight
+  scores, against k = 2, with their standard error.
+  - What is left after two components is chance. With about 100 people per group, shuffling the
+    population labels gives a range of the five group means of median 0.22-0.23 SD, 95th percentile
+    0.38-0.40. The adjusted ranges are 0.09-0.36 (unadjusted 0.19-0.92); all eight scores lie below that
+    95th percentile, the highest being prostate cancer (0.36, permutation p 0.09), whose spread the PCs
+    do not explain (pc_r2 0.002). Test B agrees score by score, and summed over the eight scores the
+    variance of the five group means left at k = 2 is 0.065, where chance alone gives 0.064: there is
+    nothing left for a further component to remove.
+  - Without the relatives no component follows a family: components 3 and 4 are long-range linkage blocks
+    (chr11 48-57 Mb, chr6 57-63 Mb; 9% and 5% of the squared loadings in one 1-Mb window), 5 is the one
+    further ancestry axis, Dai against Kinh (35-52% of its variance between populations), and from 6 on
+    the eigenvalues form a continuum (1.39, 1.38, 1.35, ...). Adding them did not make held-out prediction
+    better: test A -0.005 at k = 3 (SE 0.017), +0.020 at 4 (SE 0.019), +0.040 at 5 (SE 0.022); test B
+    -0.007 (SE 0.019), +0.019, +0.025, then worse up to k = 8. Both k = 3 changes are a fraction of their
+    standard error, and that component is a linkage block, not ancestry. The within-population correlation of the
+    adjusted with the raw score stays at 0.98 or more up to k = 8 (it fell to 0.90 at k = 5 while the
+    relatives were in: a component that follows a family removes real score variance).
+  - A cleaned PCA (41 windows of 1 Mb whose loadings dominated a component left out) puts Dai against Kinh
+    third (eigenvalue 1.40 against a continuum of 1.33-1.35; the same person's held-out coordinate from
+    different splits correlates 0.93). Adding it did not help: the held-out between-group variance, summed
+    over the eight scores, rose by 0.008 (SE 0.006) and the squared error by 0.010 (SE 0.014). Only the
+    coronary score moved the right way (nested F p 0.008 for that component, the one of eight scores below
+    0.05). Components 4 and up of the cleaned PCA do not reproduce between splits (r 0.32 and less).
+  - Before the relatives were taken out the same tests said the same, for a different reason: components
+    3-5 sat on 21 related people (82-89% of their variance), and adding them made test A worse (+0.04,
+    +0.16, +0.34 at k = 3, 4, 5) because a held-out person could have a relative among the training people.
+  - Projection footing, which any added component would need: a projected coordinate is smaller
+    than an in-sample one (slope 0.82 and 0.57 on the stored PCs 1-2, 0.23 on the cleaned PC3), which
+    is why the reference people carry leave-one-out coordinates: held-out projections then have the
+    spread of the training people's coordinates (SD ratio 1.00-1.01 on PCs 1-2, 1.00 on the cleaned
+    PC3), and projecting with only a lake sample's known sites changes them by a slope of 0.99 or
+    more on PCs 1-2 (0.96 on the cleaned PC3).
+`calibration` stores that chance level beside the observed range, so the page can say which is which.
 """
 
 from __future__ import annotations
@@ -166,6 +209,32 @@ def leave_one_out(ref_scores: np.ndarray, ref_pcs: np.ndarray) -> tuple[np.ndarr
 
 # 95th percentile of chi-square with 9 degrees of freedom: ten equal bins of a uniform distribution.
 CHI2_9DF_95 = 16.92
+CHANCE_DRAWS = 2000
+CHANCE_SEED = 20261208
+
+
+def chance_ranges(z: np.ndarray, pops: np.ndarray, groups: list[str], draws: int = CHANCE_DRAWS,
+                  seed: int = CHANCE_SEED) -> np.ndarray:  # fmt: skip
+    """Range of the group means of `z` with the population labels shuffled among the same people.
+
+    What sampling alone gives with these group sizes: the yardstick for "is the difference left between
+    the groups more than chance?". Seeded, so a build gives the same numbers every time.
+    """
+    keep = np.isin(pops, groups)
+    zz = np.asarray(z, dtype=np.float64)[keep]
+    _, codes = np.unique(pops[keep], return_inverse=True)
+    n_g = np.bincount(codes)
+    rng = np.random.default_rng(seed)
+    out = np.empty(draws)
+    for b in range(draws):
+        means = np.bincount(rng.permutation(codes), weights=zz, minlength=len(n_g)) / n_g
+        out[b] = means.max() - means.min()
+    return out
+
+
+def _range_of_means(z: np.ndarray, pops: np.ndarray, groups: list[str]) -> float:
+    means = [float(z[pops == k].mean()) for k in groups if (pops == k).any()]
+    return max(means) - min(means)
 
 
 def calibration(ref_scores: np.ndarray, ref_pcs: np.ndarray, pops: np.ndarray, groups: list[str]) -> dict[str, Any]:
@@ -179,6 +248,9 @@ def calibration(ref_scores: np.ndarray, ref_pcs: np.ndarray, pops: np.ndarray, g
     - per reference population, the mean leave-one-out percentile with and without the adjustment
       (50 when the population is placed like everyone else), the mean z before (raw score) and after
       the adjustment, and the spread of adjusted z.
+    - the range of the population means before and after, with the range chance alone gives at these
+      group sizes (`chance_ranges`: median and 95th percentile) and the share of shuffles at least as
+      wide as the observed range (a permutation p-value).
     """
     n = len(ref_scores)
     z_loo, pct = leave_one_out(ref_scores, ref_pcs)
@@ -202,6 +274,15 @@ def calibration(ref_scores: np.ndarray, ref_pcs: np.ndarray, pops: np.ndarray, g
                          "se_mean": round(float(1 / np.sqrt(m.sum())), 3)}  # fmt: skip
     means_raw = [v["mean_raw_z"] for v in by_pop.values()]
     means_adj = [v["mean_adjusted_z"] for v in by_pop.values()]
+    chance: dict[str, Any] = {}
+    if len(by_pop) > 1:
+        null_raw, null_adj = chance_ranges(raw_z, pops, groups), chance_ranges(adj["z"], pops, groups)
+        chance = {
+            "pop_mean_range_chance": {"median": round(float(np.median(null_adj)), 3),
+                                      "p95": round(float(np.quantile(null_adj, 0.95)), 3), "draws": len(null_adj)},
+            "pop_mean_range_p_raw": round(float((null_raw >= _range_of_means(raw_z, pops, groups)).mean()), 4),
+            "pop_mean_range_p_adjusted": round(float((null_adj >= _range_of_means(adj["z"], pops, groups)).mean()), 4),
+        }  # fmt: skip
     return {
         "n": n,
         "loo_decile_counts": counts.tolist(),
@@ -212,5 +293,6 @@ def calibration(ref_scores: np.ndarray, ref_pcs: np.ndarray, pops: np.ndarray, g
         "by_population": by_pop,
         "pop_mean_range_raw": round(max(means_raw) - min(means_raw), 3) if means_raw else None,
         "pop_mean_range_adjusted": round(max(means_adj) - min(means_adj), 3) if means_adj else None,
+        **chance,
         "pc_r2": round(float(1 - adj["resid"].var() / ref_scores.var()), 4),
     }

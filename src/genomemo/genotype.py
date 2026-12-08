@@ -20,6 +20,11 @@ chrM and for chrX / chrY of unknown sex) and the rules follow it:
   * a heterozygous call where there is one copy, a haploid call where there are two, and any
     call on chrY of a woman are flagged in `notes` (so `confident` is false): usually reads
     from a similar sequence elsewhere, not a real genotype.
+The alpha-globin cluster follows the same rules where the reads show a deletion: when the sample's `hba`
+row is `called` and one chromosome lacks the stretch a site lies in (`reads/hba.py`: LOST), the site has one
+copy. A variant on the other chromosome is then written as homozygous in the VCF and is read here as `hemi`
+(one copy of it, not two), with a remark in `notes` that names the deletion and leaves `confident` alone;
+a heterozygous call there is flagged; where both chromosomes lack the stretch a missing record is `unknown`.
 
 Mitochondria. A cell holds many copies of chrM, so a call there is a share of reads, not one of
 two alleles, and callers write that share (`vaf`) with a GT that means little (`0/1` at 99%).
@@ -72,6 +77,35 @@ def paralog_region(chrom: str, pos: int, ref_len: int = 1) -> tuple[str, str] | 
         if pos <= end and pos + ref_len - 1 >= start:
             return gene, other
     return None
+
+
+def alpha_globin_arrangements(con: duckdb.DuckDBPyConnection, sample: str) -> list[str] | None:
+    """The two arrangements of the alpha-globin cluster in a sample whose `hba` row is `called` (the deletions
+    read from the CRAM by `genomemo reads hba`); None when there is no such row."""
+    try:
+        row = con.execute("SELECT haplotypes FROM hba WHERE sample = ? AND status = 'called'", [sample]).fetchone()
+    except duckdb.Error:  # no such table: the reads were never analysed
+        return None
+    return list(row[0]) if row and row[0] and len(row[0]) == 2 else None
+
+
+def alpha_globin_copies(arrangements: list[str] | None, chrom: str, pos: int, ref_len: int = 1) -> tuple[int, str] | None:
+    """(copies, deletion) where an alpha-globin deletion leaves fewer than two copies of a site: one copy
+    opposite a deletion, none when both chromosomes lack the stretch. None everywhere else. Where one
+    chromosome lacks the stretch, a variant on the other one reads as homozygous in the VCF: it is one copy
+    (rule, limits and the check on public genomes: docstring of `reads/hba.py`)."""
+    if not arrangements or chrom != "chr16":
+        return None
+    from .reads import hba
+
+    if not hba.CLUSTER[0] <= pos <= hba.CLUSTER[1]:
+        return None
+    end = pos + ref_len - 1
+    copies = hba.copies_at(arrangements, pos, end)
+    if copies is None or copies == 2:
+        return None
+    over = hba.deletion_over(arrangements, pos, end)
+    return copies, over.name if over else "/".join(arrangements)
 
 
 def depth_floor(copies: int | None, zygosity: str | None = None) -> int:
@@ -198,15 +232,26 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
     ).fetchall()
     cols = ["idx", "site_id", "chrom", "pos", "ref", "alt", "gt", "zygosity", "dosage", "phased",
             "dp", "gq", "vaf", "filter", "overlapping", "in_callable"]  # fmt: skip
+    arrangements = alpha_globin_arrangements(con, sample) if any(row[2] == "chr16" for row in rows) else None
     out = []
     for row in rows:
         r = dict(zip(cols, row))
         notes: list[str] = []
+        remarks: list[str] = []  # said with the result, but no doubt about the call itself
         copies = expected_copies(sex, r["chrom"], r["pos"])
+        deleted = alpha_globin_copies(arrangements, r["chrom"], r["pos"], len(r["ref"]))
+        if deleted is not None:
+            copies, over = deleted
+            remarks.append(f"alpha-globin deletion {over} on the other chromosome (table hba): one copy here, so a "
+                           "variant read as homozygous is one copy of it, not two"
+                           if copies == 1 else
+                           "both chromosomes lack this stretch by the read-based check (table hba)")
         paralog = paralog_region(r["chrom"], r["pos"], len(r["ref"]))
         if r["zygosity"]:
             status = r["zygosity"]
             dosage = r["dosage"]
+            if deleted is not None and copies == 1 and status == "hom":
+                status, dosage = "hemi", 1
             if r["chrom"] == "chrM" and r["vaf"] is not None:
                 status, dosage = ("hom", 2) if r["vaf"] >= MITO_HOMOPLASMIC else ("het", 1)
             min_dp = MIN_DP_HAPLOID if copies == 1 else MIN_DP
@@ -221,7 +266,8 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
             elif copies == 2 and status == "hemi":
                 notes.append("haploid call where this sample has two copies")
             elif copies == 0:
-                notes.append("call on chrY in a female sample (possible artefact)")
+                notes.append("call where the read-based check finds no copy of this stretch (possible artefact)"
+                             if deleted is not None else "call on chrY in a female sample (possible artefact)")
             if r["in_callable"] is False:
                 notes.append("outside the callable regions")
             if status == "het_alt" and r["overlapping"]:
@@ -238,6 +284,9 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
             status, dosage = "unknown", None
             notes.append(f"no record, but {paralog[0]} is nearly identical to {paralog[1]} here: reads that carry "
                          "a variant can sit on the other copy, so a missing record is not reference")
+        elif r["in_callable"] and deleted is not None and copies == 0:
+            status, dosage = "unknown", None
+            notes.append("no record, and there is nothing to genotype")
         elif r["in_callable"]:
             status, dosage = "hom_ref", 0
         else:
@@ -253,7 +302,7 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
             genotype=_display(status, r["ref"], r["alt"], copies),
             copies=copies,
             confident=status != "unknown" and not notes,
-            notes=notes,
+            notes=[*notes, *remarks],
         )
         del r["idx"], r["zygosity"]
         out.append(r)

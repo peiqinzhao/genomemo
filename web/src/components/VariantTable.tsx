@@ -61,6 +61,11 @@ export function VariantTable({ rows, showGene = false }: { rows: GeneVariant[]; 
                   <span className="nowrap">
                     <GenotypeGlyph status={v.zygosity} /> {ZYGOSITY_SHORT[v.zygosity] ?? v.zygosity}
                   </span>
+                  {v.opposite_deletion ? (
+                    <div className="muted small">
+                      一份：另一条染色体上这一段缺失（{v.opposite_deletion}，从原始读段推断），变异列表里写成了纯合
+                    </div>
+                  ) : null}
                 </td>
                 <td>
                   <SigBadge sig={v.clinvar_sig} stars={v.clinvar_stars} />

@@ -4,6 +4,7 @@ the rule that a site counts only when its genotype is known. No real genotype an
 from __future__ import annotations
 
 import json
+import os
 
 import duckdb
 import numpy as np
@@ -29,12 +30,19 @@ def _people(rng, p, n):
     return rng.binomial(2, p, size=(n, len(p))).astype(np.int8)
 
 
+def _child(rng, mother, father):
+    """A child of two genomes: at every site one allele from each parent (the sites are unlinked here)."""
+    return (rng.binomial(1, mother / 2) + rng.binomial(1, father / 2)).astype(np.int8)
+
+
 def simulate(seed=3, m=4000, n=30):
     """Five continental groups; inside the East Asian one, five populations along one cline.
 
     The cline is several times steeper than the real one: with a few thousand sites and thirty
     people per group, that is what keeps the simulated groups as separable as the real ones are
-    with a quarter of a million sites.
+    with a quarter of a million sites. Two pairs of first-degree relatives are added at the end, as the
+    1000 Genomes "founders" hold some: two siblings among the CHS (P0270, P0271) and a parent and child among
+    the EUR1 (P0272, P0273); neither pair is in any pedigree.
     """
     rng = np.random.default_rng(seed)
     base = rng.uniform(0.15, 0.85, m)
@@ -54,6 +62,11 @@ def simulate(seed=3, m=4000, n=30):
             g.append(_people(rng, sup[k], n)), pop.extend([k + "1"] * n), sp.extend([k] * n)
     for k in EAS_POPS:
         g.append(_people(rng, eas[k], n)), pop.extend([k] * n), sp.extend(["EAS"] * n)
+    mother, father = _people(rng, eas["CHS"], 2)
+    g.append(np.stack([_child(rng, mother, father), _child(rng, mother, father)])), pop.extend(["CHS"] * 2)
+    parent, other = _people(rng, sup["EUR"], 2)
+    g.append(np.stack([parent, _child(rng, parent, other)])), pop.extend(["EUR1"] * 2)
+    sp.extend(["EAS", "EAS", "EUR", "EUR"])
     g = np.concatenate(g)
     t = {
         "idx": np.arange(m, dtype=np.int32), "chrom": np.array(["chr1"] * m, dtype=object),
@@ -154,6 +167,95 @@ def test_leave_one_out_scores_are_less_spread_than_in_sample_scores():
     assert np.sign(loo[:n].mean()) != np.sign(loo[n:].mean())  # and the two groups still separate
 
 
+# --- close relatives among the reference people ------------------------------------------------
+
+
+def test_king_robust_recovers_the_degree_of_relationship():
+    rng = np.random.default_rng(7)
+    m = 20_000
+    p = rng.uniform(0.1, 0.9, m)
+    a, b, c, d = _people(rng, p, 4)
+    s1, s2 = _child(rng, a, b), _child(rng, a, b)
+    grandchild, cousin = _child(rng, s1, c), _child(rng, s2, d)
+    stranger = _people(rng, _drift(rng, p, 0.1), 1)[0]  # another population
+    g = np.stack([a, b, s1, s2, grandchild, cousin, c, stranger])
+    kin = model.king_robust(g, block=3000)
+    expected = {(0, 2): 0.25, (2, 3): 0.25, (0, 4): 0.125, (4, 5): 0.0625, (0, 1): 0.0, (1, 6): 0.0}
+    for (i, j), e in expected.items():  # parent-child, siblings, grandparent, first cousins, unrelated
+        assert kin[i, j] == pytest.approx(e, abs=0.02)
+    assert [model.king_degree(kin[i, j]) for i, j in expected] == ["first", "first", "second", "third", None, None]
+    assert kin[0, 7] < -0.02  # between populations KING-robust falls below zero instead of rising
+    assert np.allclose(kin, kin.T) and np.all(np.diag(kin) == 0.5)
+    het = (g == 1).sum(axis=1)
+    for i, j in ((0, 2), (4, 5), (0, 7)):  # the usual counting form, with the smaller heterozygosity
+        hethet = int(((g[i] == 1) & (g[j] == 1)).sum())
+        ibs0 = int((((g[i] == 0) & (g[j] == 2)) | ((g[i] == 2) & (g[j] == 0))).sum())
+        low = min(het[i], het[j])
+        assert kin[i, j] == pytest.approx((hethet - 2 * ibs0) / (2 * low) + 0.5 - (het[i] + het[j]) / (4 * low), abs=1e-12)
+    with pytest.raises(ValueError, match="complete"):
+        model.king_robust(np.array([[0, -1], [1, 1]], dtype=np.int8))
+
+
+def test_prune_relatives_takes_one_of_each_close_pair_and_nobody_else():
+    ids = np.array(["P5", "P1", "P3", "P2", "P4", "P6", "P7", "P8", "P9", "Q1"])
+    kin = np.zeros((len(ids), len(ids)))
+
+    def related(x, y, phi):
+        i, j = list(ids).index(x), list(ids).index(y)
+        kin[i, j] = kin[j, i] = phi
+
+    related("P1", "P2", 0.25)  # a pair: the id that sorts last leaves
+    related("P3", "P4", 0.06), related("P4", "P5", 0.06)  # a chain: the middle one leaves, both ends stay
+    related("P7", "P8", 0.25), related("P8", "P9", 0.25), related("P7", "P9", 0.25)  # three siblings: one stays
+    related("P6", "Q1", 0.04)  # below third degree: both stay
+    keep = model.prune_relatives(kin, ids, 0.0442)
+    assert set(ids[~keep]) == {"P2", "P4", "P8", "P9"}
+    # who leaves follows from the relationships and the ids, not from the order of the input
+    for seed in range(5):
+        perm = np.random.default_rng(seed).permutation(len(ids))
+        assert set(ids[perm][~model.prune_relatives(kin[np.ix_(perm, perm)], ids[perm], 0.0442)]) == set(ids[~keep])
+    # a second-degree cut-off keeps the third-degree chain whole
+    assert set(ids[~model.prune_relatives(kin, ids, 0.0884)]) == {"P2", "P8", "P9"}
+    assert model.prune_relatives(np.zeros((3, 3)), np.array(["a", "b", "c"]), 0.0442).all()
+
+
+def test_find_relatives_takes_out_the_planted_relatives_only():
+    rng = np.random.default_rng(8)
+    m, n = 20_000, 40
+    base = rng.uniform(0.1, 0.9, m)
+    pa_, pb_ = _drift(rng, base, 0.02), _drift(rng, base, 0.1)
+    mother, father, x, y = _people(rng, pa_, 4)
+    s3, s4 = _child(rng, mother, father), _child(rng, mother, father)  # two siblings, not in the set
+    family = np.stack([_child(rng, mother, father), _child(rng, mother, father), _child(rng, s3, x), _child(rng, s4, y)])
+    g = np.concatenate([_people(rng, pa_, n), family, _people(rng, pb_, n)])
+    iid = np.array([f"S{i:03d}" for i in range(len(g))])
+    pop = np.array(["CHS"] * (n + 4) + ["GBR"] * n)
+    sp = np.array(["EAS"] * (n + 4) + ["EUR"] * n)
+    # S040 and S041 are siblings (first degree), S042 and S043 first cousins (third degree); the cousins are
+    # nephew or niece of the siblings, but on the 20,000 unlinked sites here that is second degree: all four
+    # are related, and one person is left of the family
+    rel = panel.find_relatives(g, iid, pop, sp, 0.0442)
+    kept = rel["keep"]
+    assert set(iid[~kept]) == {"S041", "S042", "S043"}
+    assert kept[:n].all() and kept[n + 4 :].all()  # unrelated people all stay
+    left = np.flatnonzero(kept & (sp == "EAS"))
+    kin = model.king_robust(g[left])
+    np.fill_diagonal(kin, 0)
+    assert kin.max() <= 0.0442  # no close pair is left
+    s = rel["summary"]
+    assert s["n_founders"] == len(g) and s["n_removed"] == 3 and s["n_pairs"] == 6
+    assert s["cutoff_degree"] == "third degree or closer"
+    assert panel.find_relatives(g, iid, pop, sp, 0.0884)["summary"]["cutoff_degree"] == "second degree or closer"
+    assert s["pairs_by_group"] == {"EAS": {"first": 1, "second": 4, "third": 1}}
+    assert s["removed_by_population"] == {"CHS": 3, "GBR": 0} and s["reference_by_population"] == {"CHS": n + 1, "GBR": n}
+    assert sorted(rel["relatives"][n + 1]) == ["S040", "S042", "S043"]
+    assert rel["closest_degree"][n] == "first" and rel["closest_degree"][0] is None and rel["kinship_max"][0] < 0.0442
+    # deterministic, and the same people leave whatever the order of the input
+    perm = rng.permutation(len(g))
+    again = panel.find_relatives(g[perm], iid[perm], pop[perm], sp[perm], 0.0442)
+    assert set(iid[perm][~again["keep"]]) == {"S041", "S042", "S043"}
+
+
 # --- PLINK .bed decoding --------------------------------------------------------------------
 
 
@@ -226,9 +328,28 @@ def test_reference_build_and_samples_end_to_end(tmp_path, monkeypatch, sim):
     root = synthetic_lake.use(tmp_path, monkeypatch)
     (root / "lake").mkdir()
     monkeypatch.setattr(run, "MIN_SITES", 500)
+    # 4,000 sites: unrelated people reach a KING kinship of about 0.05 by chance (on the real panel, 0.02), so the
+    # planted first-degree pairs are told apart with a cut-off between that noise and 0.25
+    monkeypatch.setattr(panel, "RELATIVE_CUTOFF", 0.12)
     site_cols, ref_cols, constants, validation = panel.reference_tables(sim["g"], sim["iid"], sim["pop"], sim["sp"], sim["t"])
-    panel.write_reference(site_cols, ref_cols, constants)
-    db.record_source("ancestry_ref", "reference", version="simulated", source=None, n_rows=len(ref_cols["iid"]))
+    n_rows = panel.write_reference(site_cols, ref_cols, constants)
+    db.record_source("ancestry_ref", "reference", version="simulated", source=None, n_rows=n_rows, details=validation)
+
+    # one of each planted pair left (the id that sorts last), every other founder stayed
+    rel = validation["relatives"]
+    assert rel["pairs_by_group"] == {"EAS": {"first": 1}, "EUR": {"first": 1}} and rel["n_removed"] == 2
+    assert rel["removed_by_population"]["CHS"] == 1 and rel["removed_by_population"]["EUR1"] == 1
+    assert validation["n_founders"] == 274 and validation["n_reference_all_groups"] == 272
+    assert validation["n_reference_people"] == 151 == len(ref_cols["iid"]) and "P0271" not in set(ref_cols["iid"])
+    assert [r["iid"] for r in ref_cols["excluded"]] == ["P0271"] and ref_cols["excluded"][0]["relatives"] == ["P0270"]
+    stored = duckdb.connect().execute(
+        f"SELECT count(*), count(*) FILTER (in_reference), max(ref_order), "
+        f"any_value(exclusion) FILTER (NOT in_reference), any_value(pc1) FILTER (NOT in_reference) "
+        f"FROM read_parquet('{root / 'lake' / 'ancestry_ref' / '*.parquet'}')"
+    ).fetchone()
+    assert stored == (n_rows, 151, 150, "close_relative", None) and n_rows == 152
+    with np.load(panel.matrix_path()) as z:
+        assert z["gt"].shape[0] == 151 and "P0271" not in set(z["iid"].tolist())
 
     # the build's own checks, on populations whose truth is known
     assert validation["nearest_pop_correct"]["JPT"] > 0.8 and validation["nearest_pop_correct"]["CDX"] > 0.8
@@ -284,6 +405,7 @@ def test_reference_build_and_samples_end_to_end(tmp_path, monkeypatch, sim):
     assert full["available"] and full["status"] == "ok"
     assert len(full["reference_points"]) == len(ref_cols["iid"])
     assert set(full["reference_points"][0]) == {"population", "pc1", "pc2", "cline"}  # no person identifiers
+    assert full["validation"]["relatives"]["removed"]["CHS"] == 1 and full["validation"]["n_reference_people"] == 151
     assert full["continental"]["reference_like_you"]["population"] == a1["nearest_pop"]
     assert set(full["han_cline"]["reference"]) == set(EAS_POPS)
     assert full["han_cline"].get("between") or full["han_cline"].get("at_or_beyond")
@@ -314,6 +436,14 @@ def test_reference_build_and_samples_end_to_end(tmp_path, monkeypatch, sim):
     few = run.run_sample("A1")
     assert few["status"] == "too_few_sites"
     assert "太少" in ancestry_plain(run.summarise(db.connect(), "A1"))["text"]
+
+    # a reference written before relatives were taken out is refused, with the command that rebuilds it
+    old = root / "lake" / "ancestry_ref" / "ancestry_ref.parquet"
+    duckdb.connect().execute(f"COPY (SELECT * EXCLUDE (in_reference) FROM read_parquet('{old}')) TO '{old}.tmp' (FORMAT parquet)")
+    os.replace(f"{old}.tmp", old)
+    with pytest.raises(run.ReferenceMissing, match="earlier version"):
+        run.run_sample("A1")
+    assert run.summarise(db.connect(), "A1") == {"sample": "A1", "available": False, "reason": "reference_missing"}
 
 
 def test_run_without_a_reference_says_what_to_do(tmp_path, monkeypatch):

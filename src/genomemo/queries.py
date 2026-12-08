@@ -122,6 +122,9 @@ def gene_variants(
 
     By default only variants that change the protein or splicing, or that ClinVar says
     something non-benign about, are listed; intronic/UTR variants are counted elsewhere.
+
+    In the alpha-globin cluster a variant written as homozygous opposite a deletion the reads show is one
+    copy (`genotype.alpha_globin_copies`): its zygosity is given as hemi, with `opposite_deletion`.
     """
     keep = "" if include_modifier else (
         "WHERE q.impact IN ('HIGH', 'MODERATE', 'LOW') "
@@ -130,7 +133,7 @@ def gene_variants(
     freq_cols, freq_join = FREQ_NULL_COLS, ""
     if has_table(con, "freq"):
         freq_cols, freq_join = FREQ_COLS, "LEFT JOIN freq f USING (chrom, pos, ref, alt)"
-    return _rows(
+    rows = _rows(
         con,
         f"""
         WITH mine AS (
@@ -151,6 +154,15 @@ def gene_variants(
         {"sample": sample, "chrom": gene["chrom"], "start": gene["start_pos"], "end": gene["end_pos"],
          "symbol": gene["symbol"]},
     )  # fmt: skip
+    if gene["chrom"] == "chr16" and rows:
+        from .genotype import alpha_globin_arrangements, alpha_globin_copies
+
+        arrangements = alpha_globin_arrangements(con, sample)
+        for r in rows:
+            found = alpha_globin_copies(arrangements, r["chrom"], r["pos"], len(r["ref"]))
+            if found and found[0] == 1 and r["zygosity"] == "hom":
+                r["zygosity"], r["opposite_deletion"] = "hemi", found[1]
+    return rows
 
 
 def gene_report(con: duckdb.DuckDBPyConnection, symbol: str, samples: list[str]) -> dict[str, Any] | None:

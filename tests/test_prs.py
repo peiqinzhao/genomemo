@@ -100,6 +100,23 @@ def test_adjustment_removes_a_shift_along_the_principal_components():
     # leave-one-out percentiles of people from the same population are close to uniform
     assert cal["loo_chi2_9df"] < 30 and cal["loo_ks_d"] < 2 * cal["loo_ks_d_95"]
     assert sum(cal["loo_decile_counts"]) == 500
+    # the shift is far beyond chance before the adjustment and within it after
+    assert cal["pop_mean_range_raw"] > cal["pop_mean_range_chance"]["p95"] and cal["pop_mean_range_p_raw"] < 0.01
+    assert cal["pop_mean_range_p_adjusted"] > 0.05
+    assert model.calibration(scores[:, 0], pcs, pops, EAS_POPS) == cal  # seeded: the same build, the same numbers
+
+
+def test_chance_level_of_the_group_range_matches_theory():
+    # five groups of 100 with no difference: the range of five means of N(0, 1/100) has median about
+    # 2.26 x 0.1 and 95th percentile about 3.86 x 0.1 (range of five standard normals)
+    rng = np.random.default_rng(3)
+    z = rng.normal(0, 1, 500)
+    pops = np.repeat(["CHB", "CHS", "CDX", "JPT", "KHV"], 100)
+    null = model.chance_ranges(z, pops, EAS_POPS)
+    assert 0.20 < np.median(null) < 0.25 and 0.34 < np.quantile(null, 0.95) < 0.43
+    # people outside the named groups are left out, and the draws are reproducible
+    more = np.concatenate([pops, ["EUR"] * 50])
+    assert np.array_equal(model.chance_ranges(np.concatenate([z, rng.normal(5, 1, 50)]), more, EAS_POPS), null)
 
 
 def test_percentile_is_a_mid_rank():
@@ -338,12 +355,18 @@ def _build_reference(root, w):
     build.write_tables(out["sites"], out["weights"], usable, out["score_rows"])
     d = root / "lake" / "ancestry_ref"
     d.mkdir(parents=True)
-    pl.DataFrame({"ref_order": np.arange(len(w["iids"]), dtype=np.int32), "iid": w["iids"], "population": w["pops"],
-                  "pc1": w["pcs"][:, 0], "pc2": w["pcs"][:, 1]}).write_parquet(d / "ancestry_ref.parquet")  # fmt: skip
+    n = len(w["iids"])
+    # the reference people, and one founder taken out as a close relative: a row without ref_order or PCs that
+    # every reader has to leave out
+    pl.DataFrame({"ref_order": [*range(n), None], "iid": [*w["iids"], "OUT1"], "population": [*w["pops"], "CHS"],
+                  "pc1": [*w["pcs"][:, 0], None], "pc2": [*w["pcs"][:, 1], None], "in_reference": [True] * n + [False],
+                  "exclusion": [None] * n + ["close_relative"]},
+                 schema_overrides={"ref_order": pl.Int32}).write_parquet(d / "ancestry_ref.parquet")  # fmt: skip
     build.ref_prefix().parent.mkdir(parents=True, exist_ok=True)
     _write_bed(build.ref_prefix(), g, w["iids"])
     db.record_source("prs_ref", "reference", version="simulated", source=None, n_rows=out["sites"].height,
-                     details=out["validation"] | {"panel_version": "t", "excluded": []})  # fmt: skip
+                     details=out["validation"] | {"panel_version": "t", "excluded": [],
+                                                  "reference_people_sha1": build.people_fingerprint(list(w["iids"]))})  # fmt: skip
     return out
 
 
@@ -469,6 +492,17 @@ def test_reference_and_samples_end_to_end(tmp_path, monkeypatch, world):
     body = web.get("/api/samples/F1/prs").json()
     assert body["available"] and body["plain"]["status"] == "ok" and "ref_z" in body["scores"][0]
     assert set(body["scores"][0]) >= {"key", "status", "result", "effect", "coverage", "validation", "licence"}
+    n = len(world["iids"])
+    assert f"{n} reference people" in " ".join(body["limits"]) and f"排位来自 {n} 位参考者" in body["plain"]["hint_reason"]
+
+    # the ancestry reference changed after the score build (other people, same count): refused, not misplaced
+    ref = root / "lake" / "ancestry_ref" / "ancestry_ref.parquet"
+    swapped = pl.read_parquet(ref).with_columns(
+        in_reference=pl.col("iid").is_in([world["iids"][0]]).not_(),
+        ref_order=pl.when(pl.col("iid") == "OUT1").then(pl.lit(0, pl.Int32)).otherwise(pl.col("ref_order")))
+    swapped.write_parquet(ref)
+    with pytest.raises(RuntimeError, match="prs build"):
+        run.run_sample("F1")
 
 
 def test_report_counts_do_not_change_when_scores_are_added(tmp_path, monkeypatch, world):
@@ -498,7 +532,7 @@ def test_run_without_a_reference_says_what_to_do(tmp_path, monkeypatch):
 
 
 def test_plain_wording_never_says_normal():
-    base = {"sample": "X", "available": True, "reference": {"n": 512}, "min_weight_share": 0.75,
+    base = {"sample": "X", "available": True, "reference": {"n": 500}, "min_weight_share": 0.75,
             "ancestry": {"status": "ok", "share_eas": 0.99, "threshold": 0.8}, "scores": []}  # fmt: skip
     s = {"key": "t2d", "pgs_id": "P", "trait_zh": "2 型糖尿病", "kind": "disease", "sex": "any", "evidence": "strong",
          "status": "ok", "coverage": {"weight_share_assessed": 0.9}, "context": None,
@@ -508,6 +542,7 @@ def test_plain_wording_never_says_normal():
     out = prs_plain(base | {"scores": [s, copy.deepcopy(s) | {"key": "x", "status": "too_few_sites", "result": None}]})
     texts = " ".join(i["text"] for i in out["items"])
     assert "正常" not in texts and "最高的 5%" in texts and "2.01" in texts and "PPM013072" in texts
+    assert "500 位参考者" in out["hint_reason"] and "500 位东亚人" in out["reference"] and "近亲" in out["reference"]
     assert out["items"][1]["confidence"] == "unknown" and "90%" in out["items"][1]["text"]
     low = prs_plain(base | {"scores": [s | {"result": {"percentile": 3.0, "z": -1.9}}]})
     assert "最低的 5%" in low["items"][0]["text"] and "正常" not in low["items"][0]["text"]

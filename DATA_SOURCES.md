@@ -12,18 +12,20 @@
 | 数据源 | 用来做什么 | 条款要点 | 获取方式 |
 |---|---|---|---|
 | ClinVar (NCBI) | 变异的临床意义 | NCBI 不限制使用和再分发；请求注明 NLM | `genomemo fetch clinvar`（`--update` 取新一期） |
-| gnomAD v4.1 (Broad) | 人群频率、基因约束指标 | CC0；请求署名；不得尝试重新识别参与者；工具名里不能带 "gnomAD" | `genomemo fetch gnomad`、`gnomad_constraint` |
+| gnomAD v4.1 (Broad) | 人群频率、基因约束指标；结构变异位点的人群频率（`gnomad_sv`，1.7 GB，可选） | CC0；请求署名；不得尝试重新识别参与者；工具名里不能带 "gnomAD" | `genomemo fetch gnomad`、`gnomad_constraint`、`gnomad_sv` |
 | gnomAD v3.1 线粒体（Broad） | 线粒体变异在人群里的频率：判断一个「致病」记录是不是太常见，以及哪些低比例检出是常见的测序假象 | 同 gnomAD：CC0，请求署名（条款页当时没能打开，见最后一节） | `genomemo fetch gnomad_mt`（5 MB，可选；`genomemo setup` 会一并下载） |
 | TogoVar | 上面 gnomAD 频率的精简文件 | 第三方数据按原提供方条款；发表研究时请引用 TogoVar 论文 | 同上 |
 | **WBBC**（Westlake BioBank for Chinese） | 汉族人群频率、祖源中的南北位置 | **没有授予再分发许可**；发表时请引用三篇论文 | `genomemo fetch wbbc` |
-| 1000 Genomes 30x (IGSR / NYGC) | 祖源和多基因评分的参考人群 | 无 embargo；要求致谢和引用 | `genomemo fetch 1000g` |
+| 1000 Genomes 30x (IGSR / NYGC) | 祖源和多基因评分的参考人群；同一批 3,202 人的结构变异结果，作为第二套结构变异频率（`1kg_sv`，1.8 GB，可选，下载约一小时） | 无 embargo；要求致谢和引用 | `genomemo fetch 1000g`、`1kg_sv` |
 | AlphaMissense (Google DeepMind) | 错义变异的致病性预测 | CC BY 4.0（见下面的说明） | `genomemo fetch alphamissense` |
 | Ensembl 116、MANE | 基因和转录本模型 | 不限制使用；EMBL-EBI 期望署名 | `genomemo fetch ensembl`、`genelists` |
-| GenCC、ClinGen | 基因与疾病的关系、遗传方式、剂量敏感性 | CC0；请求署名并注明访问日期 | `genomemo fetch genelists`、`clingen_dosage` |
+| GenCC、ClinGen | 基因与疾病的关系、遗传方式、剂量敏感性（基因，以及反复出现的缺失和重复区域） | CC0；请求署名并注明访问日期 | `genomemo fetch genelists`、`clingen_dosage`、`clingen_regions` |
 | ACMG SF v3.3 | 次要发现基因清单 | 表格未标明许可；引用 ACMG 政策声明 | `genomemo fetch genelists` |
+| ACMG 携带者筛查清单（Gregg et al. 2021） | 携带者筛查的 113 个基因（97 个常染色体隐性、16 个 X 连锁） | 论文受版权保护；PubMed Central 的版本声明可用于文本挖掘和合理使用。只取基因名、OMIM 编号、疾病名称和论文表格里的携带率这些事实，引用原文 | 已整理成 `panels/carrier_screening.yaml`（从 PubMed Central 全文读取，只发送文章编号） |
 | PharmCAT 3.4.0 | 用药基因分型和指南匹配 | 软件 MPL-2.0；内含 CPIC（CC0）和 PharmGKB/ClinPGx（CC BY-SA 4.0）内容 | `genomemo fetch pharmcat`（从 GitHub 发布页下载，核对 SHA-256） |
 | PGS Catalog | 多基因评分的权重文件 | **每个评分各有许可**，写在文件头的 `#license=` 或元数据里；没有单独声明的按目录的默认条款（引用原论文，遵守 EBI 使用条款） | `genomemo prs fetch`（只发送公开的 PGS 编号） |
 | GRCh38 参考序列 (NCBI) | 标准化、校验 | NCBI 不限制；请求注明 NLM | `genomemo fetch reference` |
+| GIAB 基因组分层文件 v3.6（NIST） | 短读长难以准确定位的区域：片段重复、在基因组别处有近似相同序列的片段。用来给落在这些区域里的罕见变异线索降级 | NIST 的作品在美国不受版权保护，可自由使用和再分发，改动后需注明；请求注明来源并引用 | `genomemo fetch giab_strat`（6 MB，核对过发布方的 MD5） |
 | GIAB v4.2.1 (HG005/6/7) | 仅用于测试 | "There are no restrictions on the use of this data." | `genomemo fetch giab_hg005`（另两个样本手动下载） |
 | 1000 Genomes 的 DRAGEN 重分析（Illumina，AWS 开放数据） | 仅用于测试：一份带 CRAM、X、Y 和线粒体的公开基因组 | 1000 Genomes 数据本身无 embargo；这份重分析的登记页许可一栏写的是 "TBD"（见下面的说明） | `genomemo fetch dragen_hg00465`（约 15 GB） |
 | IPD-IMGT/HLA 3.66.0 | HLA 分型用的等位基因序列 | CC BY-ND：可以使用和原样分发，要求引用；**改动后的数据不得分发**（见下面的说明） | 第一次运行 `genomemo reads hla` 时下载，核对 MD5 |
@@ -114,12 +116,17 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
 - **ACMG SF v3.3**：Genet Med 2025;27(8):101454（doi:10.1016/j.gim.2025.101454，PMID 40568962）。
   清单由 ACMG 决定，从 ClinGen 的 Secondary Findings 页面链接的表格读取。它是给**临床实验室**报告次要发现用的清单，
   这个项目借用它不代表 ACMG 认可用它做自我筛查。
+- **ACMG 携带者筛查清单**：Gregg AR et al., Genet Med 2021;23(10):1793-1806（doi:10.1038/s41436-021-01203-z，PMID 34285390），勘误 PMID 34453133。取第 3 级（Tier 3）的表 1 到表 6。
+  它是给美国的临床服务提供者用的实践资源；这个项目借用它的基因清单，不代表 ACMG 认可用它做自我筛查。
 - **PharmCAT**：软件为 MPL-2.0，引用它 README 里列出的论文。PharmCAT 自己的声明：
   "PharmCAT is a research tool and that they are using PharmCAT at their own risk."
 - **PGS Catalog**：Lambert et al., Nat Genet 2021;53:420 和 2024（doi:10.1038/s41588-024-01937-x），以及每个评分自己的论文。
   每个评分的许可读自权重文件头或元数据并存入数据湖；只限研究或学术用途的评分不收录（看自己的基因组不算研究）。
   面板 `panels/prs.yaml` 里的 8 个评分各自的论文（PMID）也写在面板里。
 - **GIAB**：Zook et al. 以及所用的 release（v4.2.1）。
+- **GIAB 基因组分层文件**：Dwarshuis, Kalra, McDaniel et al., The GIAB genomic stratifications resource for human reference
+  genomes（bioRxiv 2023.10.27.563846）；所用的 release 是 v3.6。其中的片段重复来自 UCSC 的 genomicSuperDups，
+  低可比对区域由 GEM（Derrien et al., PLoS ONE 2012;7:e30377）算出。来源：美国国家标准与技术研究院（NIST）。
 - **IPD-IMGT/HLA**：Barker et al., Nucleic Acids Res 2026;54(D1):D1152-D1158；Robinson et al., HLA 2024;103(6):e15549；
   Robinson et al., Tissue Antigens 2000;55:280-287。
 - **T1K**：Song et al., Genome Res 2023（PMID 37169596）。**Cyrius**：Chen et al., Pharmacogenomics J 2021（PMID 33462347）。
@@ -133,6 +140,28 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
   检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析（含它自带的 GBA 调用结果）、纽约基因组中心的 BWA-MEM 比对、
   人类泛基因组参考联盟（HPRC）第 2 版的组装序列，以及同一批人的 Oxford Nanopore 长读长数据（1KG_ONT_VIENNA）。
   模块里只写了汇总数字，没有任何一个样本的结果。HPRC 数据的使用条款没有单独查。
+- **整基因缺失（`genomemo reads genedel`）**：方法是本项目自己写的，不用外部工具。等位基因的名字来自 PharmVar 的 CYP2A6 存档表
+  （页面注明 2014-01-21 更新）和 PyPGx 0.28.0 的等位基因表；指南情况查的是 FDA 的 Table of Pharmacogenetic Associations、
+  DailyMed 上 belzutifan 和 lazertinib 的美国说明书、CPIC 和 ClinPGx 的公开接口（查询日期写在每一行的 `guideline` 里）。
+  报告里引用的论文：Lerman et al., Lancet Respir Med 2015（PMID 25588294）、Jakobsson et al., J Clin Endocrinol Metab 2006
+  （PMID 16332934）、Strahm et al., Drug Test Anal 2015（PMID 26198073）、García-Closas et al., Lancet 2005（PMID 16112301）、
+  Moore et al., Carcinogenesis 2011（PMID 21037224）、Langevin et al., Pharmacogenet Genomics 2010（PMID 20729793）。这六篇只核对了 PubMed 上的摘要。
+  模块说明里另外引用的 Sherman et al., Sci Rep 2024（PMID 39354004）核对了 PMC 上的全文。
+  报告里的东亚人群频率是从 1000 Genomes 的 DRAGEN 重分析自带的拷贝数结果里数出来的（585 位东亚人）；GSTT1 不在那份结果里，
+  用的是检验样本里的计数，并写明不是随机抽样。
+  检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析、纽约基因组中心的 BWA-MEM 比对、
+  人类泛基因组参考联盟（HPRC）第 2 版和 HGSVC3 的组装序列与结构变异结果、GeT-RM 的共识分型（Pratt et al., J Mol Diagn 2016，
+  PMID 26621101）、1000 Genomes 的 aCGH 探针数据（GEO GSE70188）。模块里只写了汇总数字，没有任何一个样本的结果。
+  HPRC 和 HGSVC3 数据的使用条款没有单独查。
+- **结构变异和拷贝数的导入**（`genomemo ingest sv`）：读的是测序公司自己给的 SV 和 CNV 文件，不调用任何外部工具。
+  人群频率来自上表的 gnomAD v4.1 结构变异位点文件和 1000 Genomes 高覆盖度数据的结构变异结果（Byrska-Bishop et al., Cell 2022；
+  这份结果把东亚人群记作 ASN），区域来自 ClinGen 的区域清单。这三个文件和已经在用的 gnomAD、1000 Genomes、ClinGen 文件出自同一发布，
+  按上表同一行的条款处理，没有再单独查各文件自己的说明。
+  检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析自带的 SV 和 CNV 文件（91 人，另有 1,126 人只读了几个基因处的记录）、
+  HGSVC3 的长读长组装变异结果（1.0 版，63 人）、1000 Genomes 结构变异结果里同一批人的基因型。模块里只写了汇总数字，没有任何一个样本的结果。
+  HGSVC3 数据的使用条款没有单独查。
+- **结构变异线索**（`genomemo candidates sv`）：只读已经导入的表，以及上表已有的 ClinGen、GenCC、gnomAD 和 1000 Genomes 数据；
+  不下载新数据，不调用外部工具。检验用的也是上一条列出的那些公开数据，模块里只写了汇总数字。
 - **α-地中海贫血缺失的断点坐标**：ITHANET（IthaGenes）收录的各缺失类型，条目编号写在 `src/genomemo/reads/hba.py` 里。
   检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析、纽约基因组中心的 BWA-MEM 比对、
   以及同一批人的 Oxford Nanopore 长读长数据（1KG_ONT_VIENNA）。模块里只写了汇总数字和 139 个公开样本的平均深度比例。
@@ -161,6 +190,15 @@ OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需
   **不允许再分发，也不允许分发改动过的版本**，不包含商业使用。它的源文件头还留着更早的 GPL-3.0 声明，以安装包的许可为准更稳妥。
 - **PyPGx 0.28.0**（MIT）：CYP2D6 的第二意见，可选。它内部用 Beagle 做定相，Beagle 的许可没有单独查。
 - **T1K 1.0.10**（MIT）：HLA 分型。
+- **ExpansionHunter 5.0.0**（Illumina）：重复序列扩增的次数。v5.0.0（2021 年 8 月，也是最后一个发布版）的 LICENSE.txt 是 Apache-2.0，
+  但同一个版本的 COPYRIGHT.txt 还留着更早的 GPL-3.0 声明；仓库主分支在 2022 年 12 月把许可改成了 PolyForm Strict 1.0.0
+  （只许个人和非商业使用，不许再分发和改动），之后没有再发布。发布包里没有许可文件。安装说明固定在 v5.0.0；
+  本项目只把没有改动过的程序当作独立程序调用，不附带、不再分发；程序会读取你装的那份旁边的 LICENSE 文件，没有时记下这个版本标签的许可。
+  位点坐标来自它自带的 GRCh38 目录，逐个对着参考序列核对过。
+- **重复序列位点的分界**（`panels/repeats.yaml`）：每个位点的「正常、中间范围、外显不全、致病」分界来自 GeneReviews 的相应章节、
+  专业指南（EMQN 等）和原始论文，条目里逐条写了出处、读到的方式（全文、只读了摘要、没有核实）和日期。GeneReviews 的网页当时被验证码挡住，
+  读的是 NCBI 提供的全书 XML 存档（2026-12-01 的版本）。目录里只有数字和我们自己写的说明，没有照搬原文。
+- **WhatsHap 2.8**（MIT，从安装包的元数据里读到的）：读段定相。PyPI 上没有 macOS 的预编译包，安装时会在本机编译（约 1 分钟）。
 - **SMNCopyNumberCaller 1.1.2**（Illumina）：SMN1、SMN2 拷贝数。v1.1.2 这个版本（2021 年 7 月）的 LICENSE.txt 是 Apache-2.0；
   仓库主分支在 2022 年 12 月把许可改成了 PolyForm Strict 1.0.0（只许个人和非商业使用，不许再分发和改动），代码没有变。
   安装说明固定在 v1.1.2；程序会读取你装的那份的 LICENSE 文件，并把许可名称和结果记在一起。
@@ -180,6 +218,7 @@ OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需
 
 - ClinVar 自己的使用说明页当时打不开（验证码），上面依据的是 NCBI 的总政策。
 - ACMG SF v3.3 论文正文的版权声明没有读到（出版方页面拒绝访问）。
+- ACMG 携带者筛查清单：出版方的 PDF 和网页没能打开（验证码），补充材料 Table S1 没有读。清单来自 PubMed Central 的作者稿全文，用两种方式各读了一遍（NCBI 的两个接口），逐格一致，之后又独立重读了一遍，基因和所在的表全部相同。
 - DPWG（荷兰 KNMP）原始指南和 FDA 表格、说明书文字各自的条款没有单独查。
 - OMIM 的条款没有查。这个项目只把 MIM 编号当标识符用，不使用 OMIM 的文字。
 - 1000 Genomes 的 DRAGEN 重分析没有写明许可（见上）。

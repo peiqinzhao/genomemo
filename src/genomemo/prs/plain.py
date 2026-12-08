@@ -3,7 +3,7 @@
     prs_plain(summary) -> dict      summary = prs.run.summarise(...)
 
 Used by the report and the 多基因评分 page, so both say the same thing. Every placed score is
-仅是线索 (hint): a percentile among 512 reference people, read against an effect size measured in a
+仅是线索 (hint): a percentile among the reference people (about 500), read against an effect size measured in a
 population, never a prediction for one person. A score that could not be placed is 无法判断 with
 the reason, and a score for the other sex is listed as not applicable, never as a result.
 """
@@ -15,7 +15,7 @@ from typing import Any
 NOT_RUN = "这项分析还没有为这个样本运行，所以这里没有任何结果：这既不是“正常”，也不是“异常”。"
 INTRO = ("多基因评分把成千上万个常见变异各自很小的作用加在一起，看一个人的“加总”在同祖源的人群里排在哪个位置。"
          "它描述的是人群里的统计倾向：评分高的那群人里，得病的比例高一些；具体到一个人，它说明不了会不会得病。")  # fmt: skip
-HINT_REASON = ("多基因评分一律只算“仅是线索”：排位来自 512 位参考者，效应大小来自其他人群的研究，"
+HINT_REASON = ("多基因评分一律只算“仅是线索”：排位来自 {n} 位参考者，效应大小来自其他人群的研究，"
                "而生活方式、年龄、家族史和体检指标通常比它更重要。")  # fmt: skip
 SEX_ZH = {"female": "女性", "male": "男性"}
 METRIC_ZH = {"HR": "风险比 HR", "OR": "[[odds_ratio|比值比 OR]]"}
@@ -145,13 +145,15 @@ def prs_plain(a: dict[str, Any]) -> dict[str, Any]:
         items.append(base | {"confidence": "hint", "text": text, "short": short, "percentile": pct,
                              "z": s["result"]["z"], "band": band(pct)})  # fmt: skip
     anc = a.get("ancestry") or {}
-    ref = (f"比较对象：千人基因组计划里 {n} 位无亲缘关系的东亚人（北京汉族、南方汉族、西双版纳傣族、东京日本人、越南京族），"
-           f"并按每个人在东亚内部的位置（祖源分析的两个主成分）做了校正。百分位就是在这 {n} 人里的排位，本身有几个百分点的误差。")  # fmt: skip
+    ref = (f"比较对象：千人基因组计划里 {n} 位东亚人（北京汉族、南方汉族、西双版纳傣族、东京日本人、越南京族），"
+           "彼此之间没有近亲：家系记录里的子女不算在内，从基因组看出是近亲（到堂表兄弟姐妹这一层）的，每对只留一人。"
+           f"评分按每个人在东亚内部的位置（祖源分析的两个主成分）做了校正。百分位就是在这 {n} 人里的排位，本身有几个百分点的误差。")  # fmt: skip
     if anc.get("share_eas") is not None and anc["share_eas"] >= anc.get("threshold", 0.8):
         ref += f"这份基因组的祖源分析显示东亚成分约 {100 * anc['share_eas']:.0f}%，所以用这组人比较是合适的。"
     placed = [i for i in items if i["confidence"] == "hint"]
     return {
-        "status": "ok" if placed else "unknown", "intro": INTRO, "hint_reason": HINT_REASON, "reference": ref,
+        "status": "ok" if placed else "unknown", "intro": INTRO, "hint_reason": HINT_REASON.format(n=n or "约 500"),
+        "reference": ref,
         "items": items, "skipped": skipped,
         "used": f"{len(placed)} / {len(items)}", "no_absolute": NO_ABSOLUTE,
         "limits": ("这些评分不包括罕见的高影响变异（例如 BRCA1/2、LDLR、MLH1），它们由临床筛查部分评估；"

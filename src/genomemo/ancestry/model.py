@@ -149,6 +149,65 @@ def project(k_new: np.ndarray, col_mean: np.ndarray, grand_mean: float, vecs: np
     return centred @ vecs / np.sqrt(vals)
 
 
+def king_robust(g: np.ndarray, block: int = 20_000) -> np.ndarray:
+    """KING-robust kinship of every pair of people, shape (n, n) (Manichaikul et al. 2010, PMID 20926424).
+
+    The between-family form, the one `plink2 --make-king` computes:
+        phi_ij = 1/2 - sum over sites of (g_i - g_j)^2 / (4 min(het_i, het_j))
+    with het_i the number of heterozygous sites of person i. That is the usual
+    (N_het,het - 2 N_opposite_hom) / (2 min het) + 1/2 - (het_i + het_j) / (4 min het) written with one matrix
+    product. About 0.5 for a genome with itself or an identical twin, 0.25 for first-degree relatives, 0.125
+    second, 0.0625 third, 0 for unrelated people of one population and below 0 between populations: dividing by
+    the pair's own heterozygosity is what makes it robust to population structure. Needs complete genotypes.
+    """
+    if (g < 0).any():
+        raise ValueError("king_robust needs complete genotypes (no -1)")
+    n, m = g.shape
+    xx = np.zeros((n, n))
+    het = np.zeros(n)
+    for a in range(0, m, block):
+        part = g[:, a : a + block]
+        x = part.astype(np.float32)  # sums of at most 4 x block stay exact integers in float32
+        xx += (x @ x.T).astype(np.float64)
+        het += (part == 1).sum(axis=1)
+    sq = np.diag(xx).copy()
+    dist = sq[:, None] + sq[None, :] - 2 * xx
+    with np.errstate(divide="ignore", invalid="ignore"):
+        kin = 0.5 - dist / (4 * np.minimum(het[:, None], het[None, :]))
+    np.fill_diagonal(kin, 0.5)
+    return kin
+
+
+# KING's bounds between degrees of relationship (Manichaikul et al. 2010): 2^-1.5, 2^-2.5, 2^-3.5, 2^-4.5.
+KING_DEGREES = (("duplicate", 0.354), ("first", 0.177), ("second", 0.0884), ("third", 0.0442))
+
+
+def king_degree(phi: float) -> str | None:
+    """Degree of relationship a KING kinship points to; None below third degree."""
+    return next((name for name, low in KING_DEGREES if phi > low), None)
+
+
+def prune_relatives(kin: np.ndarray, ids: np.ndarray, cutoff: float) -> np.ndarray:
+    """Who stays so that no two people left have a kinship above `cutoff`: a keep mask.
+
+    Greedy and deterministic: the person with the most relatives above the cut-off among those still in leaves
+    first; between people with equally many, the one whose id sorts last. In a pair one person leaves; of three
+    mutual relatives, two; when one person links two others who are not related, that one person leaves and
+    both others stay.
+    """
+    n = len(ids)
+    close = np.asarray(kin) > cutoff
+    np.fill_diagonal(close, False)
+    rank = np.argsort(np.argsort(np.asarray(ids).astype(str)))
+    keep = np.ones(n, dtype=bool)
+    while True:
+        count = close[:, keep].sum(axis=1) * keep
+        if count.max(initial=0) == 0:
+            return keep
+        tied = np.flatnonzero(count == count.max())
+        keep[tied[np.argmax(rank[tied])]] = False
+
+
 def leave_one_out_scores(k: np.ndarray, n_pc: int) -> np.ndarray:
     """Each reference person projected on axes computed without them, shape (n, n_pc).
 

@@ -7,7 +7,7 @@
 // whatever the state of the rest of the page.
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useApi } from "../api/client";
-import type { AncestryPoint, AncestryResponse, LineageLine, LineagesPlain } from "../api/types";
+import type { AncestryPoint, AncestryResponse, AncestryValidation, LineageLine, LineagesPlain } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Marked } from "../components/Term";
 import { Collapsible, ErrorState, Loading, NotGenerated, PageHeader, Section } from "../components/ui";
@@ -582,6 +582,48 @@ function ClineTables({ a, sampleId }: { a: AncestryResponse; sampleId: string })
 
 // ---------------------------------------------------------------- page
 
+const DEGREE_TEXT: [string, string][] = [
+  ["first", "一级亲属（亲兄弟姐妹或父母子女）"],
+  ["second", "二级亲属（例如祖孙、叔侄、同父异母的兄弟姐妹）"],
+  ["third", "三级亲属（例如堂表兄弟姐妹）"],
+];
+
+/** Who the reference people are, and the close relatives taken out (all numbers from the stored build). */
+function ReferencePeople({ v }: { v: AncestryValidation }) {
+  const n = v.n_reference_people;
+  const r = v.relatives;
+  if (!r) {
+    return n ? (
+      <li>
+        <strong>参考人群。</strong>千人基因组计划里东亚五个人群的个体，共 {fmt.int(n)} 人。
+      </li>
+    ) : null;
+  }
+  const pairs = r.pairs_east_asian ?? {};
+  const nPairs = Object.values(pairs).reduce((s, x) => s + x, 0);
+  const removed = r.removed ?? {};
+  const nRemoved = Object.values(removed).reduce((s, x) => s + x, 0);
+  const byPop = ANCESTRY_POP_ORDER.filter((p) => (removed[p] ?? 0) > 0).map((p) => `${popName(p)} ${removed[p]} 人`);
+  const byDegree = DEGREE_TEXT.filter(([k]) => pairs[k]).map(([k, t]) => `${t} ${pairs[k]} 对`);
+  const others = (r.removed_all_groups ?? 0) - nRemoved;
+  const text = [
+    `千人基因组计划里东亚五个人群的个体${n ? `，共 ${fmt.int(n)} 人` : ""}，彼此之间没有近亲。`,
+    "家系记录里登记为子女的人本来就不算在内；",
+    nPairs
+      ? `家系记录之外，从基因组还看出 ${nPairs} 对近亲（${byDegree.join("、")}），每对只留一人，因此又去掉了 ${nRemoved} 人（${byPop.join("、")}）。`
+      : "家系记录之外，从基因组没有看出近亲（到堂表兄弟姐妹这一层）。",
+    "这样同一家人在参考人群里只算一次，主成分也不会被某一家人单独撑起一个方向。",
+    others > 0 ? `另外四个大洲的参考人群按同样的规则处理，共去掉 ${others} 人。` : "",
+    r.estimator ? "判断亲缘用的是 KING-robust 亲缘系数，按位点逐一比较两个人的基因型。" : "",
+  ].join("");
+  return (
+    <li>
+      <strong>参考人群。</strong>
+      {text}
+    </li>
+  );
+}
+
 function Method({ a }: { a: AncestryResponse }) {
   const v = a.validation ?? {};
   const correct = v.nearest_pop_correct ?? {};
@@ -595,6 +637,7 @@ function Method({ a }: { a: AncestryResponse }) {
         <li>
           <strong>只用基因型确定的位点。</strong>直接检出的变异，或可评估区域内没有记录的位点才参与计算；这个样本是 {fmt.int(a.n_assessed)} 个（{fmt.pct(a.n_assessed ?? 0, a.n_panel ?? 1)}）。其余位点不会被当成“和参考基因组相同”。
         </li>
+        <ReferencePeople v={v} />
         <li>
           <strong>大洲占比。</strong>把基因组看成五个参考人群的混合，在各人群频率固定的前提下求最可能的比例。
           {eas ? `同样的方法用在 ${eas.n} 位东亚参考个体身上，东亚占比的中间值是 ${shareText(eas.median)}，最低 ${shareText(eas.min)}。` : ""}

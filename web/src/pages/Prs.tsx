@@ -9,7 +9,7 @@ import { Icon } from "../components/Icon";
 import { Marked } from "../components/Term";
 import { Collapsible, ErrorState, ExtLink, Loading, NotGenerated, PageHeader, Section } from "../components/ui";
 import * as fmt from "../lib/format";
-import { ANCESTRY_POP_ORDER, ANCESTRY_POPS, PRS_EVIDENCE, PRS_LIMITS, PRS_MATCH, PRS_METRIC, PRS_STATUS } from "../lib/labels";
+import { ANCESTRY_POP_ORDER, ANCESTRY_POPS, PRS_EVIDENCE, PRS_MATCH, PRS_METRIC, PRS_STATUS, prsLimits } from "../lib/labels";
 import { useSample } from "../lib/sample";
 import { ConfidenceChip } from "./Report";
 
@@ -498,6 +498,9 @@ function ValidationTable({ a }: { a: PrsResponse }) {
               </th>
             ))}
             <th className="num" title="五组平均值中最高与最低之差">组间差 前→后</th>
+            <th className="num" title="把参考者的人群标签随机打乱 2000 次，五组平均值的最大差：中间值 / 95% 的情况下不超过">
+              单靠偶然
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -518,6 +521,9 @@ function ValidationTable({ a }: { a: PrsResponse }) {
                 })}
                 <td className="num prs-nowrap">
                   {v.pop_mean_range_raw == null ? "—" : `${v.pop_mean_range_raw.toFixed(2)} → ${v.pop_mean_range_adjusted?.toFixed(2)}`}
+                </td>
+                <td className="num prs-nowrap">
+                  {v.pop_mean_range_chance ? `${v.pop_mean_range_chance.median.toFixed(2)} / ${v.pop_mean_range_chance.p95.toFixed(2)}` : "—"}
                 </td>
               </tr>
             );
@@ -608,9 +614,30 @@ function Sources({ a }: { a: PrsResponse }) {
   );
 }
 
+/** What chance alone gives for the range of the five group means, over all scores (the build's shuffles). */
+function chanceText(a: PrsResponse): string | null {
+  const scores = (a.scores ?? []).filter((s) => s.validation.pop_mean_range_chance && s.validation.pop_mean_range_adjusted != null);
+  if (!scores.length) return null;
+  const med = scores.map((s) => s.validation.pop_mean_range_chance!.median);
+  const p95 = scores.map((s) => s.validation.pop_mean_range_chance!.p95);
+  const span = (v: number[]) => {
+    const lo = Math.min(...v).toFixed(2);
+    const hi = Math.max(...v).toFixed(2);
+    return lo === hi ? lo : `${lo} 到 ${hi}`;
+  };
+  const over = scores.filter((s) => s.validation.pop_mean_range_adjusted! > s.validation.pop_mean_range_chance!.p95);
+  return (
+    `每组只有约 100 人，即使各人群真实的平均值完全一样，五组平均值之间单靠偶然也会差出一截：把参考者的人群标签随机打乱再算，最大差的中间值约 ${span(med)} 个标准差，95% 的情况下不超过 ${span(p95)}。` +
+    (over.length
+      ? `校正后超过这条线的有${over.map(shortName).join("、")}；不过 ${scores.length} 个评分放在一起看，单靠偶然至少有一个超过的机会也有约 ${Math.round(100 * (1 - 0.95 ** scores.length))}%。`
+      : "校正后每个评分都在这条线以内。")
+  );
+}
+
 function Method({ a }: { a: PrsResponse }) {
   const n = a.reference?.n;
   const minPct = Math.round(100 * (a.min_weight_share ?? 0.75));
+  const chance = chanceText(a);
   return (
     <Collapsible summary="方法、验证和数据来源" level={3}>
       <ul className="anc-method">
@@ -624,12 +651,15 @@ function Method({ a }: { a: PrsResponse }) {
           <strong>碱基怎么对上。</strong>评分里的效应碱基按 GRCh38 正链和千人基因组的参考/变异碱基对齐；负链写法的换算到正链；碱基对不上的舍弃并计数。A/T、C/G 这类回文位点看不出链方向，只有评分文件给出亚洲人群频率、且与参考人群在哪个碱基较少上一致（两边较少碱基的频率都不超过 40%）时才保留，其余舍弃。
         </li>
         <li>
-          <strong>和谁比。</strong>{a.reference?.text ? "千人基因组计划高覆盖度数据中的东亚无亲缘关系个体" : "参考人群"}
+          <strong>和谁比。</strong>{a.reference?.text ? "千人基因组计划高覆盖度数据中的东亚个体，彼此之间没有近亲：家系记录里登记为子女的人不算在内，从基因组看出的近亲（到堂表兄弟姐妹这一层）每对只留一人，所以同一家人在参考人群里只算一次" : "参考人群"}
           {n ? `，共 ${n} 人` : ""}。东亚各人群之间评分的平均值本来就有差别，这些差别不等于患病风险的差别，所以先用祖源分析的前两个主成分对参考者的评分做回归，再把这份基因组放进回归后的余量里排位（PGS Catalog Calculator 文档中的主成分校正法）。百分位是在这 {n ?? ""} 人中的排位。
         </li>
         <li>
+          <strong>为什么只用两个主成分。</strong>多用几个我们试过，用了两种办法：每次留出一部分参考者（八分之一，或者一个人）不参与计算，再把他们当作新样本放进去，看校正得准不准。去掉近亲之后，祖源分析的第 3、第 4 个主成分是两段总是整块遗传的染色体片段，第 5 个是一个真正的祖源方向（傣族和京族之间），再往后就分不出明确的方向了；把它们加进去都没有让校正更准。用两个主成分校正后，各组之间剩下的差别已经和单靠偶然会出现的一样大，没有再校正的余地，所以继续只用两个。
+        </li>
+        <li>
           <strong>验证。</strong>
-          用两位参考者把本程序的两条计算路径与 plink2 --score 对照，差别都小于百万分之几个标准差。把每位参考者当作新样本放进其余人里排位，整体分布均匀（这几乎由排位本身保证，只能查出校正出错）；更有意义的是分组看：校正前各组平均分差得较多的评分，校正后差别缩小，但只有两个主成分，个别评分（如前列腺癌）组间仍差零点几个标准差，见下图和表。
+          用两位参考者把本程序的两条计算路径与 plink2 --score 对照，差别都小于百万分之几个标准差。把每位参考者当作新样本放进其余人里排位，整体分布均匀（这几乎由排位本身保证，只能查出校正出错）；更有意义的是分组看：校正前各组平均分差得较多的评分，校正后差别缩小；剩下的差别里有多少是偶然，写在下图下面。
         </li>
       </ul>
       <h4 className="prs-h4">每个评分能评估的权重</h4>
@@ -640,6 +670,7 @@ function Method({ a }: { a: PrsResponse }) {
       <h4 className="prs-h4">校正前后，五组参考人群的平均评分</h4>
       <PopLegend a={a} />
       <PopShift a={a} />
+      {chance ? <p className="r-note">{chance}</p> : null}
       <Collapsible summary="用表格看验证结果" level={4}>
         <ValidationTable a={a} />
       </Collapsible>
@@ -757,7 +788,7 @@ export default function Prs() {
       {data?.available ? (
         <Section id="prs-limits" title="这个结果不能说明什么">
           <ul className="anc-limits">
-            {PRS_LIMITS.map((t) => (
+            {prsLimits(data.reference?.n).map((t) => (
               <li key={t}>{t}</li>
             ))}
           </ul>

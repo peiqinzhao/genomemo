@@ -8,11 +8,13 @@ and their principal components), and plink2.
 2. Look each position up in 1000 Genomes. A position with more than one record there (a second
    allele, or an indel starting at the same base) is dropped: with a third allele around, "2 minus
    ALT dosage" is no longer the number of effect alleles of a reference person.
-3. Match alleles (model.match_alleles) and extract the matched sites for the East Asian founders of
-   the ancestry reference (same people, same order, so their stored principal components apply).
-4. Decide the palindromic SNVs with the founders' allele frequencies (model.palindromic_keep).
-5. Score the founders on every score; check the arithmetic against `plink2 --score` (exactness) and
-   place each founder against the others (calibration). Write prs_sites, prs_weights, prs_scores and
+3. Match alleles (model.match_alleles) and extract the matched sites for the East Asian reference
+   people of the ancestry reference (same people, same order, so their stored principal components
+   apply): founders by the pedigree file, with one of each pair of close relatives taken out by
+   `genomemo ancestry build` (ancestry/panel.py, `find_relatives`).
+4. Decide the palindromic SNVs with the reference people's allele frequencies (model.palindromic_keep).
+5. Score the reference people on every score; check the arithmetic against `plink2 --score`
+   (exactness) and place each of them against the others (calibration). Write prs_sites, prs_weights, prs_scores and
    keep the validation in the `sources` details of `prs_ref`.
 
 Every row of every score lands in exactly one category, and the counts with their share of the
@@ -21,6 +23,7 @@ score's total absolute weight are stored, so a score that matched badly is visib
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -34,6 +37,7 @@ import pyarrow.parquet as pq
 
 from .. import config, db
 from ..ancestry.panel import EAS_POPS, _plink2, kgp_dir, read_bed
+from ..ancestry.run import REFERENCE_PEOPLE, reference_is_current
 from ..config import DUCKDB_THREADS, physical_memory_gb
 from . import model
 from .panel import (
@@ -56,7 +60,7 @@ CATEGORIES = (
     "matched_same", "matched_flip", "matched_palindromic", "unmapped", "not_autosomal", "not_snv",
     "not_in_reference", "multi_record", "mismatch", "palindromic_no_frequency", "palindromic_disagree",
 )  # fmt: skip
-BLOCK = 50_000  # reference people x sites as float64: 512 x 50,000 x 8 bytes = 200 MB
+BLOCK = 50_000  # reference people x sites as float64: 500 x 50,000 x 8 bytes = 200 MB
 MIN_MATCHED_SHARE = 0.5  # below this something is wrong with names or builds, not with the score
 
 
@@ -67,6 +71,11 @@ def work() -> Path:
 def ref_prefix() -> Path:
     """The reference people's genotypes at the score sites (PLINK 1 files, beside the lake tables)."""
     return config.LAKE / "_prs" / "ref"
+
+
+def people_fingerprint(iids: list[str]) -> str:
+    """Which reference people, in which order: stored at build time, checked when a sample is run."""
+    return hashlib.sha1("\n".join(iids).encode()).hexdigest()
 
 
 def bed_blocks(prefix: Path, bed_rows: np.ndarray, cols: np.ndarray, step: int = BLOCK):
@@ -253,7 +262,9 @@ def build(keep_work: bool = False) -> dict[str, Any]:
     con = db.connect()
     if "ancestry_ref" not in db.lake_datasets():
         raise RuntimeError("the reference people come from the ancestry reference: run `genomemo ancestry build` first")
-    people = con.sql("SELECT iid, population, pc1, pc2 FROM ancestry_ref ORDER BY ref_order").pl()
+    if not reference_is_current(con):
+        raise RuntimeError("the ancestry reference was built by an earlier version: run `genomemo ancestry build` first")
+    people = con.sql(f"SELECT iid, population, pc1, pc2 {REFERENCE_PEOPLE}").pl()
     iids = people["iid"].to_list()
 
     frames = []
@@ -285,8 +296,10 @@ def build(keep_work: bool = False) -> dict[str, Any]:
     meta = db.META_DIR / "ancestry_ref.json"
     validation = {
         "panel_version": header["version"], "catalog_release": header["catalog_release"],
-        "reference": "1000 Genomes 30x, East Asian founders (CHB, CHS, CDX, JPT, KHV) of the ancestry reference",
+        "reference": ("1000 Genomes 30x, the East Asian reference people (CHB, CHS, CDX, JPT, KHV) of the ancestry "
+                      "reference: founders by the pedigree file, one of each pair of close relatives taken out"),
         "ancestry_reference_version": json.loads(meta.read_text()).get("version") if meta.exists() else None,
+        "reference_people_sha1": people_fingerprint(iids),
         **out["validation"], "excluded": excluded,
     }  # fmt: skip
     db.record_source(

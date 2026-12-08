@@ -163,6 +163,84 @@ def test_mitochondrial_sites_have_no_copy_count(sexcon):
     assert r["status"] == "hom" and r["copies"] is None and r["notes"] == ["outside the callable regions"]
 
 
+@pytest.fixture
+def hbacon(con):
+    """A variant at the stop codon of HBA2 written as homozygous, a heterozygous call beside it, and a
+    callable cluster. The `hba` table is added by each test."""
+    con.executemany(
+        "INSERT INTO calls VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("S1", "chr16", 173_598, "T", "C", "1/1", "hom", 2, False, 14, 40, 1.0, "PASS"),
+            ("S1", "chr16", 173_700, "G", "A", "0/1", "het", 1, False, 30, 99, 0.5, "PASS"),
+            ("S1", "chr16", 176_800, "C", "T", "1/1", "hom", 2, False, 30, 99, 1.0, "PASS"),
+        ],
+    )
+    con.execute("INSERT INTO callable VALUES ('S1', 'chr16', 160000, 190000)")
+    return con
+
+
+def hba_row(con, haplotypes, status="called"):
+    con.execute("CREATE TABLE hba (sample VARCHAR, status VARCHAR, genotype VARCHAR, haplotypes VARCHAR[])")
+    con.execute("INSERT INTO hba VALUES ('S1', ?, ?, ?)", [status, "/".join(haplotypes), haplotypes])
+
+
+def test_a_homozygous_call_opposite_an_alpha_globin_deletion_is_one_copy(hbacon):
+    hba_row(hbacon, ["-α3.7", "αα"])
+    g = one(hbacon, "S1", "chr16", 173_598, "T", "C")
+    assert (g["status"], g["dosage"], g["copies"], g["genotype"]) == ("hemi", 1, 1, "C")
+    assert g["confident"]  # the call is sound; what changes is how many copies it stands for
+    assert any("-α3.7" in n and "one copy" in n for n in g["notes"])
+    # HBA1 lies outside what -α3.7 takes on that chromosome: two copies, read as before
+    g = one(hbacon, "S1", "chr16", 176_800, "C", "T")
+    assert (g["status"], g["copies"], g["notes"]) == ("hom", 2, [])
+
+
+def test_reference_and_heterozygous_calls_follow_the_one_copy(hbacon):
+    hba_row(hbacon, ["--SEA", "αα"])
+    g = one(hbacon, "S1", "chr16", 173_650, "A", "G")
+    assert (g["status"], g["genotype"], g["copies"], g["confident"]) == ("hom_ref", "A", 1, True)
+    g = one(hbacon, "S1", "chr16", 173_700, "G", "A")
+    assert not g["confident"]
+    assert "heterozygous call where this sample has one copy (possible artefact)" in g["notes"]
+    assert one(hbacon, "S1", "chr16", 176_800, "C", "T")["status"] == "hemi"  # --SEA takes HBA1 too
+
+
+def test_a_stretch_both_chromosomes_lack_is_never_reference(hbacon):
+    hba_row(hbacon, ["-α3.7", "--SEA"])
+    g = one(hbacon, "S1", "chr16", 173_650, "A", "G")
+    assert (g["status"], g["copies"], g["confident"]) == ("unknown", 0, False)
+    g = one(hbacon, "S1", "chr16", 173_598, "T", "C")
+    assert not g["confident"] and any("no copy of this stretch" in n for n in g["notes"])
+
+
+@pytest.mark.parametrize("change", ["no_table", "low_confidence", "no_deletion"])
+def test_without_a_called_deletion_the_cluster_is_read_as_two_copies(hbacon, change):
+    if change == "low_confidence":
+        hba_row(hbacon, ["-α3.7", "αα"], status="low_confidence")
+    elif change == "no_deletion":
+        hba_row(hbacon, ["αα", "αα"])
+    g = one(hbacon, "S1", "chr16", 173_598, "T", "C")
+    assert (g["status"], g["copies"], g["notes"]) == ("hom", 2, [])
+
+
+def test_a_gene_s_variant_list_reads_the_same_one_copy(hbacon):
+    from genomemo.queries import gene_variants
+
+    hbacon.execute("ALTER TABLE calls ADD COLUMN vtype VARCHAR")
+    hbacon.execute("ALTER TABLE calls ADD COLUMN in_callable BOOLEAN")
+    hbacon.execute("""CREATE TABLE csq (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, gene VARCHAR, consequence VARCHAR,
+                      impact VARCHAR, aa_change VARCHAR, dna_change VARCHAR, transcript_id VARCHAR)""")
+    hbacon.execute("INSERT INTO csq VALUES ('chr16', 173598, 'T', 'C', 'HBA2', 'stop_lost', 'HIGH', NULL, NULL, 'T1')")
+    hbacon.execute("""CREATE TABLE clinvar (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, rsid VARCHAR, sig VARCHAR,
+                      stars INTEGER, conditions VARCHAR, variation_id INTEGER)""")
+    hba2 = {"symbol": "HBA2", "chrom": "chr16", "start_pos": 172_021, "end_pos": 173_910}
+    (v,) = gene_variants(hbacon, hba2, "S1")  # no table hba: the VCF's "homozygous" stands
+    assert v["zygosity"] == "hom" and "opposite_deletion" not in v
+    hba_row(hbacon, ["-α4.2", "αα"])
+    (v,) = gene_variants(hbacon, hba2, "S1")
+    assert (v["zygosity"], v["opposite_deletion"]) == ("hemi", "-α4.2")
+
+
 def test_copies_follow_sex_chromosome_and_par():
     from genomemo.config import expected_copies
 

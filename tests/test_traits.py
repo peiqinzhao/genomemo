@@ -176,6 +176,76 @@ def test_apoe_double_het_is_ambiguous_and_says_so(panel):
     assert any("相位未知" in n for n in r.notes)
 
 
+APOE_SITES = [("chr19", 1000, "T", "C"), ("chr19", 1138, "C", "T")]
+THREE_SITES = [("chr7", 300, "C", "G"), ("chr7", 200, "G", "A"), ("chr7", 100, "T", "C")]
+
+
+def ph(site, *, reads=None, vcf=None) -> dict:
+    """One row of `phasing.lookup`: (copy that carries the ALT, phase set) by the reads and by the VCF."""
+    chrom, pos, ref, alt = site
+    return {"chrom": chrom, "pos": pos, "ref": ref, "alt": alt,
+            "read_hap": reads[0] if reads else None, "read_set": reads[1] if reads else None,
+            "vcf_hap": vcf[0] if vcf else None, "vcf_set": vcf[1] if vcf else None}  # fmt: skip
+
+
+def test_phase_settles_a_double_heterozygote(panel):
+    both, (s1, s2) = [g("het"), g("het")], APOE_SITES
+    trans = evaluate_entry(panel.entry("apoe_like"), both, phase=[ph(s1, reads=(0, 1000)), ph(s2, reads=(1, 1000))])
+    assert (trans.status, trans.diplotype, trans.confident) == ("read", "e2/e4", True)
+    assert any("原始测序读段" in n for n in trans.notes)
+    cis = evaluate_entry(panel.entry("apoe_like"), both, phase=[ph(s1, vcf=(1, 7)), ph(s2, vcf=(1, 7))])
+    assert (cis.status, cis.diplotype) == ("read", "e1/e3") and any("变异列表自带的相位信息" in n for n in cis.notes)
+    # both sources, the same answer: read, and credited to the VCF's own phase
+    same = evaluate_entry(panel.entry("apoe_like"), both, phase=[ph(s1, vcf=(1, 7), reads=(0, 1000)), ph(s2, vcf=(1, 7), reads=(0, 1000))])  # fmt: skip
+    assert (same.status, same.diplotype) == ("read", "e1/e3")
+
+
+S1, S2 = APOE_SITES
+
+
+@pytest.mark.parametrize("phase", [
+    None,
+    [None, None],
+    [ph(S1), ph(S2)],                                           # neither source phases them
+    [ph(S1, reads=(0, 1000)), ph(S2)],                          # one allele not phased
+    [ph(S1, reads=(0, 1000)), ph(S2, reads=(1, 1138))],         # two phase sets
+    [ph(S1, reads=(0, 1000)), ph(S2, vcf=(1, 1000))],           # one allele by the reads, the other by the VCF
+    [ph(S1, reads=(0, 1000), vcf=(1, 7)), ph(S2, reads=(1, 1000), vcf=(1, 7))],  # the two sources disagree
+])  # fmt: skip
+def test_phase_that_does_not_cover_every_heterozygous_site_changes_nothing(panel, phase):
+    r = evaluate_entry(panel.entry("apoe_like"), [g("het"), g("het")], phase=phase)
+    assert (r.status, r.diplotype) == ("ambiguous", "e1/e3 | e2/e4")
+    assert not any("没有采用" in n for n in r.notes)
+
+
+@pytest.mark.parametrize("second", [
+    ("chr19", 1500, "C", "T"),   # two SNVs 500 bases apart: beyond where read-backed phase is relied on
+    ("chr19", 1138, "CA", "C"),  # a deletion: the reads place it on the wrong copy too often
+])  # fmt: skip
+def test_read_backed_phase_of_a_pair_it_often_gets_wrong_is_noted_and_not_used(panel, second):
+    phase = [ph(S1, reads=(0, 1000)), ph(second, reads=(1, 1000))]
+    r = evaluate_entry(panel.entry("apoe_like"), [g("het"), g("het")], phase=phase)
+    assert (r.status, r.diplotype, r.confident) == ("ambiguous", "e1/e3 | e2/e4", False)
+    assert any("没有采用" in n for n in r.notes)
+    # the VCF's own phase of the same pair is used: the caller phased what it assembled together
+    vcf = [ph(S1, vcf=(0, 9)), ph(second, vcf=(1, 9))]
+    assert evaluate_entry(panel.entry("apoe_like"), [g("het"), g("het")], phase=vcf).status == "read"
+
+
+def test_phase_replaces_the_assumption_in_a_three_site_rule(panel):
+    three = [g("het"), g("het"), g("het")]
+    r = evaluate_entry(panel.entry("three"), three, phase=[ph(s, reads=(h, 100)) for s, h in zip(THREE_SITES, (0, 1, 0))])
+    assert (r.status, r.diplotype) == ("read", "PAV/AVI") and not any("罕见单倍型" in n for n in r.notes)
+    # the reads put all three ALT alleles on one copy: a haplotype the panel does not list, so no reading
+    odd = evaluate_entry(panel.entry("three"), three, phase=[ph(s, reads=(0, 100)) for s in THREE_SITES])
+    assert (odd.status, odd.confident, odd.diplotype) == ("other_haplotype", False, None)
+
+
+def test_phase_is_not_needed_and_not_used_with_one_heterozygous_site(panel):
+    r = evaluate_entry(panel.entry("apoe_like"), [g("het"), g("hom_ref")], phase=[ph(S1, reads=(0, 1000)), ph(S2)])
+    assert r.status == "read" and not any("相位" in n for n in r.notes)
+
+
 def test_ambiguous_without_panel_text_lists_candidates(panel):
     r = evaluate_entry(panel.entry("noambig"), [g("het"), g("het")])
     assert r.status == "ambiguous" and r.confident is False

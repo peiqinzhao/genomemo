@@ -1,0 +1,949 @@
+# Carrier-screening gene list: the ACMG Tier 3 recommendation, read gene by gene with `genomemo carrier run`.
+#
+# Sample-independent and holds no genotype. Loader and checks: src/genomemo/carrier.py (`load_panel`,
+# `genomemo carrier validate`): 97 autosomal recessive genes (Tables 1-5) and 16 X-linked genes (Table 6),
+# 113 in all, every symbol present in the `genes` table (Ensembl 116, HGNC symbols), X-linked genes on chrX
+# and the others not.
+#
+# Source
+#   Gregg AR, Aarabi M, Klugman S, et al. Screening for autosomal recessive and X-linked conditions during
+#   pregnancy and preconception: a practice resource of the American College of Medical Genetics and Genomics
+#   (ACMG). Genet Med 2021;23(10):1793-1806. PMID 34285390, PMC8488021, doi:10.1038/s41436-021-01203-z.
+#   Erratum: Genet Med 2021;23(10):2015, PMID 34453133 (PMC8776567). It corrects the wording of several
+#   recommendations (X-linked screening is offered to people with two X chromosomes) and the supplement; it
+#   does not change Tables 1-6.
+#
+# How it was read (2026-12-08)
+#   Full text: the PubMed Central JATS XML of the author manuscript (NIHMS1731111), fetched by PMCID through
+#   NCBI E-utilities; Tables 1-6 parsed cell by cell with citation superscripts removed. Second reading: the
+#   NCBI BioC JSON of the same article (a separate NCBI service that converts the tables itself). The two
+#   readings agree on every gene, table and cell, and give 19 + 19 + 25 + 23 + 11 = 97 genes in Tables 1-5 and
+#   16 in Table 6, the numbers the text states ("97 autosomal recessive genes", "16 genes" X-linked). The
+#   publisher's PDF and HTML could not be fetched (bot challenge) and were not read; the supplement (Table S1)
+#   was not read either. Scripts and both readings: data/results/carrier_validation/ (not in git).
+#
+# Fields
+#   symbol          current HGNC symbol, as in the `genes` table
+#   paper_symbol    only where the paper prints an older symbol: GBA (now GBA1, HGNC:4177) and G6PC (now G6PC1,
+#                   HGNC:4056); both resolved through HGNC's previous-symbol search, and the OMIM gene numbers
+#                   the paper prints (606463, 613742) match HGNC's records of the new symbols
+#   table           1-4 autosomal recessive by the paper's maximum carrier frequency (>= 1/50, 1/50-1/100,
+#                   1/100-1/150, 1/150-1/200); 5 autosomal recessive genes added outside those criteria; 6 X-linked
+#   inheritance     AR (Tables 1-5) | XL (Table 6), as the table a gene is in says
+#   omim_gene, omim_phenotypes, conditions
+#                   as printed. Two cells hold two conditions without a separator and are split here at the
+#                   boundary their two OMIM phenotype numbers mark (HBB, CHRNE); two conditions printed across
+#                   two rows are joined (SMN1, RPGR).
+#   condition_zh    this project's Chinese name for the page; the English as printed is the source. ALDOB is
+#                   printed "Hereditary fructosuria"; its OMIM phenotype 229600 and GenCC both name hereditary
+#                   fructose intolerance, which the Chinese name follows.
+#   paper_frequency the paper's own carrier-frequency column, quoted as printed: kind max_gnomad = Tables 1-4,
+#                   "Maximum carrier frequency" (from gnomAD, in whichever population it is highest; not an East
+#                   Asian figure); kind published = Table 5, "Published carrier frequency" with the population
+#                   the paper names (SEA South East Asian, PR Puerto Rican, AJ Ashkenazi Jewish). "U" for HBA1 and
+#                   HBA2: no figure for the general US population (Table 5, footnote c). Table 6 gives none.
+#                   Shown only as the paper's number; never used to compute a residual risk.
+
+schema: 1
+version: "2026.12.08"
+source:
+  citation: "Gregg AR et al. Genet Med 2021;23(10):1793-1806 (ACMG practice resource), Tier 3"
+  pmid: 34285390
+  pmcid: PMC8488021
+  doi: 10.1038/s41436-021-01203-z
+  erratum_pmid: 34453133
+  tables: "Tables 1-5 (autosomal recessive), Table 6 (X-linked)"
+  read: "full text (PMC JATS XML of the author manuscript), second reading from NCBI BioC; 2026-12-08"
+counts: {autosomal_recessive: 97, x_linked: 16, total: 113}
+
+genes:
+  - symbol: HBB
+    table: 1
+    inheritance: AR
+    omim_gene: 141900
+    omim_phenotypes: [603903, 613985]
+    conditions: ["Sickle cell anemia", "β-thalassemia"]
+    condition_zh: "镰状细胞贫血；β-地中海贫血"
+    paper_frequency: {value: "0.119837", kind: max_gnomad}
+  - symbol: XPC
+    table: 1
+    inheritance: AR
+    omim_gene: 613208
+    omim_phenotypes: [278720]
+    conditions: ["Xeroderma pigmentosum"]
+    condition_zh: "着色性干皮病"
+    paper_frequency: {value: "0.050885", kind: max_gnomad}
+  - symbol: TYR
+    table: 1
+    inheritance: AR
+    omim_gene: 606933
+    omim_phenotypes: [203100, 606952]
+    conditions: ["Oculocutaneous albinism type 1A and 1B"]
+    condition_zh: "眼皮肤白化病 1A 型和 1B 型"
+    paper_frequency: {value: "0.049337", kind: max_gnomad}
+  - symbol: CYP21A2
+    table: 1
+    inheritance: AR
+    omim_gene: 613815
+    omim_phenotypes: [201910]
+    conditions: ["Congenital adrenal hyperplasia due to 21-hydroxylase deficiency"]
+    condition_zh: "21-羟化酶缺乏所致的先天性肾上腺皮质增生症"
+    paper_frequency: {value: "0.048459", kind: max_gnomad}
+  - symbol: PAH
+    table: 1
+    inheritance: AR
+    omim_gene: 612349
+    omim_phenotypes: [261600]
+    conditions: ["Phenylketonuria"]
+    condition_zh: "苯丙酮尿症"
+    paper_frequency: {value: "0.046068", kind: max_gnomad}
+  - symbol: CFTR
+    table: 1
+    inheritance: AR
+    omim_gene: 602421
+    omim_phenotypes: [219700]
+    conditions: ["Cystic fibrosis"]
+    condition_zh: "囊性纤维化"
+    paper_frequency: {value: "0.040972", kind: max_gnomad}
+  - symbol: TNXB
+    table: 1
+    inheritance: AR
+    omim_gene: 600985
+    omim_phenotypes: [606408]
+    conditions: ["Ehlers–Danlos-like syndrome due to tenascin-X deficiency"]
+    condition_zh: "腱生蛋白 X 缺乏所致的类埃勒斯-当洛斯综合征"
+    paper_frequency: {value: "0.035134", kind: max_gnomad}
+  - symbol: HEXA
+    table: 1
+    inheritance: AR
+    omim_gene: 606869
+    omim_phenotypes: [272800]
+    conditions: ["Tay–Sachs disease"]
+    condition_zh: "泰-萨克斯病"
+    paper_frequency: {value: "0.033146", kind: max_gnomad}
+  - symbol: GJB2
+    table: 1
+    inheritance: AR
+    omim_gene: 121011
+    omim_phenotypes: [220290, 601544]
+    conditions: ["Nonsyndromic hearing loss recessive 1A", "Nonsyndromic hearing loss dominant 3A"]
+    condition_zh: "非综合征型耳聋（隐性 1A 型；显性 3A 型）"
+    paper_frequency: {value: "0.026200", kind: max_gnomad}
+  - symbol: DHCR7
+    table: 1
+    inheritance: AR
+    omim_gene: 602858
+    omim_phenotypes: [270400]
+    conditions: ["Smith–Lemli–Opitz syndrome"]
+    condition_zh: "史-莱-奥综合征（Smith-Lemli-Opitz 综合征）"
+    paper_frequency: {value: "0.023709", kind: max_gnomad}
+  - symbol: ATP7B
+    table: 1
+    inheritance: AR
+    omim_gene: 277900
+    omim_phenotypes: [606882]
+    conditions: ["Wilson disease"]
+    condition_zh: "肝豆状核变性（威尔逊病）"
+    paper_frequency: {value: "0.021983", kind: max_gnomad}
+  - symbol: ASPA
+    table: 1
+    inheritance: AR
+    omim_gene: 608034
+    omim_phenotypes: [271900]
+    conditions: ["Canavan disease"]
+    condition_zh: "卡纳万病"
+    paper_frequency: {value: "0.019856", kind: max_gnomad}
+  - symbol: ACADM
+    table: 1
+    inheritance: AR
+    omim_gene: 607008
+    omim_phenotypes: [201450]
+    conditions: ["Medium-chain acyl-coenzyme A dehydrogenase deficiency"]
+    condition_zh: "中链酰基辅酶 A 脱氢酶缺乏症"
+    paper_frequency: {value: "0.016583", kind: max_gnomad}
+  - symbol: NPHS1
+    table: 1
+    inheritance: AR
+    omim_gene: 602716
+    omim_phenotypes: [256300]
+    conditions: ["Finnish congenital nephrotic syndrome"]
+    condition_zh: "芬兰型先天性肾病综合征"
+    paper_frequency: {value: "0.015994", kind: max_gnomad}
+  - symbol: PMM2
+    table: 1
+    inheritance: AR
+    omim_gene: 601785
+    omim_phenotypes: [212065]
+    conditions: ["Carbohydrate-deficient glycoprotein syndrome type Ia"]
+    condition_zh: "先天性糖基化障碍 Ia 型"
+    paper_frequency: {value: "0.015877", kind: max_gnomad}
+  - symbol: FKTN
+    table: 1
+    inheritance: AR
+    omim_gene: 607440
+    omim_phenotypes: [611615, 253800]
+    conditions: ["Cardiomyopathy, dilated, 1X", "Walker–Warburg congenital muscular dystrophy"]
+    condition_zh: "扩张型心肌病 1X 型；Walker-Warburg 型先天性肌营养不良"
+    paper_frequency: {value: "0.015660", kind: max_gnomad}
+  - symbol: SLC26A4
+    table: 1
+    inheritance: AR
+    omim_gene: 605646
+    omim_phenotypes: [600791, 274600]
+    conditions: ["Deafness autosomal recessive 4", "Pendred syndrome"]
+    condition_zh: "常染色体隐性耳聋 4 型；Pendred 综合征"
+    paper_frequency: {value: "0.015422", kind: max_gnomad}
+  - symbol: ERCC2
+    table: 1
+    inheritance: AR
+    omim_gene: 126340
+    omim_phenotypes: [610756, 601675]
+    conditions: ["Cerebrooculofacioskeletal syndrome 2", "Trichothiodystrophy 1, photosensitive"]
+    condition_zh: "脑-眼-面-骨骼综合征 2 型；光敏性毛发硫营养不良 1 型"
+    paper_frequency: {value: "0.015255", kind: max_gnomad}
+  - symbol: DYNC2H1
+    table: 1
+    inheritance: AR
+    omim_gene: 603297
+    omim_phenotypes: [613091]
+    conditions: ["Short-rib thoracic dysplasia 3 with or without polydactyly"]
+    condition_zh: "短肋胸廓发育不良 3 型（伴或不伴多指）"
+    paper_frequency: {value: "0.014817", kind: max_gnomad}
+  - symbol: CEP290
+    table: 2
+    inheritance: AR
+    omim_gene: 610142
+    omim_phenotypes: [610188, 611755]
+    conditions: ["Joubert syndrome 5", "Leber congenital amaurosis 10"]
+    condition_zh: "Joubert 综合征 5 型；Leber 先天性黑矇 10 型"
+    paper_frequency: {value: "0.014422", kind: max_gnomad}
+  - symbol: GBE1
+    table: 2
+    inheritance: AR
+    omim_gene: 607839
+    omim_phenotypes: [232500, 263570]
+    conditions: ["Glycogen storage disease, type IV", "GBE1-related disorders"]
+    condition_zh: "糖原贮积症 IV 型及其他 GBE1 相关疾病"
+    paper_frequency: {value: "0.013799", kind: max_gnomad}
+  - symbol: GAA
+    table: 2
+    inheritance: AR
+    omim_gene: 606800
+    omim_phenotypes: [232300]
+    conditions: ["Glycogen storage disease, type II (Pompe disease)"]
+    condition_zh: "糖原贮积症 II 型（庞贝病）"
+    paper_frequency: {value: "0.013565", kind: max_gnomad}
+  - symbol: CHRNE
+    table: 2
+    inheritance: AR
+    omim_gene: 100725
+    omim_phenotypes: [100725]
+    conditions: ["Myasthenic syndrome, congenital, 4A, slow-channel", "Myasthenic syndrome, congenital, 4B, fast-channel"]
+    condition_zh: "先天性肌无力综合征 4A 型（慢通道）；4B 型（快通道）"
+    paper_frequency: {value: "0.013526", kind: max_gnomad}
+  - symbol: G6PC1
+    paper_symbol: G6PC
+    table: 2
+    inheritance: AR
+    omim_gene: 613742
+    omim_phenotypes: [232200]
+    conditions: ["Glycogen storage disease type IA"]
+    condition_zh: "糖原贮积症 Ia 型"
+    paper_frequency: {value: "0.013401", kind: max_gnomad}
+  - symbol: OCA2
+    table: 2
+    inheritance: AR
+    omim_gene: 611409
+    omim_phenotypes: [203200]
+    conditions: ["Oculocutaneous albinism brown and type II"]
+    condition_zh: "眼皮肤白化病 II 型（及棕色型）"
+    paper_frequency: {value: "0.013113", kind: max_gnomad}
+  - symbol: COL7A1
+    table: 2
+    inheritance: AR
+    omim_gene: 120120
+    omim_phenotypes: [226600]
+    conditions: ["Recessive dystrophic epidermolysis bullosa"]
+    condition_zh: "隐性营养不良型大疱性表皮松解症"
+    paper_frequency: {value: "0.012995", kind: max_gnomad}
+  - symbol: ABCC8
+    table: 2
+    inheritance: AR
+    omim_gene: 600509
+    omim_phenotypes: [618857]
+    conditions: ["Diabetes mellitus, permanent neonatal 3"]
+    condition_zh: "永久性新生儿糖尿病 3 型"
+    paper_frequency: {value: "0.012242", kind: max_gnomad}
+  - symbol: ALDOB
+    table: 2
+    inheritance: AR
+    omim_gene: 612724
+    omim_phenotypes: [229600]
+    conditions: ["Hereditary fructosuria"]
+    condition_zh: "遗传性果糖不耐受"
+    paper_frequency: {value: "0.012119", kind: max_gnomad}
+  - symbol: FANCC
+    table: 2
+    inheritance: AR
+    omim_gene: 613899
+    omim_phenotypes: [227645]
+    conditions: ["Fanconi anemia, complementation group C"]
+    condition_zh: "范可尼贫血 C 组"
+    paper_frequency: {value: "0.011992", kind: max_gnomad}
+  - symbol: GRIP1
+    table: 2
+    inheritance: AR
+    omim_gene: 604597
+    omim_phenotypes: [617667]
+    conditions: ["Fraser syndrome"]
+    condition_zh: "Fraser 综合征"
+    paper_frequency: {value: "0.011989", kind: max_gnomad}
+  - symbol: BCKDHB
+    table: 2
+    inheritance: AR
+    omim_gene: 248611
+    omim_phenotypes: [245600]
+    conditions: ["Maple syrup urine disease"]
+    condition_zh: "枫糖尿症"
+    paper_frequency: {value: "0.011760", kind: max_gnomad}
+  - symbol: ANO10
+    table: 2
+    inheritance: AR
+    omim_gene: 613726
+    omim_phenotypes: [613728]
+    conditions: ["Spinocerebellar ataxia 10"]
+    condition_zh: "脊髓小脑共济失调 10 型（隐性）"
+    paper_frequency: {value: "0.010781", kind: max_gnomad}
+  - symbol: NAGA
+    table: 2
+    inheritance: AR
+    omim_gene: 104170
+    omim_phenotypes: [609241]
+    conditions: ["Schindler disease, type 1", "Schindler disease, type 3"]
+    condition_zh: "Schindler 病 1 型、3 型"
+    paper_frequency: {value: "0.010637", kind: max_gnomad}
+  - symbol: SMPD1
+    table: 2
+    inheritance: AR
+    omim_gene: 607608
+    omim_phenotypes: [257200, 607616]
+    conditions: ["Niemann–Pick disease, type A", "Niemann–Pick disease, type B"]
+    condition_zh: "尼曼-匹克病 A 型、B 型"
+    paper_frequency: {value: "0.010259", kind: max_gnomad}
+  - symbol: USH2A
+    table: 2
+    inheritance: AR
+    omim_gene: 608400
+    omim_phenotypes: [276901]
+    conditions: ["Usher syndrome, type 2A"]
+    condition_zh: "Usher 综合征 2A 型"
+    paper_frequency: {value: "0.010203", kind: max_gnomad}
+  - symbol: MMUT
+    table: 2
+    inheritance: AR
+    omim_gene: 609058
+    omim_phenotypes: [251000]
+    conditions: ["Methylmalonic aciduria–methylmalonyl–CoA mutase deficiency"]
+    condition_zh: "甲基丙二酸尿症（甲基丙二酰辅酶 A 变位酶缺乏）"
+    paper_frequency: {value: "0.009999", kind: max_gnomad}
+  - symbol: CPT2
+    table: 2
+    inheritance: AR
+    omim_gene: 600650
+    omim_phenotypes: [600649, 608836]
+    conditions: ["Carnitine palmitoyltransferase II deficiency, infantile", "Carnitine palmitoyltransferase II deficiency, lethal neonatal"]
+    condition_zh: "肉碱棕榈酰转移酶 II 缺乏症（婴儿型；致死性新生儿型）"
+    paper_frequency: {value: "0.009742", kind: max_gnomad}
+  - symbol: AHI1
+    table: 2
+    inheritance: AR
+    omim_gene: 608894
+    omim_phenotypes: [608629]
+    conditions: ["Joubert syndrome 3"]
+    condition_zh: "Joubert 综合征 3 型"
+    paper_frequency: {value: "0.009740", kind: max_gnomad}
+  - symbol: DHDDS
+    table: 3
+    inheritance: AR
+    omim_gene: 608172
+    omim_phenotypes: [613861]
+    conditions: ["Congenital disorder of glycosylation type 1", "Retinitis pigmentosa 59"]
+    condition_zh: "先天性糖基化障碍 I 型；视网膜色素变性 59 型"
+    paper_frequency: {value: "0.009340", kind: max_gnomad}
+  - symbol: SLC19A3
+    table: 3
+    inheritance: AR
+    omim_gene: 606152
+    omim_phenotypes: [607483]
+    conditions: ["Basal ganglia disease, biotin-responsive"]
+    condition_zh: "生物素反应性基底节病"
+    paper_frequency: {value: "0.009163", kind: max_gnomad}
+  - symbol: GALT
+    table: 3
+    inheritance: AR
+    omim_gene: 606999
+    omim_phenotypes: [230400]
+    conditions: ["Galactosemia"]
+    condition_zh: "半乳糖血症"
+    paper_frequency: {value: "0.009132", kind: max_gnomad}
+  - symbol: CYP11A1
+    table: 3
+    inheritance: AR
+    omim_gene: 118485
+    omim_phenotypes: [613743]
+    conditions: ["Adrenal insufficiency, congenital, with 46, XY sex reversal, partial or complete"]
+    condition_zh: "先天性肾上腺皮质功能不全（伴部分或完全的 46,XY 性反转）"
+    paper_frequency: {value: "0.008771", kind: max_gnomad}
+  - symbol: TF
+    table: 3
+    inheritance: AR
+    omim_gene: 190000
+    omim_phenotypes: [209300]
+    conditions: ["Atransferrinemia"]
+    condition_zh: "无转铁蛋白血症"
+    paper_frequency: {value: "0.008615", kind: max_gnomad}
+  - symbol: MMACHC
+    table: 3
+    inheritance: AR
+    omim_gene: 609831
+    omim_phenotypes: [277400]
+    conditions: ["Methylmalonic aciduria with homocystinuria cblC type"]
+    condition_zh: "甲基丙二酸尿症合并同型半胱氨酸尿症（cblC 型）"
+    paper_frequency: {value: "0.008610", kind: max_gnomad}
+  - symbol: ABCA3
+    table: 3
+    inheritance: AR
+    omim_gene: 601615
+    omim_phenotypes: [610921]
+    conditions: ["Surfactant metabolism dysfunction, pulmonary 3"]
+    condition_zh: "肺表面活性物质代谢障碍 3 型"
+    paper_frequency: {value: "0.008587", kind: max_gnomad}
+  - symbol: GBA1
+    paper_symbol: GBA
+    table: 3
+    inheritance: AR
+    omim_gene: 606463
+    omim_phenotypes: [230800, 230900]
+    conditions: ["Gaucher disease, type I", "Gaucher disease, type II"]
+    condition_zh: "戈谢病 I 型、II 型"
+    paper_frequency: {value: "0.008572", kind: max_gnomad}
+  - symbol: MCOLN1
+    table: 3
+    inheritance: AR
+    omim_gene: 605248
+    omim_phenotypes: [252650]
+    conditions: ["Mucolipidosis type IV"]
+    condition_zh: "黏脂贮积症 IV 型"
+    paper_frequency: {value: "0.008531", kind: max_gnomad}
+  - symbol: GNPTAB
+    table: 3
+    inheritance: AR
+    omim_gene: 607840
+    omim_phenotypes: [252500, 252600]
+    conditions: ["Mucolipidosis type II alpha/beta", "Mucolipidosis type III alpha/beta"]
+    condition_zh: "黏脂贮积症 II α/β 型、III α/β 型"
+    paper_frequency: {value: "0.008454", kind: max_gnomad}
+  - symbol: AGA
+    table: 3
+    inheritance: AR
+    omim_gene: 613228
+    omim_phenotypes: [208400]
+    conditions: ["Aspartylglucosaminuria"]
+    condition_zh: "天冬氨酰葡糖胺尿症"
+    paper_frequency: {value: "0.008364", kind: max_gnomad}
+  - symbol: PCDH15
+    table: 3
+    inheritance: AR
+    omim_gene: 605514
+    omim_phenotypes: [609533, 602083]
+    conditions: ["Deafness, autosomal recessive 23", "Usher syndrome, type 1F"]
+    condition_zh: "常染色体隐性耳聋 23 型；Usher 综合征 1F 型"
+    paper_frequency: {value: "0.008330", kind: max_gnomad}
+  - symbol: FAH
+    table: 3
+    inheritance: AR
+    omim_gene: 613871
+    omim_phenotypes: [276700]
+    conditions: ["Tyrosinemia type I"]
+    condition_zh: "酪氨酸血症 I 型"
+    paper_frequency: {value: "0.007716", kind: max_gnomad}
+  - symbol: AIRE
+    table: 3
+    inheritance: AR
+    omim_gene: 607358
+    omim_phenotypes: [240300]
+    conditions: ["Autoimmune polyendocrinopathy syndrome type I"]
+    condition_zh: "自身免疫性多内分泌腺病综合征 I 型"
+    paper_frequency: {value: "0.007664", kind: max_gnomad}
+  - symbol: BBS2
+    table: 3
+    inheritance: AR
+    omim_gene: 606151
+    omim_phenotypes: [615981, 616562]
+    conditions: ["Bardet–Biedl syndrome 2", "Retinitis pigmentosa 74"]
+    condition_zh: "Bardet-Biedl 综合征 2 型；视网膜色素变性 74 型"
+    paper_frequency: {value: "0.007501", kind: max_gnomad}
+  - symbol: CYP27A1
+    table: 3
+    inheritance: AR
+    omim_gene: 606530
+    omim_phenotypes: [213700]
+    conditions: ["Cerebrotendinous xanthomatosis"]
+    condition_zh: "脑腱黄瘤病"
+    paper_frequency: {value: "0.007399", kind: max_gnomad}
+  - symbol: CCDC88C
+    table: 3
+    inheritance: AR
+    omim_gene: 611204
+    omim_phenotypes: [236600]
+    conditions: ["Congenital hydrocephalus 1"]
+    condition_zh: "先天性脑积水 1 型"
+    paper_frequency: {value: "0.007282", kind: max_gnomad}
+  - symbol: FMO3
+    table: 3
+    inheritance: AR
+    omim_gene: 136132
+    omim_phenotypes: [602079]
+    conditions: ["Trimethylaminuria"]
+    condition_zh: "三甲基胺尿症"
+    paper_frequency: {value: "0.007190", kind: max_gnomad}
+  - symbol: TMEM216
+    table: 3
+    inheritance: AR
+    omim_gene: 613277
+    omim_phenotypes: [608091, 603194]
+    conditions: ["Joubert syndrome 2", "Meckel syndrome 2"]
+    condition_zh: "Joubert 综合征 2 型；Meckel 综合征 2 型"
+    paper_frequency: {value: "0.007107", kind: max_gnomad}
+  - symbol: CNGB3
+    table: 3
+    inheritance: AR
+    omim_gene: 605080
+    omim_phenotypes: [262300]
+    conditions: ["Achromatopsia 3"]
+    condition_zh: "全色盲 3 型"
+    paper_frequency: {value: "0.006849", kind: max_gnomad}
+  - symbol: MCPH1
+    table: 3
+    inheritance: AR
+    omim_gene: 607117
+    omim_phenotypes: [651200]
+    conditions: ["Primary microcephaly 1, recessive"]
+    condition_zh: "原发性小头畸形 1 型（隐性）"
+    paper_frequency: {value: "0.006822", kind: max_gnomad}
+  - symbol: SLC37A4
+    table: 3
+    inheritance: AR
+    omim_gene: 602671
+    omim_phenotypes: [232220, 232240]
+    conditions: ["Glycogen storage disease Ib", "Glycogen storage disease Ic"]
+    condition_zh: "糖原贮积症 Ib 型、Ic 型"
+    paper_frequency: {value: "0.006748", kind: max_gnomad}
+  - symbol: PRF1
+    table: 3
+    inheritance: AR
+    omim_gene: 170280
+    omim_phenotypes: [603553]
+    conditions: ["Hemophagocytic lymphohistiocytosis, familial, 2"]
+    condition_zh: "家族性噬血细胞性淋巴组织细胞增生症 2 型"
+    paper_frequency: {value: "0.006734", kind: max_gnomad}
+  - symbol: SCO2
+    table: 3
+    inheritance: AR
+    omim_gene: 604272
+    omim_phenotypes: [604377]
+    conditions: ["Mitochondrial complex IV deficiency, nuclear type 2"]
+    condition_zh: "线粒体复合物 IV 缺乏症（核基因 2 型）"
+    paper_frequency: {value: "0.006671", kind: max_gnomad}
+  - symbol: AGXT
+    table: 3
+    inheritance: AR
+    omim_gene: 604285
+    omim_phenotypes: [259900]
+    conditions: ["Hyperoxaluria, primary type I"]
+    condition_zh: "原发性高草酸尿症 I 型"
+    paper_frequency: {value: "0.006648", kind: max_gnomad}
+  - symbol: ACADVL
+    table: 4
+    inheritance: AR
+    omim_gene: 609575
+    omim_phenotypes: [201475]
+    conditions: ["Very long chain acyl-CoA dehydrogenase deficiency"]
+    condition_zh: "极长链酰基辅酶 A 脱氢酶缺乏症"
+    paper_frequency: {value: "0.006419", kind: max_gnomad}
+  - symbol: ASL
+    table: 4
+    inheritance: AR
+    omim_gene: 608310
+    omim_phenotypes: [207900]
+    conditions: ["Argininosuccinate aciduria"]
+    condition_zh: "精氨酰琥珀酸尿症"
+    paper_frequency: {value: "0.006190", kind: max_gnomad}
+  - symbol: EVC2
+    table: 4
+    inheritance: AR
+    omim_gene: 607261
+    omim_phenotypes: [225500]
+    conditions: ["Chondroectodermal dysplasia"]
+    condition_zh: "软骨外胚层发育不良"
+    paper_frequency: {value: "0.006083", kind: max_gnomad}
+  - symbol: ARSA
+    table: 4
+    inheritance: AR
+    omim_gene: 607574
+    omim_phenotypes: [250100]
+    conditions: ["Metachromatic leukodystrophy"]
+    condition_zh: "异染性脑白质营养不良"
+    paper_frequency: {value: "0.005986", kind: max_gnomad}
+  - symbol: MVK
+    table: 4
+    inheritance: AR
+    omim_gene: 251170
+    omim_phenotypes: [260920, 610377]
+    conditions: ["Hyper-IgD syndrome", "Mevalonic aciduria"]
+    condition_zh: "高 IgD 综合征；甲羟戊酸尿症"
+    paper_frequency: {value: "0.005966", kind: max_gnomad}
+  - symbol: PKHD1
+    table: 4
+    inheritance: AR
+    omim_gene: 606702
+    omim_phenotypes: [263200]
+    conditions: ["Autosomal recessive polycystic kidney disease"]
+    condition_zh: "常染色体隐性多囊肾病"
+    paper_frequency: {value: "0.005960", kind: max_gnomad}
+  - symbol: BTD
+    table: 4
+    inheritance: AR
+    omim_gene: 609019
+    omim_phenotypes: [253260]
+    conditions: ["Biotinidase deficiency"]
+    condition_zh: "生物素酶缺乏症"
+    paper_frequency: {value: "0.005953", kind: max_gnomad}
+  - symbol: ALPL
+    table: 4
+    inheritance: AR
+    omim_gene: 171760
+    omim_phenotypes: [146300, 241510]
+    conditions: ["Hypophosphatasia, adult", "Hypophosphatasia, childhood and infantile"]
+    condition_zh: "低磷酸酯酶症（成人型；儿童型和婴儿型）"
+    paper_frequency: {value: "0.005719", kind: max_gnomad}
+  - symbol: BBS1
+    table: 4
+    inheritance: AR
+    omim_gene: 209901
+    omim_phenotypes: [209900]
+    conditions: ["Bardet–Biedl syndrome 1"]
+    condition_zh: "Bardet-Biedl 综合征 1 型"
+    paper_frequency: {value: "0.005713", kind: max_gnomad}
+  - symbol: CLCN1
+    table: 4
+    inheritance: AR
+    omim_gene: 118425
+    omim_phenotypes: [255700]
+    conditions: ["Congenital myotonia, autosomal recessive form"]
+    condition_zh: "先天性肌强直（常染色体隐性型）"
+    paper_frequency: {value: "0.005688", kind: max_gnomad}
+  - symbol: CYP27B1
+    table: 4
+    inheritance: AR
+    omim_gene: 609506
+    omim_phenotypes: [264700]
+    conditions: ["Vitamin D–dependent rickets, type 1"]
+    condition_zh: "维生素 D 依赖性佝偻病 1 型"
+    paper_frequency: {value: "0.005512", kind: max_gnomad}
+  - symbol: POLG
+    table: 4
+    inheritance: AR
+    omim_gene: 174763
+    omim_phenotypes: [203700, 613662]
+    conditions: ["Mitochondrial DNA depletion syndrome 4A", "Mitochondrial DNA depletion syndrome 4B"]
+    condition_zh: "线粒体 DNA 耗竭综合征 4A 型、4B 型"
+    paper_frequency: {value: "0.005330", kind: max_gnomad}
+  - symbol: MCCC2
+    table: 4
+    inheritance: AR
+    omim_gene: 609014
+    omim_phenotypes: [210210]
+    conditions: ["3-methylcrotonyl CoA carboxylase 2 deficiency"]
+    condition_zh: "3-甲基巴豆酰辅酶 A 羧化酶 2 缺乏症"
+    paper_frequency: {value: "0.005184", kind: max_gnomad}
+  - symbol: MLC1
+    table: 4
+    inheritance: AR
+    omim_gene: 605908
+    omim_phenotypes: [604004]
+    conditions: ["Megalencephalic leukoencephalopathy with subcortical cysts"]
+    condition_zh: "伴皮质下囊肿的巨脑性白质脑病"
+    paper_frequency: {value: "0.005058", kind: max_gnomad}
+  - symbol: ACAT1
+    table: 4
+    inheritance: AR
+    omim_gene: 607809
+    omim_phenotypes: [203750]
+    conditions: ["α-Methylacetoacetic aciduria"]
+    condition_zh: "α-甲基乙酰乙酸尿症"
+    paper_frequency: {value: "0.005000", kind: max_gnomad}
+  - symbol: CC2D2A
+    table: 4
+    inheritance: AR
+    omim_gene: 612013
+    omim_phenotypes: [612285, 612284]
+    conditions: ["Joubert syndrome 9", "Meckel syndrome 6"]
+    condition_zh: "Joubert 综合征 9 型；Meckel 综合征 6 型"
+    paper_frequency: {value: "0.004969", kind: max_gnomad}
+  - symbol: SLC26A2
+    table: 4
+    inheritance: AR
+    omim_gene: 606718
+    omim_phenotypes: [226900, 600972]
+    conditions: ["Epiphyseal dysplasia, multiple, 4", "Achondrogenesis Ib"]
+    condition_zh: "多发性骨骺发育不良 4 型；软骨成长不全 Ib 型"
+    paper_frequency: {value: "0.004715", kind: max_gnomad}
+  - symbol: CBS
+    table: 4
+    inheritance: AR
+    omim_gene: 236200
+    omim_phenotypes: [236200]
+    conditions: ["Homocystinuria, B6 responsive and nonresponsive"]
+    condition_zh: "同型胱氨酸尿症（维生素 B6 反应型和无反应型）"
+    paper_frequency: {value: "0.004676", kind: max_gnomad}
+  - symbol: LRP2
+    table: 4
+    inheritance: AR
+    omim_gene: 600073
+    omim_phenotypes: [222448]
+    conditions: ["Donnai–Barrow syndrome"]
+    condition_zh: "Donnai-Barrow 综合征"
+    paper_frequency: {value: "0.004676", kind: max_gnomad}
+  - symbol: IDUA
+    table: 4
+    inheritance: AR
+    omim_gene: 252800
+    omim_phenotypes: [607014, 607015]
+    conditions: ["Mucopolysaccharidosis, Ih (Hurler S)", "Mucopolysaccharidosis, Ih/s (Hurler–Scheie S)"]
+    condition_zh: "黏多糖贮积症 I 型（Hurler 综合征；Hurler-Scheie 综合征）"
+    paper_frequency: {value: "0.004675", kind: max_gnomad}
+  - symbol: FKRP
+    table: 4
+    inheritance: AR
+    omim_gene: 606596
+    omim_phenotypes: [613153, 606612]
+    conditions: ["Muscular dystrophy–dystroglycanopathy, type A, 5", "Muscular dystrophy–dystroglycanopathy, type B, 5"]
+    condition_zh: "肌营养不良-抗肌萎缩相关糖蛋白病 A5 型、B5 型"
+    paper_frequency: {value: "0.004668", kind: max_gnomad}
+  - symbol: RNASEH2B
+    table: 4
+    inheritance: AR
+    omim_gene: 610326
+    omim_phenotypes: [610181]
+    conditions: ["Aicardi Goutieres syndrome 2"]
+    condition_zh: "Aicardi-Goutières 综合征 2 型"
+    paper_frequency: {value: "0.004609", kind: max_gnomad}
+  - symbol: RARS2
+    table: 4
+    inheritance: AR
+    omim_gene: 611524
+    omim_phenotypes: [611523]
+    conditions: ["Pontocerebellar hypoplasia type 6"]
+    condition_zh: "脑桥小脑发育不全 6 型"
+    paper_frequency: {value: "0.004592", kind: max_gnomad}
+  - symbol: HBA1
+    table: 5
+    inheritance: AR
+    omim_gene: 141800
+    omim_phenotypes: [604131]
+    conditions: ["α-Thalassemia"]
+    condition_zh: "α-地中海贫血"
+    paper_frequency: {value: "U", kind: published, population: "SEA and others", rationale: "Carrier frequency"}
+  - symbol: HBA2
+    table: 5
+    inheritance: AR
+    omim_gene: 141850
+    omim_phenotypes: [604131]
+    conditions: ["α-Thalassemia"]
+    condition_zh: "α-地中海贫血"
+    paper_frequency: {value: "U", kind: published, population: "SEA and others", rationale: "Carrier frequency"}
+  - symbol: SMN1
+    table: 5
+    inheritance: AR
+    omim_gene: 600354
+    omim_phenotypes: [253300, 253550, 253400, 271150]
+    conditions: ["Spinal muscular atrophy types: I, II, III, IV"]
+    condition_zh: "脊髓性肌萎缩症（I–IV 型）"
+    paper_frequency: {value: "1/60", kind: published, population: "US panethnic", rationale: "ACOG/ACMG and carrier frequency"}
+  - symbol: HPS1
+    table: 5
+    inheritance: AR
+    omim_gene: 604982
+    omim_phenotypes: [203300]
+    conditions: ["Hermansky Pudlak S. 1"]
+    condition_zh: "Hermansky-Pudlak 综合征 1 型"
+    paper_frequency: {value: "1/59", kind: published, population: "PR", rationale: "Carrier frequency"}
+  - symbol: HPS3
+    table: 5
+    inheritance: AR
+    omim_gene: 606118
+    omim_phenotypes: [614072]
+    conditions: ["Hermansky Pudlak S. 3"]
+    condition_zh: "Hermansky-Pudlak 综合征 3 型"
+    paper_frequency: {value: "1/59", kind: published, population: "PR", rationale: "Carrier frequency"}
+  - symbol: ELP1
+    table: 5
+    inheritance: AR
+    omim_gene: 603722
+    omim_phenotypes: [223900]
+    conditions: ["Familial dysautonomia"]
+    condition_zh: "家族性自主神经功能异常"
+    paper_frequency: {value: "1/32", kind: published, population: "AJ", rationale: "ACOG/ACMG and carrier frequency"}
+  - symbol: FXN
+    table: 5
+    inheritance: AR
+    omim_gene: 606829
+    omim_phenotypes: [229300]
+    conditions: ["Friedreich ataxia"]
+    condition_zh: "弗里德赖希共济失调"
+    paper_frequency: {value: "1/60–1/100", kind: published, population: "Caucasians", rationale: "Carrier frequency"}
+  - symbol: DLD
+    table: 5
+    inheritance: AR
+    omim_gene: 238331
+    omim_phenotypes: [246900]
+    conditions: ["Dihydrolipoamide dehydrogenase deficiency"]
+    condition_zh: "二氢硫辛酰胺脱氢酶缺乏症"
+    paper_frequency: {value: "~1/100", kind: published, population: "AJ", rationale: "Carrier frequency"}
+  - symbol: NEB
+    table: 5
+    inheritance: AR
+    omim_gene: 161650
+    omim_phenotypes: [256030]
+    conditions: ["Nemaline myopathy 2"]
+    condition_zh: "杆状体肌病 2 型"
+    paper_frequency: {value: "1/168", kind: published, population: "AJ", rationale: "Carrier frequency"}
+  - symbol: CLRN1
+    table: 5
+    inheritance: AR
+    omim_gene: 606397
+    omim_phenotypes: [276902]
+    conditions: ["Usher syndrome 3a"]
+    condition_zh: "Usher 综合征 3A 型"
+    paper_frequency: {value: "1/120", kind: published, population: "AJ", rationale: "Carrier frequency"}
+  - symbol: BLM
+    table: 5
+    inheritance: AR
+    omim_gene: 604610
+    omim_phenotypes: [210900]
+    conditions: ["Bloom syndrome"]
+    condition_zh: "Bloom 综合征"
+    paper_frequency: {value: "1/100", kind: published, population: "AJ", rationale: "ACMG and carrier frequency"}
+  - symbol: ABCD1
+    table: 6
+    inheritance: XL
+    omim_gene: 300371
+    omim_phenotypes: [300100]
+    conditions: ["Adrenoleukodystrophy (ALD)"]
+    condition_zh: "X 连锁肾上腺脑白质营养不良"
+  - symbol: AFF2
+    table: 6
+    inheritance: XL
+    omim_gene: 300806
+    omim_phenotypes: [309548]
+    conditions: ["Mental retardation, X-linked, associated with fragile site FRAXE"]
+    condition_zh: "FRAXE 脆性位点相关的 X 连锁智力障碍"
+  - symbol: ARX
+    table: 6
+    inheritance: XL
+    omim_gene: 300382
+    omim_phenotypes: [308350]
+    conditions: ["Developmental and epileptic encephalopathy 1 (DEE1)"]
+    condition_zh: "发育性癫痫性脑病 1 型"
+  - symbol: DMD
+    table: 6
+    inheritance: XL
+    omim_gene: 300377
+    omim_phenotypes: [300376, 310200]
+    conditions: ["Muscular dystrophy, Becker type (BMD)", "Muscular dystrophy, Duchenne type (DMD)"]
+    condition_zh: "贝克型和迪谢内型（杜氏）肌营养不良"
+  - symbol: F8
+    table: 6
+    inheritance: XL
+    omim_gene: 306700
+    omim_phenotypes: [300841]
+    conditions: ["Hemophilia A (HEMA)"]
+    condition_zh: "血友病 A"
+  - symbol: F9
+    table: 6
+    inheritance: XL
+    omim_gene: 300746
+    omim_phenotypes: [306900]
+    conditions: ["Hemophilia B (HEMB)"]
+    condition_zh: "血友病 B"
+  - symbol: FMR1
+    table: 6
+    inheritance: XL
+    omim_gene: 309550
+    omim_phenotypes: [300624]
+    conditions: ["Fragile X syndrome (FXS)"]
+    condition_zh: "脆性 X 综合征"
+  - symbol: GLA
+    table: 6
+    inheritance: XL
+    omim_gene: 300644
+    omim_phenotypes: [301500]
+    conditions: ["Fabry disease"]
+    condition_zh: "法布里病"
+  - symbol: L1CAM
+    table: 6
+    inheritance: XL
+    omim_gene: 308840
+    omim_phenotypes: [307000]
+    conditions: ["Hydrocephalus due to congenital stenosis of aqueduct of Sylvius (HSAS)"]
+    condition_zh: "先天性中脑导水管狭窄所致的脑积水"
+  - symbol: MID1
+    table: 6
+    inheritance: XL
+    omim_gene: 300552
+    omim_phenotypes: [300000]
+    conditions: ["Opitz GBBB syndrome, type I (GBBB1)"]
+    condition_zh: "Opitz GBBB 综合征 I 型"
+  - symbol: NR0B1
+    table: 6
+    inheritance: XL
+    omim_gene: 300473
+    omim_phenotypes: [300200]
+    conditions: ["Adrenal hypoplasia, congenital (AHC)"]
+    condition_zh: "先天性肾上腺发育不良"
+  - symbol: OTC
+    table: 6
+    inheritance: XL
+    omim_gene: 300461
+    omim_phenotypes: [311250]
+    conditions: ["Ornithine transcarbamylase deficiency"]
+    condition_zh: "鸟氨酸氨甲酰转移酶缺乏症"
+  - symbol: PLP1
+    table: 6
+    inheritance: XL
+    omim_gene: 300401
+    omim_phenotypes: [312920]
+    conditions: ["Spastic paraplegia 2, X-linked (SPG2)"]
+    condition_zh: "X 连锁痉挛性截瘫 2 型"
+  - symbol: RPGR
+    table: 6
+    inheritance: XL
+    omim_gene: 312610
+    omim_phenotypes: [300029, 300455, 300834]
+    conditions: ["Retinitis pigmentosa 3 (RP3; RP)", "Retinitis pigmentosa, X-linked, and sinorespiratory infections, with or without deafness", "Macular degeneration, X-linked atrophic"]
+    condition_zh: "X 连锁视网膜色素变性 3 型及相关眼病"
+  - symbol: RS1
+    table: 6
+    inheritance: XL
+    omim_gene: 300839
+    omim_phenotypes: [312700]
+    conditions: ["Retinoschisis 1, X-linked, juvenile (RS1)"]
+    condition_zh: "X 连锁青少年视网膜劈裂症"
+  - symbol: SLC6A8
+    table: 6
+    inheritance: XL
+    omim_gene: 300036
+    omim_phenotypes: [300352]
+    conditions: ["Cerebral creatine deficiency syndrome 1 (CCDS1)"]
+    condition_zh: "脑肌酸缺乏综合征 1 型"

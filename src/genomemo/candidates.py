@@ -36,9 +36,16 @@ Rules (each row records why it landed where it did, as codes in `reasons[]`)
                heterozygous without phase:
                  biallelic                hom in a recessive gene, or two hits shown in trans:
                                           two different ALT alleles at one site (het_alt), or both
-                                          phased in the same phase set on different copies
-                                          (VCF rule: phased genotypes without PS share one set)
-                 two_hits_phase_unknown   two hits in a recessive gene, phase not known. A hit is
+                                          phased in the same phase set on different copies.
+                                          Phase comes from the VCF's own phased genotypes (those
+                                          without PS share one set) and from the reads where
+                                          `genomemo reads phase` ran (table `phase`, reason
+                                          phase_from_reads); the reads are relied on only for two
+                                          SNVs less than 500 bases apart (`phasing.py`)
+                 two_hits_phase_unknown   two hits in a recessive gene, phase not known. What the
+                                          reads suggest for a pair they often get wrong (an indel,
+                                          or further apart) is a reason only: reads_suggest_trans
+                                          or reads_suggest_cis. A hit is
                                           another candidate here (<= 1%) or a ClinVar P/LP from
                                           `findings` that is not common.
                  carrier                  one hit in a recessive gene, or two hits on one copy
@@ -69,6 +76,10 @@ tier (levels: lead 3, look 2, weak 1)
                  biallelic, but gnomAD has homozygotes for the allele
                  every gnomAD dataset that has the site filters it (likely artefact-prone site)
                  gene with a near-identical copy or common copy-number change (calls unreliable)
+                 the allele lies where short reads cannot be placed with certainty (table `hard_to_map`:
+                   a segmental duplication, or a stretch that matches another place of GRCh38; reason
+                   hard_to_map:<kinds>). Not taken off a second time in a gene of the rule above. The
+                   quality rule cannot see these: the call passes it. Measured below
                  ClinVar benign / likely benign with 0 stars
   lead      worth bringing to a clinical geneticist: biallelic LoF in a recessive gene, or a
             single LoF in a gene where loss of one copy is an established cause, no caveat
@@ -76,6 +87,20 @@ tier (levels: lead 3, look 2, weak 1)
   carrier   one copy in a recessive gene: no expected effect on the carrier's own health
   check     the call itself is low quality; confirm before reading anything into it
   weak      kept for completeness; the evidence argues against or is thin. Hidden by default.
+
+Why a hard-to-map stretch takes a level off (measured on one public 30x genome whose parents are public too:
+DRAGEN calls, coding sequence of canonical transcripts on the autosomes, only calls that pass `quality`)
+  * alleles at <= 1e-4 or never observed: 30 in the 2.45 Mb of coding sequence inside such stretches (12.2 per
+    Mb) against 88 in the 30.06 Mb outside (2.9 per Mb). Common alleles are 1.5 times as dense inside, so real
+    diversity explains about 4.4 per Mb of the 12.2: roughly two in three are artefacts of read placement.
+  * 13 of the 14 alleles that no population table has ever seen are inside.
+  * 10 of the 30 are carried by both parents, which a real allele that rare almost never is (3 of 88 outside):
+    the same reads are misplaced in each person, so a trio does not catch these.
+  * By kind: segmental duplication that is not low-mappability, 11 alleles in 0.82 Mb, 2 in both parents;
+    both, 17 in 1.40 Mb, 7 in both parents; low-mappability only, 2 in 0.23 Mb. The same direction on thin
+    numbers, so every kind demotes and none removes: about one in three is real.
+  One genome, one caller, no long-read truth. Without the table (`genomemo ingest regions`) nothing is demoted
+  and the run records `inputs_present.hard_to_map` false.
 """
 
 from __future__ import annotations
@@ -87,7 +112,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import typer
 
-from . import db
+from . import db, phasing
 from .config import LAKE, expected_copies, get_sample, sample_sex
 from .genotype import copy_conflict, depth_floor
 from .queries import _rows, has_table
@@ -104,7 +129,8 @@ HOM_MIN_VAF = 0.8
 LOEUF_CONSTRAINED = 0.45  # gnomAD help (constraint): "LOEUF < 0.45 ... if a hard threshold is needed"
 MIS_Z_CONSTRAINED = 3.09  # Samocha et al. 2014; shown as context only, never decides a tier
 LATE_TRUNCATION = 0.95
-# Genes a short-read VCF cannot call reliably (same list as tools.BLIND_SPOT_GENES).
+# Genes whose small variants a short-read VCF cannot call reliably: the pseudogene and copy-number entries of
+# tools.BLIND_SPOT_GENES. Its repeat loci are not here: other variants of those genes are read normally.
 BLIND_SPOT_GENES = {"GBA1", "GBA", "PMS2", "CYP21A2", "CYP2D6", "SMN1", "SMN2", "HBA1", "HBA2"}
 SCREEN_SIGS = ("risk", "protective", "drug_response")  # screen.py lists these as well as P/LP
 BENIGN = ("B", "LB", "B/LB")
@@ -141,6 +167,7 @@ def gather(con, sample: str) -> list[dict[str, Any]]:
                    "transcript_id VARCHAR, am_pathogenicity FLOAT, am_class VARCHAR")  # fmt: skip
     dosage = _optional(con, "gene_dosage", "gene VARCHAR, hi_score INTEGER, ts_score INTEGER")
     constraint = _optional(con, "gene_constraint", "gene_id VARCHAR, loeuf DOUBLE, pli DOUBLE, mis_z DOUBLE")
+    hard = _optional(con, "hard_to_map", "chrom VARCHAR, start_pos INTEGER, end_pos INTEGER, kind VARCHAR")
     have = {t: {r[0] for r in con.execute(f'DESCRIBE "{t}"').fetchall()} for t in ("freq", "clinvar")}
 
     def col(alias: str, table: str, name: str, typ: str, as_: str) -> str:
@@ -210,6 +237,8 @@ def gather(con, sample: str) -> list[dict[str, Any]]:
                coalesce(v.is_plp, false) AS clinvar_is_plp,
                m.moi_set, coalesce(m.in_acmg_sf, false) AS in_acmg_sf,
                d.hi_score, d.ts_score, k.loeuf, k.pli, k.mis_z,
+               (SELECT list(DISTINCT h.kind ORDER BY h.kind) FROM {hard} h  -- any base of REF inside a stretch
+                WHERE h.chrom = s.chrom AND h.start_pos <= s.pos + length(s.ref) - 1 AND h.end_pos >= s.pos) AS hard_to_map,
                (SELECT list(DISTINCT g.disease ORDER BY g.disease) FROM gene_disease g
                 WHERE g.gene = s.gene AND g.classification IN ('Definitive', 'Strong', 'Moderate')) AS diseases
         FROM scored s
@@ -301,25 +330,26 @@ def quality(row: dict[str, Any]) -> list[str]:
     return out
 
 
-def _haplotype(gt: str | None) -> int | None:
-    """Which copy (0 or 1) carries the ALT in a phased genotype such as '0|1' or '1|.'; None if unphased."""
-    if not gt or "|" not in gt:
-        return None
-    parts = gt.split("|")
-    hits = [i for i, a in enumerate(parts) if a not in ("0", ".")]
-    return hits[0] if len(hits) == 1 else None
+phase_relation = phasing.relation  # cis | trans | unknown; read-backed phase where the reads were phased
 
 
-def phase_relation(a: dict[str, Any], b: dict[str, Any]) -> str:
-    """'trans', 'cis' or 'unknown' for two heterozygous alleles of one sample."""
-    if a["chrom"] == b["chrom"] and a["pos"] == b["pos"] and a.get("zygosity") == "het_alt" == b.get("zygosity"):
-        return "trans"  # two different ALT alleles at one site sit on the two copies
-    if not (a.get("phased") and b.get("phased")) or a["chrom"] != b["chrom"] or a.get("ps") != b.get("ps"):
-        return "unknown"
-    ha, hb = _haplotype(a.get("gt")), _haplotype(b.get("gt"))
-    if ha is None or hb is None:
-        return "unknown"
-    return "trans" if ha != hb else "cis"
+def lof_mechanism(hi: int | None, loeuf: float | None) -> tuple[int, list[str]]:
+    """The `mechanism` rule of the docstring: how well losing one copy of the gene is known to cause disease, as
+    (level 3 established | 2 some evidence or constrained | 1 otherwise, reason codes). Shared with sv_leads, which
+    reads a deletion of one copy the same way."""
+    if hi == 3:
+        level, why = 3, ["lof_mechanism_established"]
+    elif hi == 2:
+        level, why = 2, ["lof_mechanism_some_evidence"]
+    elif hi in (30, 40):
+        level, why = 1, [f"lof_mechanism_unlikely:hi={hi}"]
+    elif loeuf is not None and loeuf < LOEUF_CONSTRAINED:
+        level, why = 2, [f"lof_constrained_gene:loeuf={loeuf:.2f}"]
+    else:
+        level, why = 1, ["lof_mechanism_not_established"]
+    if hi in (0, 1):
+        why.append(f"clingen_hi_little_or_no_evidence:hi={hi}")
+    return level, why
 
 
 def _label(h: dict[str, Any]) -> str:
@@ -355,12 +385,21 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
             pattern = "biallelic"
             partner = others[[phase_relation(row, o) for o in others].index("trans")]
             reasons.append(f"in_trans:{_label(partner)}")
+            if phasing.source_text(row, partner) == "reads" and row.get("zygosity") != "het_alt":
+                reasons.append("phase_from_reads")
         elif phase == "in_cis":
             pattern = "carrier"
             reasons.append("second_hit_same_copy")
+            if any(phasing.source_text(row, o) == "reads" for o in others):
+                reasons.append("phase_from_reads")
         elif phase == "unknown":
             pattern = "two_hits_phase_unknown"
             reasons += [f"second_hit:{_label(o)}" for o in others[:3]]
+            weak = [phasing.hint(row, o) or phase_relation(row, o) for o in others]
+            if "trans" in weak:
+                reasons.append(f"reads_suggest_trans:{_label(others[weak.index('trans')])}")
+            elif all(w == "cis" for w in weak):
+                reasons.append("reads_suggest_cis")
         else:
             pattern = "carrier"
         if any(o.get("source") == "clinvar_plp" for o in others):
@@ -392,23 +431,10 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
     elif pattern == "carrier":
         carrier = True
     elif pattern in ("dominant", "dominant_or_carrier") and kind == "lof":
-        if hi == 3:
-            level = 3 if pattern == "dominant" else 2
-            reasons.append("lof_mechanism_established")
-        elif hi == 2:
-            level = 2
-            reasons.append("lof_mechanism_some_evidence")
-        elif hi in (30, 40):
-            level = 1
-            reasons.append(f"lof_mechanism_unlikely:hi={hi}")
-        elif loeuf is not None and loeuf < LOEUF_CONSTRAINED:
-            level = 2
-            reasons.append(f"lof_constrained_gene:loeuf={loeuf:.2f}")
-        else:
-            level = 1
-            reasons.append("lof_mechanism_not_established")
-        if hi in (0, 1):
-            reasons.append(f"clingen_hi_little_or_no_evidence:hi={hi}")
+        level, why = lof_mechanism(hi, loeuf)
+        reasons += why
+        if pattern == "dominant_or_carrier":
+            level = min(level, 2)
         if pattern == "dominant_or_carrier" and level == 1:
             carrier = True
             reasons.append("dominant_reading_not_supported")
@@ -446,9 +472,14 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
     if filters and "PASS" not in filters:
         demote += 1
         reasons.append("gnomad_site_filtered:" + "/".join(filters))
+    hard = list(row.get("hard_to_map") or [])
     if row.get("gene") in BLIND_SPOT_GENES:
         demote += 1
         reasons.append("pseudogene_or_cnv_gene")
+    elif hard:
+        demote += 1
+    if hard:
+        reasons.append("hard_to_map:" + "+".join(hard))
     if row.get("clinvar_sig") in BENIGN:
         demote += 1
         reasons.append("clinvar_benign_no_criteria")
@@ -632,16 +663,18 @@ def run_candidates(sample: str) -> dict[str, Any]:
     for r in rows:
         r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
     screen_hits = _screen_plp_hits(con, sample)
+    phasing.attach(con, sample, rows)
+    phasing.attach(con, sample, screen_hits)
     cands, excluded = evaluate(rows, screen_hits)
     _write(sample, cands)
     by_tier = {t: sum(c["tier"] == t for c in cands) for t in TIER_ORDER}
     n_lof_alleles = len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows if r["any_lof"]})
     n_lof_canonical = len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows if r["lof_on_canonical"]})
     coverage = gene_set_coverage(con, sample)
-    inputs = {t: has_table(con, t) for t in ("alphamissense", "gene_dosage", "gene_constraint", "findings")}
+    inputs = {t: has_table(con, t) for t in ("alphamissense", "gene_dosage", "gene_constraint", "findings", "hard_to_map")}
     versions = dict(con.execute(
         "SELECT name, version FROM sources WHERE name IN ('csq_all', 'freq', 'clinvar', 'gencc', 'alphamissense', "
-        "'clingen_dosage', 'gnomad_constraint')").fetchall()) if has_table(con, "sources") else {}  # fmt: skip
+        "'clingen_dosage', 'gnomad_constraint', 'giab_strat')").fetchall()) if has_table(con, "sources") else {}  # fmt: skip
     con.close()
     details = {
         "by_tier": by_tier, "excluded": excluded, "n_alleles_predicted_damaging": len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows}),
@@ -666,3 +699,22 @@ def run_cmd(sample_id: str) -> None:
 
     get_sample(sample_id)
     print(json.dumps(run_candidates(sample_id), indent=2, default=str))
+
+
+@app.command("sv")
+def sv_cmd(sample_id: str) -> None:
+    """Structural-variant leads: the provider's deletions, duplications and insertions read against disease genes and
+    ClinGen regions -> `sv_leads` (after `genomemo ingest sv`, `screen` and `candidates run`). Prints counts only."""
+    import json
+
+    from .sv_leads import run_sv_leads
+
+    s = get_sample(sample_id)
+    if s.sv_vcf is None and s.cnv_vcf is None:
+        raise typer.BadParameter(f"{sample_id}: no `sv_vcf` or `cnv_vcf` in data/samples.toml")
+    try:
+        stats = run_sv_leads(sample_id)
+    except RuntimeError as e:
+        raise typer.BadParameter(str(e)) from e
+    keep = ("sample", "n_events", "events_by_type", "excluded", "n_rows", "by_tier", "read_module_pointers", "seconds")
+    print(json.dumps({k: stats.get(k) for k in keep}, indent=2, default=str))

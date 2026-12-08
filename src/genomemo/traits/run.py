@@ -14,7 +14,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .. import db
+from .. import db, phasing
 from ..config import LAKE, get_sample
 from ..genotype import Site, genotype_sites
 from .evaluate import evaluate_entry
@@ -78,11 +78,14 @@ def evaluate_sample(
                 sites.append(Site(s.chrom, s.pos, s.ref, s.alt, s.rsid))
     genos = genotype_sites(con, sample, sites)
     covered = covered_chroms(con, sample)
+    # which copy each heterozygous allele of a multi-site rule is on, where reads or the VCF say so
+    phase = phasing.lookup(con, sample, [(s.chrom, s.pos, s.ref, s.alt) for e in panel.entries if e.is_rule for s in e.sites])
     now = datetime.now(UTC).isoformat(timespec="seconds")
     rows = []
     for e in panel.entries:
         g = [genos[keys[(s.chrom, s.pos, s.ref, s.alt)]] for s in e.sites]
-        res = evaluate_entry(e, g, sex=sex, covered_chroms=covered)
+        res = evaluate_entry(e, g, sex=sex, covered_chroms=covered,
+                             phase=[phase.get((s.chrom, s.pos, s.ref, s.alt)) for s in e.sites] if e.is_rule else None)
         rows.append({
             "entry_id": e.id,
             "category": e.category,

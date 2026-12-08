@@ -1,5 +1,7 @@
 """Tier assignment of the clinical screen, on synthetic rows."""
 
+import pytest
+
 from genomemo.screen import _classify
 
 
@@ -96,7 +98,7 @@ def test_an_allele_with_two_consequences_is_one_finding():
     con = duckdb.connect()
     con.execute("CREATE MACRO chrom_rank(c) AS 1")
     con.execute("""CREATE TABLE calls AS SELECT 'S1' AS sample, 'chr1' AS chrom, 100 AS pos, 'A' AS ref, 'AT' AS alt,
-        'ins' AS vtype, 'het' AS zygosity, '0/1' AS gt, false AS phased, 30 AS dp, 99 AS gq, 0.5 AS vaf,
+        'ins' AS vtype, 'het' AS zygosity, '0/1' AS gt, false AS phased, NULL::BIGINT AS ps, 30 AS dp, 99 AS gq, 0.5 AS vaf,
         'PASS' AS filter, true AS in_callable""")
     con.execute("""CREATE TABLE clinvar AS SELECT 'chr1' AS chrom, 100 AS pos, 'A' AS ref, 'AT' AS alt, 'GENEA' AS gene,
         ['GENEA'] AS genes, 'rs1' AS rsid, 1 AS variation_id, 'P' AS sig, true AS is_plp,
@@ -124,9 +126,9 @@ def test_mitochondrial_calls_are_left_to_the_mitochondrial_module():
     con = duckdb.connect()
     con.execute("CREATE MACRO chrom_rank(c) AS 1")
     con.execute("""CREATE TABLE calls AS SELECT * FROM (VALUES
-        ('S1', 'chr1', 100, 'A', 'G', 'snv', 'het', '0/1', false, 30, 99, 0.5, 'PASS', true),
-        ('S1', 'chrM', 3243, 'A', 'G', 'snv', 'het', '0/1', false, 5000, 99, 0.3, 'PASS', true))
-        t(sample, chrom, pos, ref, alt, vtype, zygosity, gt, phased, dp, gq, vaf, filter, in_callable)""")
+        ('S1', 'chr1', 100, 'A', 'G', 'snv', 'het', '0/1', false, NULL::BIGINT, 30, 99, 0.5, 'PASS', true),
+        ('S1', 'chrM', 3243, 'A', 'G', 'snv', 'het', '0/1', false, NULL::BIGINT, 5000, 99, 0.3, 'PASS', true))
+        t(sample, chrom, pos, ref, alt, vtype, zygosity, gt, phased, ps, dp, gq, vaf, filter, in_callable)""")
     con.execute("""CREATE TABLE clinvar AS SELECT * FROM (VALUES
         ('chr1', 100, 'A', 'G', 'GENEA'), ('chrM', 3243, 'A', 'G', 'MT-TL1')) t(chrom, pos, ref, alt, gene),
         (SELECT ['G'] AS genes, 'rs1' AS rsid, 1 AS variation_id, 'P' AS sig, true AS is_plp,
@@ -156,3 +158,167 @@ def test_one_copy_needs_fewer_reads_and_cannot_be_heterozygous():
     assert (f["tier"], f["reasons"]) == ("check", ["call on chrY in a female sample (possible artefact)"])
     # No copy number given (sex unknown): judged as before.
     assert tier(zygosity="het", dp=40, copies=None)[0] != "check"
+
+
+# --- a variant opposite an alpha-globin deletion (table hba)
+
+def hba_finding(haplotypes, status="called", zygosity="hom", **over):
+    """What the screen makes of one HBA2 variant, given the `hba` row of the sample."""
+    import duckdb
+
+    from genomemo.screen import _alpha_globin
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE hba (sample VARCHAR, status VARCHAR, genotype VARCHAR, haplotypes VARCHAR[])")
+    con.execute("INSERT INTO hba VALUES ('S', ?, ?, ?)", [status, "/".join(haplotypes), haplotypes])
+    r = row(chrom="chr16", pos=173_598, ref="T", alt="C", gene="HBA2", zygosity=zygosity,
+            gt="1/1" if zygosity == "hom" else "0/1", moi_set=["AD", "AR"], copies=2, **over)
+    _alpha_globin(con, "S", [r])
+    return _classify(r, 1)
+
+
+def test_a_variant_opposite_a_two_gene_deletion_is_one_copy_and_three_genes_out():
+    f = hba_finding(["--SEA", "αα"])
+    assert (f["tier"], f["pattern"], f["zygosity"]) == ("act", "over_alpha0_deletion", "hemi")
+    assert "--SEA" in f["reasons"][0] and "both alpha-globin genes deleted" in f["reasons"][0]
+
+
+@pytest.mark.parametrize("deletion", ["-α3.7", "-α4.2"])
+def test_a_variant_opposite_a_single_gene_deletion_is_one_copy_and_not_a_disease_genotype(deletion):
+    f = hba_finding([deletion, "αα"])
+    assert (f["tier"], f["pattern"], f["zygosity"]) == ("carrier", "over_alpha_plus_deletion", "hemi")
+    assert deletion in f["reasons"][0] and "single-gene deletion" in f["reasons"][0]
+
+
+def test_without_a_deletion_a_homozygous_variant_stays_two_copies():
+    f = hba_finding(["αα", "αα"])
+    assert (f["tier"], f["pattern"], f["zygosity"]) == ("act", "biallelic", "hom")
+
+
+def test_a_low_confidence_deletion_changes_nothing_and_says_so():
+    f = hba_finding(["-α3.7", "αα"], status="low_confidence")
+    assert (f["tier"], f["pattern"], f["zygosity"]) == ("act", "biallelic", "hom")
+    assert any("may be one copy" in r and "low confidence" in r for r in f["reasons"])
+
+
+def test_a_heterozygous_call_opposite_a_deletion_is_not_trusted():
+    f = hba_finding(["--SEA", "αα"], zygosity="het")
+    assert f["tier"] == "check"
+    assert f["reasons"] == ["heterozygous call where this sample has one copy (possible artefact)"]
+
+
+def test_a_call_where_both_chromosomes_lack_the_stretch_is_not_trusted():
+    f = hba_finding(["-α3.7", "--SEA"])
+    assert f["tier"] == "check"
+    assert f["reasons"] == ["call where the read-based check finds no copy of this stretch (possible artefact)"]
+
+
+def test_the_usual_quality_and_frequency_rules_still_come_first_opposite_a_deletion():
+    assert hba_finding(["--SEA", "αα"], gq=5)["tier"] == "check"
+    assert hba_finding(["--SEA", "αα"], stars=0)["tier"] == "review"
+    assert hba_finding(["--SEA", "αα"], af_gnomad_eas=0.2)["tier"] == "review"
+
+
+# --- two variants in one recessive gene: same copy or not (table phase, or the VCF's own phase)
+
+def _pair(con=None, **second):
+    """Two heterozygous P/LP alleles 300 bases apart in one recessive gene, after the phase pre-pass."""
+    import duckdb
+
+    from genomemo.screen import _phase_pairs
+
+    con = con or duckdb.connect()
+    a = row(pos=1000, phased=False, ps=None)
+    b = row(**{"pos": 1300, "ref": "C", "alt": "T", "phased": False, "ps": None, **second})
+    _phase_pairs(con, "S", [a, b])
+    return _classify(a, 2), _classify(b, 2)
+
+
+def _read_phase(haps, chromosomes=("chr1",)):
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE phase_summary (sample VARCHAR, status VARCHAR, chromosomes VARCHAR[])")
+    con.execute("INSERT INTO phase_summary VALUES ('S', 'ok', ?)", [list(chromosomes)])
+    con.execute("CREATE TABLE phase (sample VARCHAR, chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, hap TINYINT, ps BIGINT)")
+    for (pos, ref, alt), (hap, ps) in haps.items():
+        con.execute("INSERT INTO phase VALUES ('S', 'chr1', ?, ?, ?, ?, ?)", [pos, ref, alt, hap, ps])
+    return con
+
+
+def test_two_variants_the_reads_put_on_different_copies_are_a_disease_genotype():
+    a, b = _pair(_read_phase({(1000, "A", "G"): (0, 1000), (1300, "C", "T"): (1, 1000)}))
+    assert (a["tier"], a["pattern"], a["phase"], a["phase_source"]) == ("act", "two_variants_in_trans", "in_trans", "reads")
+    assert a["phase_partner"] == "chr1:1300 C>T" and b["phase_partner"] == "chr1:1000 A>G"
+    assert a["reasons"] == [("two P/LP variants on different copies of a recessive gene (phase from the reads); "
+                            "the other is chr1:1300 C>T")]
+
+
+def test_two_variants_on_the_same_copy_are_carrier_status():
+    a, b = _pair(_read_phase({(1000, "A", "G"): (1, 1000), (1300, "C", "T"): (1, 1000)}))
+    assert (a["tier"], a["pattern"]) == ("carrier", "two_variants_in_cis") == (b["tier"], b["pattern"])
+    assert "on the same copy" in a["reasons"][0] and "phase from the reads" in a["reasons"][0]
+
+
+@pytest.mark.parametrize("haps", [
+    {(1000, "A", "G"): (0, 1000), (1300, "C", "T"): (1, 1300)},  # two phase sets: not comparable
+    {(1000, "A", "G"): (0, 1000)},                              # one allele was not phased
+    {},
+])  # fmt: skip
+def test_what_the_reads_do_not_span_stays_unknown(haps):
+    a, _ = _pair(_read_phase(haps))
+    assert (a["tier"], a["pattern"], a["phase"], a["phase_partner"]) == ("look", "two_variants_phase_unknown", "unknown", None)
+    assert a["phase_hint"] is None and not any("the reads suggest" in r for r in a["reasons"])
+
+
+def test_the_vcf_s_own_phase_answers_with_or_without_read_backed_phase():
+    import duckdb
+
+    from genomemo.screen import _phase_pairs
+
+    for con in (duckdb.connect(), _read_phase({}), _read_phase({}, chromosomes=("chr2",)),
+                _read_phase({(1000, "A", "G"): (1, 1000), (1300, "C", "T"): (0, 1000)})):  # the reads agree  # fmt: skip
+        a, b = row(pos=1000, gt="0|1", phased=True, ps=7), row(pos=1300, ref="C", alt="T", gt="1|0", phased=True, ps=7)
+        _phase_pairs(con, "S", [a, b])
+        f = _classify(a, 2)
+        assert (f["pattern"], f["phase_source"]) == ("two_variants_in_trans", "vcf")
+        assert "phase from the VCF's phased genotypes" in f["reasons"][0]
+    # the reads phase the same two alleles the other way round: no answer, and no hint either
+    con = _read_phase({(1000, "A", "G"): (1, 1000), (1300, "C", "T"): (1, 1000)})
+    a, b = row(pos=1000, gt="0|1", phased=True, ps=7), row(pos=1300, ref="C", alt="T", gt="1|0", phased=True, ps=7)
+    _phase_pairs(con, "S", [a, b])
+    f = _classify(a, 2)
+    assert (f["pattern"], f["phase"], f["phase_hint"], f["phase_partner"]) == ("two_variants_phase_unknown", "unknown", None, None)
+
+
+@pytest.mark.parametrize(("second", "haps", "hint", "words"), [
+    ({"ref": "CT", "alt": "C", "vtype": "del"}, (0, 1), "trans", "on different copies"),  # a deletion
+    ({"ref": "C", "alt": "CTT", "vtype": "ins"}, (1, 1), "cis", "on the same copy"),      # an insertion
+    ({"pos": 1600}, (0, 1), "trans", "on different copies"),                              # 600 bases apart
+])  # fmt: skip
+def test_read_backed_phase_of_a_pair_it_often_gets_wrong_is_a_hint_only(second, haps, hint, words):
+    """Measured against a trio: WhatsHap misplaces an indel, or one of two SNVs 500 bases or more apart,
+    often enough that the pair is not called a disease genotype or carrier status on it."""
+    other = {"pos": 1300, "ref": "C", "alt": "T", **second}
+    con = _read_phase({(1000, "A", "G"): (haps[0], 1000), (other["pos"], other["ref"], other["alt"]): (haps[1], 1000)})
+    a, b = _pair(con, **second)
+    assert (a["tier"], a["pattern"], a["phase"], a["phase_hint"]) == ("look", "two_variants_phase_unknown", "unknown", hint)
+    assert a["phase_partner"] == f"chr1:{other['pos']} {other['ref']}>{other['alt']}" and a["phase_source"] == "reads"
+    assert any(f"the reads suggest the two P/LP variants are {words}" in r and "still unknown" in r for r in a["reasons"])
+    assert b["phase_hint"] == hint
+
+
+@pytest.mark.parametrize("second", [{"gq": 5}, {"stars": 0}, {"af_gnomad_eas": 0.2}])
+def test_a_second_variant_that_would_not_stand_makes_no_disease_genotype(second):
+    a, _ = _pair(_read_phase({(1000, "A", "G"): (0, 1000), (1300, "C", "T"): (1, 1000)}), **second)
+    assert (a["tier"], a["pattern"]) == ("look", "two_variants_phase_unknown")
+    assert a["phase_hint"] is None  # a partner that would not stand gives no hint either
+
+
+def test_the_acmg_both_copies_rule_follows_the_phase():
+    acmg = {"in_acmg_sf": True, "acmg_rules": ["biallelic"]}
+    assert _classify(row(**acmg, phase="in_trans", phase_partner="x", phase_source="reads"), 2)["acmg_rule_met"] is True
+    cis = _classify(row(**acmg, phase="in_cis", phase_partner="x", phase_source="reads"), 2)
+    assert (cis["acmg_rule_met"], cis["tier"]) == (False, "carrier")
+    unknown = _classify(row(**acmg), 2)
+    assert unknown["acmg_rule_met"] is True and any("phase is not determined" in r for r in unknown["reasons"])
