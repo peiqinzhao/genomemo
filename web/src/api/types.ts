@@ -264,6 +264,10 @@ export interface GeneReport {
   plp_known: number | null;
   cds_callable_pct: number | null;
   plp_assessable: number | null;
+  /** The near-identical copy (pseudogene) of this gene, when part of it cannot be read from a VCF. */
+  paralog?: string | null;
+  paralog_cds_bp?: number | null;
+  plp_in_paralog?: number | null;
   n_variants_in_gene: number | null;
   variants: GeneVariant[];
   inheritance?: {
@@ -394,7 +398,8 @@ export interface PgxGene {
   related_drugs?: string[] | null;
   messages?: string | null;
   /** Where the call came from: "vcf" (PharmCAT matched the VCF), "reads" (another tool, from the CRAM), null when not called. */
-  call_from?: "vcf" | "reads" | null;
+  /** mito: MT-RNR1 read by `genomemo mito run` from the chrM calls */
+  call_from?: "vcf" | "reads" | "mito" | null;
   call_tool?: string | null;
   call_note?: string | null;
   /** A call from the reads that was passed on with a doubt still open. */
@@ -499,9 +504,9 @@ export interface ReportGeneBlock {
 
 export interface ReportItem {
   id: string;
-  kind: "finding" | "drug_gene" | "trait" | "uncalled_gene" | "candidate" | "reads_carrier";
-  /** reads_carrier: what the check found */
-  state?: "carrier" | "finding" | "clear" | "unknown";
+  kind: "finding" | "drug_gene" | "trait" | "uncalled_gene" | "candidate" | "reads_carrier" | "mito_finding" | "mito_check";
+  /** reads_carrier, mito_*: what the check found (info: mixed mitochondrial positions, not a health item) */
+  state?: "carrier" | "finding" | "clear" | "unknown" | "info";
   section?: string;
   tier?: string;
   title: string;
@@ -535,7 +540,7 @@ export interface ReportPartNotRun {
   status: "not_run";
   text: string;
   command: string;
-  /** carrier part only: checks made from the reads, which do not depend on the screen */
+  /** checks that do not depend on the screen: carrier part, from the reads; health part, mitochondrial DNA */
   checks?: ReportItem[];
 }
 
@@ -544,7 +549,8 @@ export interface ReportFindingsPart {
   items: ReportItem[];
   scope: string;
   empty: string;
-  /** carrier part only: read-based checks that found nothing or could not be settled */
+  /** what was checked and found clear or could not be settled: carrier part, from the reads; health part,
+   *  mitochondrial DNA */
   checks?: ReportItem[];
 }
 
@@ -876,4 +882,57 @@ export interface PrsResponse {
   reference_populations?: string[];
   population_order?: string[];
   plain: PrsPlain;
+}
+
+/** One row of `mito_variants`: a chrM allele worth showing, with its share of reads. */
+export interface MitoVariant {
+  pos: number;
+  ref: string;
+  alt: string;
+  kinds: string[];
+  share: number | null;
+  state: string;
+  status: string | null;
+  flags: string[];
+  filter: string | null;
+  dp: number | null;
+  alt_reads: number | null;
+  in_callable: boolean | null;
+  read_checked: boolean | null;
+  mt_rnr1_allele: string | null;
+  gene: string | null;
+  rsid: string | null;
+  sig: string | null;
+  stars: number | null;
+  conditions: string | null;
+  tier: string | null;
+  reasons: string[];
+}
+
+export interface MitoSummary {
+  status: string;
+  input: string | null;
+  median_depth: number | null;
+  n_calls: number | null;
+  n_homoplasmic: number | null;
+  n_heteroplasmy: number | null;
+  n_uncertain: number | null;
+  n_likely_artefact: number | null;
+  n_low_level: number | null;
+  mixture_suspected: boolean | null;
+  mt_rnr1_status: string | null;
+  mt_rnr1_allele: string | null;
+  pharmcat_version: string | null;
+  gnomad_version: string | null;
+}
+
+/** GET /api/samples/{id}/mito. `available: false`: the module never ran, which is not a result. */
+export interface MitoResponse {
+  sample: string;
+  available: boolean;
+  command: string;
+  summary?: MitoSummary;
+  variants?: MitoVariant[];
+  /** the same plain entries the report shows */
+  checks?: ReportItem[];
 }

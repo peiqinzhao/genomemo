@@ -47,14 +47,19 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
   reference shows as one allele, and a heterozygous call is flagged as a likely artefact (real
   VCFs hold over a thousand of them). Every genotype result carries `copies`; the clinical
   screen, the rare-variant leads and the PharmCAT input follow the same rule.
+- Genes with a near-identical copy (`genotype.PARALOG_REGIONS`: GBA1 exons 9-11, PMS2 exons 9 and 11-15, all of
+  CYP21A2): a read that carries the variant can sit on the pseudogene with a confident mapping quality, so there
+  a missing record is `unknown`, never `hom_ref`, even inside the callable regions, and a call carries a note.
+  Measured for GBA1 (carriers of c.1263del read as reference before this rule); argued, not tested, for the others.
 - chrM has many copies per cell: a call is a share of reads (`vaf`), and the status follows it
-  (`hom` from 95%, `het` below = heteroplasmy), whatever GT the caller wrote.
+  (`hom` from 95%, `het` below = heteroplasmy), whatever GT the caller wrote. What a chrM allele means
+  (disease, drugs, heteroplasmy) is the `mito` module's; the screen and the leads leave chrM out.
 
 ## Layout
 
 ```
 src/genomemo/     config.py db.py genotype.py rsid.py queries.py screen.py candidates.py fetch.py
-                     api.py cli.py report.py tools.py mcp_server.py chat.py vcftools.py
+                     api.py cli.py report.py tools.py mcp_server.py chat.py vcftools.py mito.py
                      ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, freq, alphamissense)
                      pgx/  traits/  ancestry/  prs/  reads/ (analyses that go back to the CRAM)
 panels/              curated, sample-independent, in git: traits.yaml, plain_language.yaml, prs.yaml
@@ -65,8 +70,8 @@ data/sources/<name>/<version>/   downloaded knowledge bases, as published
 data/lake/<table>/   Parquet, the source of truth; each directory is a DuckDB view
 data/lake/_meta/     one JSON per dataset: version, source, row count (view: `sources`)
 data/lake/_<name>/   files a module needs that are not a table (a folder starting with `_` is no view)
-data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions, CYP2D6, HLA, SMN, HBA, haplogroups)
-data/tools/<name>/   outside tools the user installed (Cyrius, PyPGx, T1K, SMNCopyNumberCaller, Haplogrep 3, Yleaf): never bundled or committed
+data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions, CYP2D6, HLA, SMN, HBA, GBA1, haplogroups, mito)
+data/tools/<name>/   outside tools the user installed (Cyrius, PyPGx, T1K, SMNCopyNumberCaller, Gauchian, Haplogrep 3, Yleaf): never bundled or committed
 data/samples.toml    sample registry (`vcf`, `sex`, and `callable_bed` or `cram`)
 data/notebook/       one Markdown file per question answered (see below)
 data/chats/          conversations of the web chat page, one JSON file each
@@ -78,7 +83,9 @@ PharmCAT: `GENOMEMO_JAVA`, then Homebrew's keg-only openjdk@21, then PATH. Devel
 notes are in the README. The read-based callers are looked up as an environment variable, then `data/tools/`,
 then PATH: Cyrius 1.1.1 (`GENOMEMO_CYRIUS`; PolyForm Strict: personal use, no redistribution), PyPGx (`GENOMEMO_PYPGX`,
 optional second opinion), T1K (`GENOMEMO_T1K`), SMNCopyNumberCaller v1.1.2 (`GENOMEMO_SMNCOPYNUMBERCALLER`; that release
-is Apache-2.0, the main branch is not). A missing one is skipped with a message; its result stays not called.
+is Apache-2.0, the main branch is not), Gauchian v1.0.2 (`GENOMEMO_GAUCHIAN`, its Python `GENOMEMO_GAUCHIAN_PYTHON`;
+that release is GPL-3.0 and is run as a separate program only, the main branch is PolyForm Strict). A missing one
+is skipped with a message; its result stays not called.
 The haplogroup tools are found the same way: Haplogrep 3 (`GENOMEMO_HAPLOGREP`; MIT; runs on PharmCAT's Java) and
 Yleaf 4.1.7 (`GENOMEMO_YLEAF`, its Python `GENOMEMO_YLEAF_PYTHON`; GPL-3.0, run as a separate program only).
 
@@ -88,19 +95,22 @@ Yleaf 4.1.7 (`GENOMEMO_YLEAF`, its Python `GENOMEMO_YLEAF_PYTHON`; GPL-3.0, run 
 uv run genomemo samples                      uv run genomemo tables [view]
 uv run genomemo setup [--ancestry]           fresh clone: fetch every public source, build the shared tables
 uv run genomemo fetch [name] [--update]      download one public source (catalog in fetch.py: reference, clinvar,
-                                             pharmcat, gnomad, wbbc, ...; `giab_hg005` is a public test genome,
+                                             pharmcat, gnomad, gnomad_mt, wbbc, ...; `giab_hg005` is a public test genome,
                                              `dragen_hg00465` one with reads, chrX, chrY and chrM, 15 GB)
 uv run genomemo reads callable <id>          callable regions from the sample's CRAM (when no BED came with the VCF)
 uv run genomemo reads cyp2d6 <id>            CYP2D6 with copy number and hybrids, from the CRAM (Cyrius) -> cyp2d6
 uv run genomemo reads hla <id>               HLA class I and II, from the CRAM (T1K) -> hla_types; run both before `pgx run`
 uv run genomemo reads smn <id>               SMN1 / SMN2 copy number, from the CRAM (SMNCopyNumberCaller) -> smn
 uv run genomemo reads hba <id>               alpha-thalassaemia deletions in HBA1/HBA2, from the CRAM (samtools only) -> hba
+uv run genomemo reads gba1 <id>              GBA1 variants that the pseudogene GBAP1 hides, from the CRAM (Gauchian) -> gba1
 uv run genomemo ingest sample <id>           then: ingest csq, ingest freq, ingest alphamissense (they cover
                                              "alleles carried by any sample", so re-run after a new sample)
 uv run genomemo ingest clinvar|genes|genelists|constraint
 uv run genomemo ingest csq-all               every transcript's coding consequence -> csq_all (for candidates)
 uv run genomemo screen [-s <id>]             ClinVar clinical screen -> findings
 uv run genomemo candidates run <id>          rare damaging variants ClinVar does not classify -> candidates
+uv run genomemo mito run <id>                chrM: MT-RNR1 for PharmCAT, disease variants, heteroplasmy -> mito, mito_variants
+                                             (before `pgx run`; `--no-reads` skips the read checks)
 uv run genomemo ancestry build               once: reference from 1000 Genomes + WBBC (`genomemo fetch 1000g wbbc` first)
 uv run genomemo ancestry run <id>            continental mixture, nearest East Asian group, Han cline -> ancestry
 uv run genomemo ancestry haplogroups <id>    maternal (mtDNA, Haplogrep 3) and paternal (chrY, Yleaf) lines -> haplogroups
@@ -152,18 +162,20 @@ Run `uv run genomemo tables` for the live list. Core tables:
   (inheritance modes per gene from Definitive/Strong/Moderate assertions).
 - `findings` (per sample): output of `genomemo screen`. `tier` is act | look | carrier | info | review |
   check | weak; `pattern`, `moi`, `moi_source`, `reasons[]` say why. Rules live in the docstring
-  of `screen.py`; change them there, with a test in `tests/test_screen.py`.
+  of `screen.py`; change them there, with a test in `tests/test_screen.py`. chrM is left out: its
+  disease variants are in `mito_variants`.
 - `pgx_genes`, `pgx_drugs`, `pgx_positions` (per sample): PharmCAT 3.4.0 via `genomemo pgx run <id>`.
   Raw outputs in `data/results/pharmcat/<id>/`.
   - Input rule: a PGx position missing from the VCF is never assumed reference. A `0/0` is
     added only where no record overlaps and the whole REF span is callable; the rest stays
     missing. PharmCAT's missing-to-reference option is never used.
   - `pgx_genes.status`: called | incomplete (called, but some defining positions missing; the
-    call can change if they were typed) | ambiguous | not_called. CYP2D6, HLA-A/B and MT-RNR1
-    cannot be called from a small-variant VCF.
+    call can change if they were typed) | ambiguous | not_called. CYP2D6 and HLA-A/B cannot be called
+    from a small-variant VCF, and PharmCAT matches no chrM position: all three come in as outside calls.
   - Calls from the reads (`pgx/outside.py`): `genomemo reads cyp2d6` and `genomemo reads hla` store their
     result (`cyp2d6`, `hla_types`), and `pgx run` hands a confident one to PharmCAT as an outside call.
-    `call_from` is vcf | reads, `call_tool` names the tool and database, `call_note` carries its caveat,
+    MT-RNR1 comes the same way from `genomemo mito run` (the chrM calls, read-checked when there is a CRAM).
+    `call_from` is vcf | reads | mito, `call_tool` names the tool and database, `call_note` carries its caveat,
     `call_doubt` marks a call passed on with a doubt still open; `pgx_drugs.outside_genes` lists the genes.
     Such a call is an inferred genotype: 比较确定 at most, 仅是线索 with `call_doubt`, never a clinical result.
     A gene the tool could not settle stays not_called with the tool's reason, never "negative".
@@ -186,7 +198,8 @@ Run `uv run genomemo tables` for the live list. Core tables:
     NUDT15*2 no longer exists (it is now part of *3). Check the definition file in the PharmCAT
     bundle before quoting an older paper's nomenclature.
   - PharmCAT's default phenotypes (CFTR "ivacaftor non-responsive", RYR1/CACNA1S "Uncertain
-    Susceptibility") are what it prints when no variant is found; they are not findings.
+    Susceptibility") are what it prints when no variant is found; they are not findings. MT-RNR1 "uncertain
+    risk" is treated the same way: CPIC gives it the standard-dose text of normal risk.
 - `smn` (one row per sample): SMN1 and SMN2 copy number from the reads, for spinal muscular atrophy carrier
   status. `status` called | low_confidence | no_call with `reasons[]` and `flags[]`; a no_call row carries no
   copy numbers. One SMN1 copy = carrier, zero = no SMN1 (confirm before any conclusion), two or more = no
@@ -205,6 +218,52 @@ Run `uv run genomemo tables` for the live list. Core tables:
   never seen in the validation (--THAI, --FIL, --MED, -(α)20.5) are low_confidence at most. Rules and
   validation (long reads, two aligners, trios) are in the docstring of `reads/hba.py`. Under a single-gene
   deletion the HBA2 point-variant sites have one copy, so a carried variant reads as homozygous in `calls`.
+- `gba1` (one row per sample): GBA1 from the reads with Gauchian, for the Gaucher-disease variants that the
+  pseudogene GBAP1 hides from a small-variant VCF (p.Leu483Pro = legacy L444P, and the recombinant alleles
+  RecNciI, RecTL, c.1263del+RecTL), about 100 other known pathogenic variants, and GBA1/GBAP1 copy changes.
+  - `status` called | low_confidence | no_call with `reasons[]` and `flags[]`. A no_call row carries no verdict:
+    never "no variant", never "four copies". Two read checks guard the input (reads that fit both copies must
+    still be in the file; none split onto the ALT contig).
+  - `gaucher` none_found | carrier | biallelic | phase_unknown. `none_found` covers only the tool's list of known
+    variants; two unphased variants are `phase_unknown`, never compound heterozygous.
+  - Ten of the tool's variants lie where GBA1 and GBAP1 are identical, and the tool counts the reads of both copies
+    together. The module places the read pairs by the neighbouring bases that differ: on GBAP1 the variant goes
+    to `gbap1_variants[]` and is not counted (flag `variant_on_gbap1`); when the reads cannot tell, the call stays
+    and is low_confidence (`variant_copy_unplaced`). `placement[]` keeps the counts.
+  - `variants[]` use the tool's names on NM_000157.4; `legacy_names[]` give the numbering most papers use (minus
+    39: L483P = L444P, N409S = N370S). `variant_classes[]` gaucher_pathogenic | pd_risk_only (p.Glu365Lys,
+    p.Thr408Met: a Parkinson's risk factor that does not cause Gaucher disease).
+  - `total_cn` is GBA1 + GBAP1 (4 in most people); `cnv` loss | gain | none. A gain is not pathogenic by itself; a
+    loss is pathogenic only when the fusion point lies inside GBA1 (`deletion_in_gene`).
+  - Every called variant is also a risk factor for Parkinson's disease (`pd_risk_variant`). That is a population
+    statement (odds ratios and cumulative risk with their PMIDs are in `report.py` and the module docstring),
+    never a personal probability, and it is sensitive: not shown or said unprompted.
+  - Rules, validation and the Parkinson's sources are in the docstring of `reads/gba1.py`: quote the numbers from
+    there. An inferred genotype, never a clinical result: 比较确定 at most. CYP21A2 and PMS2 have no caller here
+    (why is in ROADMAP.md).
+- `mito` (one row per sample) and `mito_variants` (one row per chrM allele worth showing), from
+  `genomemo mito run <id>`: the mitochondrial genome beyond the haplogroup. Every result is a share of reads
+  (`share`), never one or two copies: `state` homoplasmic (95% and up) | heteroplasmic (10% to 95%) |
+  low_level (below 10%: counted, kept as a `check` row when ClinVar lists the allele, never shown as a finding).
+  - `mito.status`: ok | no_data (nothing on chrM: the GIAB samples) | no_callable | no_chrm_calls. Only `ok`
+    supports a statement; the rest are 无法判断, never "nothing found".
+  - MT-RNR1 (`mt_rnr1_status` called | low_confidence | no_call | no_data | not_run): one of PharmCAT's named
+    alleles or `Reference`, handed to PharmCAT as an outside call. An increased-risk allele seen only below 10%,
+    filtered or looking like an artefact is no_call, and MT-RNR1 stays not called with that reason. Reference
+    means none of CPIC's increased-risk variants was found: CPIC itself says that is not "no risk".
+  - Disease variants: `kinds` holds `disease`; `tier` act | look | info | review | check. Dominant, recessive
+    and carrier wording does not apply. A heteroplasmic P/LP is never a diagnosis: the share in blood neither
+    confirms nor excludes disease, which depends on the affected tissue. The report words it 比较确定 at most
+    after the read checks, 仅是线索 from a VCF alone.
+  - Heteroplasmy: `status` heteroplasmy | uncertain | likely_artefact with `flags[]`. The read checks (strand,
+    reads from nuclear copies of mtDNA) need the CRAM; `read_checked` says whether they ran. A mixed position
+    with no disease record is information, not a health finding. `mixture_suspected` turns every row into a hint.
+  - gnomAD v3.1's chrM file is optional (`genomemo fetch gnomad_mt`, `GENOMEMO_GNOMAD_MT`): without it the
+    "too common" rules are not applied. MITOMAP is not used.
+  - Rules and validation (3,202 public genomes, mother-child pairs, two aligners, PharmCAT end to end) are in
+    the docstring of `mito.py`: quote the numbers from there. No real carrier of m.1555A>G or m.1494C>T was in
+    any data, the public DNA is from cell lines, and no laboratory heteroplasmy level was available. Not
+    covered: large mtDNA deletions, mtDNA copy number, shares below 10%, tissues other than the one sequenced.
 - `traits` (per sample): `genomemo traits run <id>` evaluates `panels/traits.yaml` (37 entries in 8
   categories: single sites and multi-site haplotype rules such as APOE, TAS2R38, UGT1A1)
   through `genotype_sites`.
@@ -232,7 +291,7 @@ Run `uv run genomemo tables` for the live list. Core tables:
   cut-offs, mechanism by ClinGen dosage then LOEUF, demotions for NMD escape, late truncation,
   minor transcripts) live in the docstring of `candidates.py`; change them there with a test in
   `tests/test_candidates.py`. Not assessed: inframe indels, deep intronic and regulatory variants,
-  splicing beyond the two bases at each exon end.
+  splicing beyond the two bases at each exon end, and chrM (no frequency data; see `mito`).
 - `ancestry` (per sample), with the reference `ancestry_sites`, `ancestry_ref`, `ancestry_model`
   and the genotype matrix in `data/lake/_ancestry/` (built by `genomemo ancestry build`: about 5 min,
   1.5 GB RAM, plink2 needs `--memory` 6500 or more; `run` takes under a minute).
@@ -270,7 +329,7 @@ Run `uv run genomemo tables` for the live list. Core tables:
     row is a tool's inference with no laboratory check: 比较确定 at most; low_confidence is 仅是线索.
   - From a VCF a two-person mixture is invisible; only the reads input can flag it. Rules and validation (published
     calls, families, two aligners, mixtures) are in the docstring of `ancestry/haplogroups.py`: quote the numbers
-    from there. Not covered: heteroplasmy as a finding, mitochondrial disease variants, Y deletions, Y-STRs.
+    from there. Not covered: Y deletions, Y-STRs. Heteroplasmy and mitochondrial disease variants are in `mito`.
 - `prs` (per sample), with the reference `prs_scores`, `prs_sites`, `prs_weights` and the genotypes in
   `data/lake/_prs/` (`genomemo prs build`: about 80 s and 2.2 GB RAM; `run` takes about 3 min and 1 GB).
   - Scores are PGS Catalog files harmonised to GRCh38, listed in `panels/prs.yaml` (8 scores) with their East
@@ -321,7 +380,7 @@ npm run chat-e2e                         real browser test of the chat page. Spe
   (unknown values fall back to the English original).
 - Unknown / not callable is drawn hatched + dashed + "?"; hom_ref solid + "=". Green never means
   "all clear". An empty result reads "nothing found in what could be assessed", never "healthy".
-- Pages: 报告 `/`, 临床发现, 罕见变异线索 `/leads`, 用药, 性状, 祖源 `/ancestry` (with 母系和父系), 多基因评分 `/prs`, 基因 and 位点 lookups,
+- Pages: 报告 `/`, 临床发现 (with 线粒体 DNA at `#mito`), 罕见变异线索 `/leads`, 用药, 性状, 祖源 `/ancestry` (with 母系和父系), 多基因评分 `/prs`, 基因 and 位点 lookups,
   数据概况, 已回答的问题, 提问.
 - Charts (祖源) are plain SVG and follow one set of rules: the form is chosen before colour;
   series colours are the validated tokens `--seg-1`, `--seg-2`, `--seg-5` and a group keeps its
@@ -347,7 +406,18 @@ rules: no LLM, offline, the same every time, printable for a doctor.
 - Carrier checks made from the reads (`smn`, `hba`) sit in the carrier section: a carrier result is an item,
   比较确定 at most; a clear result is listed as checked, with what it does not rule out, and is not counted;
   a no_call is 无法判断, never "two copies" or "four genes". Alpha-thalassaemia is worded by chromosome
-  (a chromosome missing both genes first), not by gene count.
+  (a chromosome missing both genes first), not by gene count. GBA1 (`gba1`) gives the Gaucher result the same
+  way (two phased alleles are a health item that asks for confirmation; two unphased ones say that carrier and
+  affected cannot be told apart), and, when any variant was called, a second item `reads:gba1_pd` with the
+  Parkinson's statement: `sensitive`, in the health section, hidden until the reader chooses to see it, kept out
+  of the counts and the top list, with the odds ratios and the 10-30% cumulative risk by about age 80 next to
+  "most carriers never develop it" and "nothing to do about it". The carrier item itself does not mention it.
+- Mitochondrial DNA (`mito`, worded by `report.mito_checks` for the report and the 临床发现 page) sits in the
+  health section: a disease variant is an item (确定 only when nearly every copy carries it and ClinVar has two
+  stars; a variant in part of the copies is 比较确定 at most and says the share neither confirms nor excludes
+  disease); "no disease variant found" is listed as checked and not counted; mixed positions without a disease
+  record are information, not counted; chrM that cannot be read is 无法判断. Nothing on chrM is worded as one or
+  two copies, dominant, recessive or carrier. MT-RNR1 read from the chrM calls is 比较确定 at most.
 - PharmCAT default phenotypes are not findings; only guideline rows make a drug item
   prominent; guideline text is quoted in the original English.
 - Curated wording lives in `panels/plain_language.yaml` (glossary, what each pharmacogene does,
@@ -365,7 +435,8 @@ rules: no LLM, offline, the same every time, printable for a doctor.
 - A frequency that rests on five or fewer observed copies is worded as that count among N people,
   never as "1 in N" (`_freq_sentence`).
 - Rules live in the docstring of `report.py`; change them there with a test in
-  `tests/test_report.py`. Sensitive traits follow the same hide-by-default setting as 性状.
+  `tests/test_report.py`. Sensitive items (traits, and the Parkinson's statement of a GBA1 variant) follow the
+  same hide-by-default setting as 性状, in every section of the page.
 
 ## Tools, MCP server, chat
 
@@ -404,6 +475,7 @@ function returning bounded JSON. Three ways out use it, so they behave the same:
     the real thing.
 - Env: `GENOMEMO_DEFAULT_SAMPLE` (MCP), `GENOMEMO_OFFLINE=1` (no Ensembl lookup), `GENOMEMO_CHAT_MODEL`,
   `GENOMEMO_CHAT_EFFORT`.
+- A chrM question goes to the `mitochondrial_dna` tool, not to `clinical_findings` (which holds no chrM row).
 
 ## Answering a question
 
@@ -466,13 +538,15 @@ If a point cannot be answered, write that in the entry. Do not guess.
 ## What a short-read VCF cannot see
 
 Structural variants and copy number (CYP2D6 deletions/duplications, SMN1), HLA types, repeat
-expansions, mitochondrial heteroplasmy, and genes with close pseudogenes (GBA1, PMS2,
-CYP21A2, CYP2D6). These need the reads (CRAM) and a targeted tool; say so instead of
-reporting a negative. Four of them have that tool now: CYP2D6 (`genomemo reads cyp2d6`), HLA
-(`genomemo reads hla`), SMN1 copy number (`genomemo reads smn`) and the alpha-thalassaemia deletions
-(`genomemo reads hba`). Check `pgx_genes.call_from`, or the `smn` / `hba` row, before saying which case a
-sample is in; an HLA allele is "not found" only for a gene that was typed, two SMN1 copies are "no sign of
-carrier status", not "not a carrier", and `αα/αα` covers only the assessed deletions.
+expansions, low-level mitochondrial heteroplasmy (below 10% of reads) and large mtDNA deletions, and genes
+with close pseudogenes (GBA1, PMS2, CYP21A2, CYP2D6). These need the reads (CRAM) and a targeted tool; say
+so instead of reporting a negative. Heteroplasmy from 10% up is read by `genomemo mito run` (check the `mito`
+row: `no_data` and never-run are not a negative). Five of them have that tool now: CYP2D6 (`genomemo reads cyp2d6`), HLA
+(`genomemo reads hla`), SMN1 copy number (`genomemo reads smn`), the alpha-thalassaemia deletions
+(`genomemo reads hba`) and GBA1 (`genomemo reads gba1`). Check `pgx_genes.call_from`, or the `smn` / `hba` / `gba1`
+row, before saying which case a sample is in; an HLA allele is "not found" only for a gene that was typed, two SMN1
+copies are "no sign of carrier status", not "not a carrier", `αα/αα` covers only the assessed deletions, and
+`gba1` none_found only the tool's list of known variants. PMS2 and CYP21A2 remain blind spots.
 
 ## Checks worth keeping
 

@@ -118,8 +118,9 @@ Rules (change them here, with a test in tests/test_haplogroups.py)
             names change between trees. `clade` is the deepest named backbone group on the path (E, C, R1b).
             `path` runs from the root to the call. Tool, tool version and tree version are in every row.
 
-Not covered: heteroplasmy as a finding, mtDNA disease variants, MT-RNR1 for PharmCAT, contamination checks beyond
-the mixed-position counts, Y copy-number changes (AZF deletions), Y-STR haplotypes. A haplogroup is not a
+Not covered: contamination checks beyond the mixed-position counts, Y copy-number changes (AZF deletions),
+Y-STR haplotypes. Heteroplasmy as a finding, mtDNA disease variants and MT-RNR1 for PharmCAT are not part of a
+haplogroup: they are in mito.py (`genomemo mito run`). A haplogroup is not a
 place of origin: the tree records lineages, not where a person's family lived.
 
 Validation (2026-12; tables per person in data/results/haplogroups_validation/, counts only here)
@@ -249,7 +250,7 @@ YLEAF_HINT = (
 )
 
 NOT_COVERED = (
-    "heteroplasmy as a finding and mitochondrial disease variants",
+    "heteroplasmy and mitochondrial disease variants (a separate analysis: genomemo mito run)",
     "Y-chromosome deletions and other copy-number changes",
     "Y-STR haplotypes, which genealogy companies compare",
 )

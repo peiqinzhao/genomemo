@@ -17,6 +17,9 @@ Rules (each row records why it landed where it did, as codes in `reasons[]`)
                scored where Ensembl still has it. Inframe indels, deep intronic and regulatory
                variants are not assessed. `kind` is 'lof' unless the LoF is only on a minor
                transcript while the canonical one carries an AlphaMissense-pathogenic missense.
+  chrM         left out: the frequency table holds no mitochondrial allele (every one would look
+               "never seen"), and a chrM call is a share of reads, not one of two copies. Mitochondrial
+               variants are read by `genomemo mito run`.
   disease gene GenCC Definitive/Strong/Moderate with an inheritance mode (`gene_moi`, the same
                set screen.py uses). Other genes are counted, never listed.
   ClinVar      anything screen.py lists (P, LP, conflicting with a P/LP submitter, risk,
@@ -155,7 +158,7 @@ def gather(con, sample: str) -> list[dict[str, Any]]:
     return _rows(
         con,
         f"""
-        WITH mine AS (SELECT * FROM calls WHERE sample = $sample),
+        WITH mine AS (SELECT * FROM calls WHERE sample = $sample AND chrom <> 'chrM'),
         q AS (
           SELECT q.*,
                  q.biotype = 'protein_coding' AND q.is_basic AND NOT q.is_readthrough

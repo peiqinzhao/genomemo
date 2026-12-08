@@ -169,7 +169,8 @@ export const GENOTYPE_STATUS: Record<string, StatusInfo> = {
   },
   unknown: {
     label: "无法判断",
-    explain: "没有变异记录，但该位点不在可评估区域内，所以分不清“与参考相同”还是“没测到”。这不是阴性结果。",
+    explain:
+      "没有变异记录，而且不能把它当作“与参考相同”：位点不在可评估区域内，或者它所在的区段与一个假基因几乎相同、带变异的读段可能被放错位置（原因见下面的说明）。这不是阴性结果。",
     kind: "unknown",
   },
 };
@@ -188,6 +189,14 @@ export function noteText(note: string): string {
   if ((m = note.match(/^other allele: (.+)$/))) return `另一份等位基因：${m[1]}`;
   if ((m = note.match(/^overlapping variant: (.+)$/))) return `重叠的变异：${m[1]}`;
   if (note === "no record and the site is outside the callable regions") return "没有记录，且位点在可评估区域之外";
+  const hidden = note.match(/^no record, but (\S+) is nearly identical to (\S+) here/);
+  if (hidden)
+    return (
+      `没有记录，但 ${hidden[1]} 在这里和 ${hidden[2]} 几乎相同：带变异的读段可能被放到另一份上，所以不能当作与参考序列相同` +
+      (hidden[1] === "GBA1" ? "。GBA1 的这类变异另有从原始读段做的专项分析，结果在报告的“携带者状态”一节" : "")
+    );
+  const shared = note.match(/^in (\S+) sequence nearly identical to (\S+):/);
+  if (shared) return `位于 ${shared[1]} 与 ${shared[2]} 几乎相同的区段：这个检出可能来自另一份拷贝的读段`;
   if (note === "no record and this sample has no callable-region information") return "没有记录，且该样本没有可评估区域信息";
   return note;
 }
@@ -519,6 +528,75 @@ export function phenoLabel(raw: string | null | undefined): string | null {
     .join(" / ");
 }
 
+/** How `pgx_genes.not_called_reason` starts when the mitochondrial module looked and gave no call. */
+const MT_RNR1_PREFIX = "MT-RNR1 from the mitochondrial calls: ";
+const MT_RNR1_REASONS: [string, string][] = [
+  ["no mitochondrial DNA", "这份数据里没有线粒体 DNA"],
+  ["no chrM call at all", "变异列表里没有任何线粒体 DNA 的记录，看起来检测流程跳过了它"],
+  ["looks like an artefact", "读段里看到了会增加耳聋风险的变异，但这条检出更像测序假象，分不清真假"],
+  ["no callable region on chrM", "这份数据没有线粒体 DNA 的可评估区域信息，没看到变异不能当作没有"],
+  ["could not be read", "决定用药建议的关键位置不在可评估区域内，读不到"],
+  ["allele list is not installed", "PharmCAT 的 MT-RNR1 位点表没有安装"],
+];
+
+function mtRnr1Reason(why: string): string {
+  const tail = "这不代表没有风险；将来可能用到氨基糖苷类抗生素时，请先在临床实验室检测 MT-RNR1。";
+  const m = why.match(/(m\.\d+[ACGT]>[ACGT]) is seen in ([\d.]+%) of reads, below/);
+  if (m)
+    return `在约 ${m[2]} 的读段里看到了会增加耳聋风险的 ${m[1]}。比例这么低时，分不清它是真的少量线粒体变异，还是测序误差或细胞核里与线粒体相似的片段造成的假象，所以没有给出结果。${tail}`;
+  const hit = MT_RNR1_REASONS.find(([fragment]) => why.includes(fragment));
+  return hit ? `${hit[1]}，所以没有给出 MT-RNR1 的结果。${tail}` : `线粒体分析没能给出 MT-RNR1 的结果（${why}）。${tail}`;
+}
+
+/** MT-RNR1 read by the mitochondrial module (`pgx_genes.call_from = "mito"`). */
+export const MITO_ORIGIN =
+  "PharmCAT 不从变异列表判定 MT-RNR1。这个结果是本项目的线粒体分析读出来的：看带有某个变异的读段占多少比例，只看用药指南列出的位点，占比低于 10% 的不评估。这是推断，不是临床检测；检验这个方法的公开样本里没有人真正携带 m.1555A>G 或 m.1494C>T。";
+export const MITO_DOUBT = "这次判定还有疑点没有解决（见下面的英文说明），在临床检测确认之前只能当作线索。";
+
+/** "genomemo mito (chrM calls, read-checked; PharmCAT 3.4.0 MT-RNR1 alleles)" -> plain words. */
+export function mitoTool(raw: string | null | undefined): string {
+  const version = raw?.match(/PharmCAT ([\d.]+)/)?.[1];
+  const checked = raw?.includes("read-checked") ? "已回到原始读段复查" : "只用了变异列表，没有原始读段可复查";
+  return `genomemo mito，${checked}${version ? `；位点表来自 PharmCAT ${version}` : ""}`;
+}
+
+/** `mito_variants.state`: how many of the mitochondrial copies carry the allele. */
+export const MITO_STATE: Record<string, string> = {
+  homoplasmic: "几乎全部拷贝",
+  heteroplasmic: "一部分拷贝",
+  low_level: "不到 10%，不评估",
+  unknown_share: "比例未知",
+};
+/** `mito_variants.status` of a mixed position. */
+export const MITO_STATUS: Record<string, string> = {
+  heteroplasmy: "两种版本并存",
+  uncertain: "存疑",
+  likely_artefact: "更像测序假象",
+};
+export const MITO_FLAG: Record<string, string> = {
+  length_in_repeat: "在长度不稳定的重复序列里",
+  caller_filter: "检测流程标为不可靠",
+  strand_bias: "读段几乎都来自同一个方向",
+  nuclear_copy: "读段像是来自细胞核里的相似片段",
+  few_reads: "支持的读段太少",
+  common_low_level: "人群里这个位置常有低比例假信号",
+  outside_callable: "不在可评估区域内",
+  mixture_suspected: "样本像是混有两个人的 DNA",
+};
+export const MITO_TIER: Record<string, string> = {
+  act: "值得与医生讨论",
+  look: "值得留意",
+  info: "风险因素或药物反应记录",
+  review: "证据不足、有争议或常见",
+  check: "占比低或像假象，无法判断",
+};
+export const MITO_DATA_STATUS: Record<string, string> = {
+  ok: "已读取",
+  no_data: "数据里没有线粒体 DNA",
+  no_callable: "没有线粒体的可评估区域信息",
+  no_chrm_calls: "变异列表里没有线粒体的记录",
+};
+
 /** A pharmacogene another tool called from the reads (`pgx_genes.call_from = "reads"`). */
 export function readsOrigin(gene: string): string {
   return gene.startsWith("HLA-")
@@ -577,7 +655,8 @@ export function notCalledReason(raw: string | null | undefined): string | null {
   if (raw.startsWith("HLA types cannot be called"))
     return "HLA 分型无法从小变异 VCF 得到，要用专门工具从原始测序读段判定。样本有 CRAM 时运行 genomemo reads hla，再重新运行用药分析。";
   if (raw.startsWith("PharmCAT takes MT-RNR1 only as an outside call"))
-    return "PharmCAT 只接受 MT-RNR1 的外部结果，不从 VCF 匹配线粒体变异。相关位点（m.1555A>G）在“性状”页单独判读。";
+    return "PharmCAT 不从 VCF 匹配线粒体变异，只接受 MT-RNR1 的外部结果。本项目的线粒体分析可以读它：运行 genomemo mito run，再重新运行用药分析。";
+  if (raw.startsWith(MT_RNR1_PREFIX)) return mtRnr1Reason(raw.slice(MT_RNR1_PREFIX.length));
   if ((m = raw.match(/^CYP2D6 from the reads \(([^)]*)\): (ambiguous|low confidence|no call)/))) {
     const why = { ambiguous: "有几种可能，定不下来", "low confidence": "把握不足", "no call": "没有得出结果" }[m[2]];
     return `已经用 ${m[1]} 从原始测序读段判定过，但${why}，所以没有采用。这不代表正常，只能算“不知道”。`;
@@ -652,6 +731,7 @@ export const CHAT_ERRORS: Record<string, string> = {
 
 /** Tool names from tools.py, as shown under an answer. */
 export const TOOL_LABELS: Record<string, string> = {
+  mitochondrial_dna: "线粒体 DNA",
   list_samples: "样本列表",
   list_tables: "数据表列表",
   describe_table: "数据表结构",

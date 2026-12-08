@@ -54,7 +54,8 @@ NOT_CALLABLE_FROM_VCF = {
               "StellarPGx, supplied as an outside call)",
     "HLA-A": "HLA types cannot be called from a small-variant VCF; `genomemo reads hla <sample>` types them from the reads",
     "HLA-B": "HLA types cannot be called from a small-variant VCF; `genomemo reads hla <sample>` types them from the reads",
-    "MT-RNR1": "PharmCAT takes MT-RNR1 only as an outside call (mitochondrial variants are not matched from the VCF)",
+    "MT-RNR1": ("PharmCAT takes MT-RNR1 only as an outside call (mitochondrial variants are not matched from the "
+                "VCF); `genomemo mito run <sample>` reads it from the chrM calls"),
 }  # fmt: skip
 _IGNORABLE = {None, "", "n/a", "No Result"}
 
@@ -307,10 +308,13 @@ def _genes(con: duckdb.DuckDBPyConnection, report: dict, match: dict, version: s
 # alone is the standard-of-care text, even when PharmCAT flags it as containing dosing or
 # prescribing guidance (e.g. CPIC PPI advice for CYP2C19 normal metabolizers, or RYR1
 # "Uncertain Susceptibility" when no MH variant is present). NAT2 has no normal class; rapid
-# acetylators get a higher hydralazine dose, so Rapid is deliberately not listed.
+# acetylators get a higher hydralazine dose, so Rapid is deliberately not listed. MT-RNR1 "uncertain risk"
+# (an allele CPIC could not grade, such as m.663A>G) is listed: its CPIC text is word for word the
+# normal-risk one (standard doses, shortest course, hearing checks), graded Optional instead of Strong.
 DEFAULT_PHENOTYPES = {
     "Normal Metabolizer", "Normal Function", "Normal", "Uncertain Susceptibility",
     "ivacaftor non-responsive in CF patients", "normal risk of aminoglycoside-induced hearing loss",
+    "uncertain risk of aminoglycoside-induced hearing loss",
 }  # fmt: skip
 
 

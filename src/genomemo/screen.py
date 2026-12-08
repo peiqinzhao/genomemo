@@ -20,6 +20,9 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                above 1%, or above 5% for a recessive pattern (founder alleles are real at a few
                percent); a dominant-gene P/LP above 1e-4 is demoted, not dismissed.
   ACMG SF      the gene's v3.3 reporting rule must be met by the genotype.
+  chrM         left out. Mitochondrial DNA has many copies and is inherited from the mother only, so
+               the zygosity and inheritance rules above do not apply: `genomemo mito run` reads ClinVar
+               on chrM by share of reads (tables `mito`, `mito_variants`).
 
 tier
   act       worth taking to a clinician: ACMG rule met, a dominant-gene P/LP with >= 2 stars,
@@ -98,7 +101,7 @@ def _candidates(con, sample: str) -> list[dict[str, Any]]:
         ) q ON q.chrom = c.chrom AND q.pos = c.pos AND q.ref = c.ref AND q.alt = c.alt AND q.gene = v.gene
         LEFT JOIN gene_moi m ON m.gene = v.gene
         {af_join}
-        WHERE c.sample = $sample
+        WHERE c.sample = $sample AND c.chrom <> 'chrM'
           AND (v.is_plp OR v.conflicting_with_plp OR v.sig IN ('risk', 'protective', 'drug_response'))
         ORDER BY chrom_rank(c.chrom), c.pos
         """,

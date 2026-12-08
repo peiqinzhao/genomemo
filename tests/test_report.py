@@ -114,7 +114,7 @@ def test_screen_ran_with_no_findings_says_within_assessable_range(con):
     assert r["health"]["status"] == "ok" and r["health"]["items"] == []
     assert r["health"]["empty"].startswith("在能评估的范围内")
     assert "不等于没有风险" in r["health"]["empty"]
-    assert "拷贝数" in r["carrier"]["empty"]  # what could not be assessed is stated nearby
+    assert "原始测序读段" in r["carrier"]["empty"]  # what could not be assessed is stated nearby
 
 
 # --------------------------------------------------------------------------- findings
@@ -383,8 +383,8 @@ def test_a_sample_without_the_read_based_check_says_it_was_not_done(con):
     _screened(con)
     r = build_report(con, S)
     assert "checks" not in r["carrier"]
-    assert "SMN1" in r["carrier"]["empty"] and "做不到" in r["carrier"]["empty"]
-    assert any("SMN1 拷贝数" in s["text"] for s in r["next_steps"])
+    assert "SMN1" in r["carrier"]["empty"] and "GBA1" in r["carrier"]["empty"] and "还没有做" in r["carrier"]["empty"]
+    assert any("SMN1 拷贝数" in s["text"] and "GBA1（戈谢病）" in s["text"] for s in r["next_steps"])
 
 
 def test_a_read_based_check_shows_even_when_the_screen_has_not_run(con):
@@ -485,14 +485,197 @@ def test_unsettled_or_unbelievable_alpha_results_are_unknown_never_four_genes(co
     assert "α-地中海贫血常见的大片段缺失" in cnv["text"].split("。")[0]  # still a blind spot
 
 
-def test_both_read_based_checks_done_leaves_nothing_to_add_in_the_next_steps(con):
+def test_every_read_based_check_done_leaves_nothing_to_add_in_the_next_steps(con):
+    _screened(con)
+    _table(con, "smn", [smn()])
+    _table(con, "hba", [hba()])
+    _table(con, "gba1", [gba1()])
+    r = build_report(con, S)
+    assert [c["id"] for c in r["carrier"]["checks"]] == ["reads:smn", "reads:hba", "reads:gba1"]
+    assert "三个常见项目" in r["carrier"]["empty"]
+    assert not any("SMN1 拷贝数" in s["text"] or "α-地中海贫血的缺失" in s["text"] or "GBA1（戈谢病）" in s["text"]
+                   for s in r["next_steps"])
+
+
+def test_two_of_three_read_based_checks_done_names_the_one_that_is_missing(con):
     _screened(con)
     _table(con, "smn", [smn()])
     _table(con, "hba", [hba()])
     r = build_report(con, S)
-    assert [c["id"] for c in r["carrier"]["checks"]] == ["reads:smn", "reads:hba"]
-    assert "两个常见项目" in r["carrier"]["empty"]
-    assert not any("SMN1 拷贝数" in s["text"] or "α-地中海贫血的缺失" in s["text"] for s in r["next_steps"])
+    assert "GBA1" in r["carrier"]["empty"] and "SMN1" not in r["carrier"]["empty"].split("。")[1]
+    assert any("GBA1（戈谢病）" in s["text"] and "SMN1 拷贝数" not in s["text"] for s in r["next_steps"])
+
+
+# --- GBA1 from the reads (reads/gba1.py)
+
+
+def gba1(**over) -> dict:
+    base = {"sample": S, "status": "called", "reasons": [], "flags": [], "gaucher": "none_found", "gaucher_alleles": 0,
+            "pd_risk_variant": False, "variants": [], "legacy_names": [], "variant_classes": [], "total_cn": 4,
+            "cnv": "none", "deletion_in_gene": None, "tool": "Gauchian", "tool_version": "9.9"}
+    return {**base, **over}
+
+
+_L483P = {"gaucher": "carrier", "gaucher_alleles": 1, "pd_risk_variant": True, "variants": ["L483P"],
+          "legacy_names": ["L444P"], "variant_classes": ["gaucher_pathogenic"]}
+
+
+def test_no_gba1_variant_found_is_listed_as_checked_with_what_it_covers(con):
+    _screened(con)
+    _table(con, "gba1", [gba1()])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["id"] == "reads:gba1" and check["state"] == "clear" and check["confidence"] == "fairly"
+    assert "没有发现已知的致病变异" in check["title"] and "查不到" in check["what"] and "L444P" in check["what"]
+    assert "不是临床检测" in check["sure"] and "Gauchian 9.9" in check["sure"]
+    assert r["carrier"]["items"] == [] and r["health"]["items"] == []
+    assert sum(r["summary"]["counts"].values()) == 0 and sum(r["summary"]["counts_sensitive"].values()) == 0
+    spot = next(b for b in r["blind_spots"] if "假基因" in b["title"])
+    assert spot["text"].startswith("例如 PMS2、CYP21A2、CYP2D6") and "只覆盖已知的致病变异" in spot["text"]
+
+
+def test_one_gaucher_allele_is_a_carrier_item_and_the_parkinson_statement_is_a_separate_sensitive_item(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(**_L483P)])
+    r = build_report(con, S)
+    (carrier,) = r["carrier"]["items"]
+    assert carrier["id"] == "reads:gba1" and carrier["tier"] == "carrier" and carrier["confidence"] == "fairly"
+    assert "L483P，旧称 L444P" in carrier["title"] and "四分之一" in carrier["what"]
+    assert "帕金森" not in json.dumps(carrier, ensure_ascii=False)  # the carrier item says nothing unprompted
+    (pd,) = r["health"]["items"]
+    assert pd["id"] == "reads:gba1_pd" and pd["sensitive"] is True and pd["confidence"] == "fairly"
+    assert "比值比约 5.4" in pd["what"] and "多数带有这类变异的人一生不会得帕金森病" in pd["what"]
+    assert "不能预测某一个人" in pd["sure"] and "不需要你做什么" in pd["todo"]
+    assert r["summary"]["counts"]["fairly"] == 1 and r["summary"]["counts_sensitive"]["fairly"] == 1
+    assert r["summary"]["top"] == ["reads:gba1"]  # a sensitive item never enters the top list
+
+
+def test_a_parkinson_only_variant_is_not_carrier_status_and_gets_no_number(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(pd_risk_variant=True, variants=["c.1223C>T(p.Thr408Met)"], legacy_names=["p.Thr369Met"],
+                              variant_classes=["pd_risk_only"], flags=["pd_risk_only_variant"])])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "clear" and r["carrier"]["items"] == []
+    (pd,) = r["health"]["items"]
+    assert pd["sensitive"] and "不属于戈谢病的致病变异" in pd["what"] and "p.Thr369Met" in pd["what"]
+    assert "比值比" not in pd["what"] and "不给出幅度" in pd["what"]
+
+
+def test_two_phased_gaucher_alleles_are_a_health_item_that_asks_for_confirmation(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(gaucher="biallelic", gaucher_alleles=2, pd_risk_variant=True, variants=["L483P", "L483P"],
+                              legacy_names=["L444P", "L444P"], variant_classes=["gaucher_pathogenic"] * 2)])
+    r = build_report(con, S)
+    main = next(i for i in r["health"]["items"] if i["id"] == "reads:gba1")
+    assert main["tier"] == "act" and main["confidence"] == "fairly" and "两份" in main["title"]
+    assert "需要由医生确认" in main["title"] and "不要据此下结论" in main["todo"]
+    assert r["carrier"]["items"] == []
+
+
+def test_two_unphased_gaucher_alleles_are_never_called_a_diagnosis(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(gaucher="phase_unknown", gaucher_alleles=2, pd_risk_variant=True,
+                              variants=["L483P", "c.1226A>G(p.Asn409Ser)"], legacy_names=["L444P", "p.Asn370Ser"],
+                              variant_classes=["gaucher_pathogenic"] * 2)])
+    r = build_report(con, S)
+    main = next(i for i in r["health"]["items"] if i["id"] == "reads:gba1")
+    assert main["tier"] == "look" and "分不清是否在同一条染色体上" in main["title"]
+    assert "携带者" in main["what"] and "基因型" in main["what"]
+
+
+def test_a_gba1_no_call_is_unknown_and_never_no_variant(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(status="no_call", gaucher=None, gaucher_alleles=None, pd_risk_variant=None, total_cn=None,
+                              cnv=None, flags=["read_check_failed"],
+                              reasons=[("only 1.0% of the reads over GBA1/GBAP1 exons 9-11 have mapping quality 0 (at "
+                                       "least 5% needed): reads that fit both copies seem to have been removed")])])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "unknown" and check["confidence"] == "unknown"
+    assert "删掉了同时匹配" in check["what"] and "只能算不知道" in check["what"]
+    assert r["summary"]["counts"]["unknown"] == 1
+    assert not any("GBA1 已经用专门工具" in b["text"] for b in r["blind_spots"])  # still a blind spot
+
+
+def test_a_low_confidence_gba1_call_is_a_hint_with_its_reason(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(**_L483P, status="low_confidence", flags=["uneven_coverage"],
+                              reasons=["coverage is uneven (MAD 0.2 > 0.11)"])])
+    r = build_report(con, S)
+    (carrier,) = r["carrier"]["items"]
+    assert carrier["confidence"] == "hint" and any("测序深度不够均匀" in c for c in carrier["caveats"])
+    (pd,) = r["health"]["items"]
+    assert pd["confidence"] == "hint"
+
+
+def test_a_copy_gain_is_explained_and_is_not_a_finding(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(total_cn=7, cnv="gain", flags=["high_copy_gain", "gbap1_like_not_called"])])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "clear"
+    text = " ".join(check["caveats"])
+    assert "多了 3 份" in text and "按测序深度估计" in text and "没有算作变异" in text
+    assert r["health"]["items"] == []
+
+
+def test_a_gain_with_a_hybrid_stretch_says_what_was_assumed(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(total_cn=5, cnv="gain", flags=["hybrid_stretch_in_gain"])])
+    (check,) = build_report(con, S)["carrier"]["checks"]
+    assert check["state"] == "clear" and any("排除不了" in c for c in check["caveats"])
+
+
+def test_the_same_gba1_variant_from_the_screen_and_from_the_reads_is_not_two_findings(con):
+    _sources(con, [f"findings_{S}"])
+    _table(con, "findings", [finding(gene="GBA1")])
+    _table(con, "gba1", [gba1(**_L483P)])
+    r = build_report(con, S)
+    ids = [i["id"] for i in r["carrier"]["items"]]
+    assert "reads:gba1" in ids and any(i.startswith("finding:GBA1") for i in ids)
+    reads = next(i for i in r["carrier"]["items"] if i["id"] == "reads:gba1")
+    assert any("不要当成两个" in c for c in reads["caveats"])
+
+
+def test_every_gba1_result_says_how_the_method_was_checked(con):
+    from genomemo import report
+
+    assert "60" in report.GBA1_VALIDATED and "4 人" in report.GBA1_VALIDATED  # the numbers of reads/gba1.py
+    _screened(con)
+    _table(con, "gba1", [gba1(**_L483P)])
+    item = next(i for i in build_report(con, S)["carrier"]["items"] if i["id"] == "reads:gba1")
+    assert report.GBA1_VALIDATED in item["sure"]
+
+
+def test_a_variant_that_sits_on_the_pseudogene_is_explained_and_not_counted(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(gbap1_variants=["c.1504C>T(p.Arg502Cys)"], flags=["variant_on_gbap1"])])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "clear" and any("c.1504C>T" in c and "没有计入" in c for c in check["caveats"])
+    assert not [i for i in r["health"]["items"] if i["id"] == "reads:gba1_pd"]  # and no Parkinson's item
+
+
+def test_a_variant_the_reads_cannot_place_is_worded(con):
+    _screened(con)
+    _table(con, "gba1", [gba1(**_L483P, status="low_confidence", flags=["variant_copy_unplaced"], reasons=[
+        ("the tool counts X over GBA1 and GBAP1 together, and the reads do not tell which copy carries it (1 read "
+        "pairs with it on GBA1, 1 on GBAP1)")])])
+    item = next(i for i in build_report(con, S)["carrier"]["items"] if i["id"] == "reads:gba1")
+    assert item["confidence"] == "hint" and "分不清它在哪一份上" in item["sure"] + "".join(item["caveats"])
+
+
+def test_gba1_reasons_in_the_report_match_the_module():
+    """The report words the module's reasons by a fragment of their text: a reworded reason must not go silent."""
+    import inspect
+
+    from genomemo import report
+    from genomemo.reads import gba1 as module
+
+    source = inspect.getsource(module)
+    for needle, _ in (*report.GBA1_NO_CALL, *report.GBA1_DOUBT):
+        assert needle in source, needle
 
 
 def test_uncalled_gene_on_a_chromosome_without_data_is_unknown(con):
@@ -781,3 +964,235 @@ def test_every_reason_the_haplogroup_module_writes_has_plain_wording():
     for needle, zh in LINEAGE_REASONS:
         assert needle in source, needle
         assert zh and not zh.endswith("。")
+
+
+# --------------------------------------------------------------------------- mitochondrial DNA
+
+
+def mito_row(**over) -> dict:
+    base = {"sample": S, "status": "ok", "reasons": ["x"], "input": "reads", "n_calls": 30, "n_homoplasmic": 28,
+            "n_heteroplasmy": 0, "n_uncertain": 0, "n_likely_artefact": 1, "n_low_level": 5, "mixture_suspected": False,
+            "mt_rnr1_status": "called", "mt_rnr1_allele": "Reference"}  # fmt: skip
+    return {**base, **over}
+
+
+def mito_variant(**over) -> dict:
+    base = {"sample": S, "pos": 3243, "ref": "A", "alt": "G", "kinds": ["disease", "heteroplasmy"], "share": 0.37,
+            "state": "heteroplasmic", "status": "heteroplasmy", "flags": ["x"], "read_checked": True, "gene": "MT-TL1",
+            "rsid": "rs1", "sig": "P", "stars": 3, "conditions": "MELAS syndrome|not provided", "tier": "act",
+            "reasons": ["x"], "mt_rnr1_allele": None}  # fmt: skip
+    return {**base, **over}
+
+
+def _mito(con, row: dict, variants: list[dict] | None = None) -> dict:
+    _table(con, "mito", [row])
+    if variants:
+        _table(con, "mito_variants", variants)
+    return build_report(con, S)
+
+
+def test_mitochondria_never_analysed_are_a_blind_spot_never_a_clear_result(con):
+    _screened(con)
+    r = build_report(con, S)
+    assert "checks" not in r["health"]
+    spot = next(b for b in r["blind_spots"] if "mito" in b["title"])
+    assert "还没有分析" in spot["title"] and "genomemo mito run S1" in spot["text"] and "不是“没有发现”" in spot["text"]
+
+
+def test_no_mitochondrial_disease_variant_is_listed_as_checked_and_never_counted(con):
+    _screened(con)
+    before = build_report(con, S)["summary"]["counts"]
+    r = _mito(con, mito_row())
+    (check,) = r["health"]["checks"]
+    assert (check["id"], check["state"], check["confidence"]) == ("mito:check", "clear", "fairly")
+    assert "10%" in check["what"] and "MT-RNR1 见“用药”一节" in check["what"]
+    assert "细胞系" in check["sure"] and "大片段缺失" in check["sure"]  # what the check rests on, what it cannot see
+    assert "血液里查不到，不等于其他组织里没有" in check["todo"]
+    assert r["health"]["items"] == [] and r["summary"]["counts"] == before
+    spot = next(b for b in r["blind_spots"] if "mito" in b["title"])
+    assert "不到 10%" in spot["text"] and "已经分析过" in spot["text"]
+
+
+def test_a_variant_in_part_of_the_copies_is_an_item_that_neither_confirms_nor_excludes(con):
+    _screened(con)
+    r = _mito(con, mito_row(n_heteroplasmy=1), [mito_variant()])
+    (item,) = r["health"]["items"]
+    assert item["kind"] == "mito_finding" and item["tier"] == "act" and item["id"] == "mito:m.3243A>G"
+    assert item["confidence"] == "fairly"  # a share from short reads, read-checked: never solid
+    assert "约 37%" in item["title"] and "既不能确诊，也不能排除" in item["what"] and "MELAS syndrome" in item["what"]
+    assert "临床实验室" in item["todo"] and "母系亲属" in item["todo"]
+    text = item["title"] + item["what"] + item["sure"]
+    for wrong in ("一份", "两份", "杂合", "纯合", "显性", "隐性遗传", "[[carrier"):
+        assert wrong not in text  # a share of reads is never worded as one or two copies
+    assert item["id"] in r["summary"]["top"] and r["summary"]["counts"]["fairly"] == 1
+    assert "checks" not in r["health"]  # the variant is the entry; no "nothing found" beside it
+    vcf_only = _mito(duckdb_con(), mito_row(input="vcf"), [mito_variant(read_checked=False)])["health"]["items"][0]
+    assert vcf_only["confidence"] == "hint" and "没有原始读段可以复查" in vcf_only["sure"]
+
+
+def duckdb_con():
+    c = duckdb.connect()
+    _base(c)
+    _screened(c)
+    return c
+
+
+def test_a_variant_in_nearly_every_copy_is_solid_and_names_the_maternal_relatives(con):
+    _screened(con)
+    v = mito_variant(pos=11778, ref="G", alt="A", gene="MT-ND4", kinds=["disease"], share=0.999, state="homoplasmic",
+                     status=None, conditions="Leber optic atrophy")
+    (item,) = _mito(con, mito_row(), [v])["health"]["items"]
+    assert item["confidence"] == "solid" and "几乎所有拷贝都带有" in item["title"]
+    assert "不等于一定发病" in item["what"] and "母系亲属" in item["what"]
+    one_star = _mito(duckdb_con(), mito_row(), [{**v, "stars": 1, "tier": "look"}])["health"]["items"][0]
+    assert one_star["confidence"] == "fairly" and one_star["tier"] == "look"  # look is capped
+
+
+@pytest.mark.parametrize(("status", "words"), [("no_data", "没有"), ("no_callable", "可评估区域"), ("no_chrm_calls", "跳过")])
+def test_mitochondria_that_cannot_be_read_are_unknown_and_counted(con, status, words):
+    _screened(con)
+    r = _mito(con, mito_row(status=status, mt_rnr1_status="no_data"))
+    (check,) = r["health"]["checks"]
+    assert (check["state"], check["confidence"]) == ("unknown", "unknown") and "无法判断" in check["title"]
+    assert words in check["what"] and "这不代表没有" in check["what"]
+    assert r["summary"]["counts"]["unknown"] == 1
+    assert "读不出来" in next(b for b in r["blind_spots"] if "mito" in b["title"])["title"]
+
+
+def test_mixed_positions_without_a_disease_record_are_information_never_a_finding(con):
+    _screened(con)
+    before = build_report(con, S)["summary"]
+    mixed = [mito_variant(pos=p, kinds=["heteroplasmy"], share=sh, gene=None, sig=None, stars=None, tier=None, conditions=None)
+             for p, sh in ((4386, 0.32), (150, 0.6), (9000, 0.12), (16093, 0.2))]  # fmt: skip
+    artefact = mito_variant(pos=310, kinds=["heteroplasmy"], status="likely_artefact", share=0.4, gene=None, sig=None,
+                            stars=None, tier=None, conditions=None)  # fmt: skip
+    r = _mito(con, mito_row(n_heteroplasmy=4), [*mixed, artefact])
+    clear, info = r["health"]["checks"]
+    assert clear["state"] == "clear" and (info["id"], info["state"]) == ("mito:heteroplasmy", "info")
+    assert "4 个位置" in info["title"] and "m.150A>G（约 60%）" in info["what"] and "等 4 个位置" in info["what"]
+    assert "m.310" not in info["what"]  # an artefact is not listed as a mixed position
+    assert "不是健康发现" in info["what"] and "不需要做什么" in info["todo"]
+    assert r["summary"]["counts"] == before["counts"] and r["summary"]["top"] == before["top"]
+
+
+def test_a_suspected_mixture_turns_every_mitochondrial_entry_into_a_hint(con):
+    _screened(con)
+    r = _mito(con, mito_row(mixture_suspected=True), [mito_variant(pos=11778, ref="G", alt="A", kinds=["disease"],
+                                                                   share=0.999, state="homoplasmic", status=None)])  # fmt: skip
+    (item,) = r["health"]["items"]
+    assert item["confidence"] == "hint" and any("混有两个人" in c for c in item["caveats"])
+
+
+def test_low_share_and_disputed_disease_records_are_counted_never_listed(con):
+    _screened(con)
+    rows = [mito_variant(pos=3243, share=0.04, state="low_level", status=None, tier="check"),
+            mito_variant(pos=3395, share=1.0, state="homoplasmic", status=None, tier="review", stars=1)]
+    r = _mito(con, mito_row(), rows)
+    (check,) = r["health"]["checks"]
+    assert check["state"] == "clear" and r["health"]["items"] == []
+    assert "另有 1 条有致病记录的检出占比很低或像是测序假象" in check["what"] and "分不清它们的真假" in check["what"]
+    assert "还有 1 条证据不足、有争议或在人群里常见的记录" in check["what"]
+
+
+def test_mitochondrial_entries_show_when_the_screen_has_not_run(con):
+    r = _mito(con, mito_row(n_heteroplasmy=1), [mito_variant()])
+    assert r["health"]["status"] == "not_run"
+    (item,) = r["health"]["checks"]
+    assert item["kind"] == "mito_finding" and r["summary"]["counts"]["fairly"] == 1
+
+
+def test_mitochondrial_wording_uses_the_glossary_and_states_it_is_not_a_clinical_test(con):
+    _screened(con)
+    r = _mito(con, mito_row(n_heteroplasmy=1), [mito_variant()])
+    terms = set(glossary())
+    for entry in [*r["health"]["items"], *r["blind_spots"]]:
+        for key in TERM_RE.findall(json.dumps(entry, ensure_ascii=False)):
+            assert (key[0] if isinstance(key, tuple) else key) in terms
+    assert "heteroplasmy" in r["terms"] and "临床检测" in r["notice"]
+
+
+def _mt_rnr1(phenotype: str, **over) -> dict:
+    base = {"gene": "MT-RNR1", "chrom": "chrM", "phenotype": phenotype, "diplotype": "m.1555A>G", "diplotypes": ["m.1555A>G"],
+                "haplotype1": None, "haplotype2": None, "n_positions": 0, "effectively_phased": False, "related_drugs": ["gentamicin"],
+                "call_from": "mito", "call_tool": "genomemo mito (chrM calls, read-checked; PharmCAT 3.4.0 MT-RNR1 alleles)",
+                "call_doubt": False, "call_note": None}  # fmt: skip
+    return gene(**{**base, **over})
+
+
+def _aminoglycoside_rows(actionable: bool = True) -> list[dict]:
+    return [drug(drug="gentamicin", genes=["MT-RNR1"], recommendation="Avoid aminoglycoside antibiotics unless ...",
+                 actionable=actionable),
+            drug(drug="gentamicin", genes=["MT-RNR1"], source="FDA", source_type="label", classification=None,
+                 actionable=actionable)]  # fmt: skip
+
+
+def test_mt_rnr1_read_from_the_mitochondrial_calls_says_so_and_is_never_plain_fact(con):
+    _table(con, "pgx_genes", [_mt_rnr1("increased risk of aminoglycoside-induced hearing loss")])
+    _table(con, "pgx_drugs", _aminoglycoside_rows())
+    r = build_report(con, S)
+    (item,) = r["drugs"]["items"]
+    assert item["id"] == "pgx:MT-RNR1" and item["confidence"] == "fairly" and item["impact"] == "high"
+    (block,) = item["genes"]
+    assert block["call_from"] == "mito" and "避免氨基糖苷类抗生素" in block["phenotype_text"]
+    assert any("读段占多少比例" in c and "不是临床检测" in c and "没有被实际检验过" in c for c in block["caveats"])
+    assert not any("相位" in c or "原始测序读段推断" in c for c in block["caveats"])
+    assert r["drugs"]["from_reads"] == [] and r["drugs"]["uncalled"] == []
+
+
+def test_mt_rnr1_in_part_of_the_copies_and_with_a_doubt(con):
+    note = "heteroplasmic: 31% of the reads carry m.1555A>G; CPIC follows a detected variant as if all copies carried it"
+    _table(con, "pgx_genes", [_mt_rnr1("increased risk of aminoglycoside-induced hearing loss", call_note=note,
+                                       call_doubt=True)])  # fmt: skip
+    _table(con, "pgx_drugs", _aminoglycoside_rows())
+    (item,) = build_report(con, S)["drugs"]["items"]
+    assert item["confidence"] == "hint"  # a doubt is still open
+    caveats = " ".join(item["genes"][0]["caveats"])
+    assert "约 31%" in caveats and "异质性" in caveats and "内耳" in caveats and "只能当作线索" in caveats
+
+
+def test_mt_rnr1_normal_and_uncertain_risk_are_not_findings(con):
+    note = "none of CPIC's increased-risk variants found; CPIC: the absence of a variant does not mean no risk"
+    for phenotype in ("normal risk of aminoglycoside-induced hearing loss",
+                      "uncertain risk of aminoglycoside-induced hearing loss"):
+        c = duckdb.connect()
+        _base(c)
+        _table(c, "pgx_genes", [_mt_rnr1(phenotype, diplotype="Reference", diplotypes=["Reference"], call_note=note)])
+        _table(c, "pgx_drugs", _aminoglycoside_rows(actionable=False))
+        r = build_report(c, S)
+        assert r["drugs"]["items"] == [] and r["drugs"]["typical"]["genes"] == ["MT-RNR1"], phenotype
+        text = r["drugs"]["typical"]["text"]
+        assert "从[[mito|线粒体 DNA]] 的检出读出来的" in text and "不代表没有耳聋风险" in text and "不是临床检测" in text
+        assert "默认结果" not in text  # our own call, not PharmCAT's default
+
+
+@pytest.mark.parametrize(("why", "words"), [
+    ("the data has no mitochondrial DNA (no chrM calls, no callable chrM)", "没有[[mito|线粒体 DNA]]"),
+    ("m.1555A>G is seen in 6% of reads, below the 10% at which this module can tell ...", "约 6% 的读段里看到了会增加耳聋风险的 m.1555A>G"),
+    ("m.1494C>T is seen (40% of reads) but the call looks like an artefact (strand_bias)", "更像测序假象"),
+    ("the position of m.1555A>G could not be read (not callable), so ...", "读不到"),
+    ("there are chrM calls but no callable region on chrM, so ...", "可评估区域"),
+    ("chrM is callable but the VCF has no chrM call at all: ...", "跳过"),
+    ("something new", "没能给出 MT-RNR1 的结果"),
+])  # fmt: skip
+def test_mt_rnr1_without_a_call_says_why_and_never_no_risk(con, why, words):
+    from genomemo import mito
+
+    _table(con, "pgx_genes", [gene(gene="MT-RNR1", chrom="chrM", status="not_called", phenotype=None, diplotype=None,
+                                   haplotype1=None, haplotype2=None, call_from=None, call_tool=None, call_doubt=None,
+                                   not_called_reason=mito.REASON_PREFIX + why)])  # fmt: skip
+    _table(con, "pgx_drugs", [drug(drug="gentamicin", genes=["MT-RNR1"], uncalled_genes=["MT-RNR1"], matched=False,
+                                   actionable=False)])  # fmt: skip
+    (u,) = build_report(con, S)["drugs"]["uncalled"]
+    assert u["confidence"] == "unknown" and words in u["reason"]
+    assert "这不代表没有风险" in u["reason"] and "临床实验室检测 MT-RNR1" in u["reason"]
+
+
+def test_every_mt_rnr1_reason_the_report_translates_still_occurs_in_the_module():
+    from genomemo import mito, report
+
+    source = (report.PANEL_PATH.parents[1] / "src" / "genomemo" / "mito.py").read_text()
+    assert report.MITO_REASON_PREFIX == mito.REASON_PREFIX
+    for fragment, _ in report.MT_RNR1_REASONS:
+        assert fragment in source, fragment
+    assert "is seen in" in source and "of reads, below" in source  # the low-share sentence the report parses
+    assert set(report.MITO_UNKNOWN) == set(mito.STATUSES) - {"ok"}

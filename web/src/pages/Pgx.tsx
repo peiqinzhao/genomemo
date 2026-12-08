@@ -16,6 +16,9 @@ import {
   pgxPositionStatus,
   pgxSourceLabel,
   phenoLabel,
+  MITO_DOUBT,
+  MITO_ORIGIN,
+  mitoTool,
   readsDoubt,
   readsOrigin,
   readsTool,
@@ -337,6 +340,7 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
   const pheno = phenoLabel(g.phenotype);
   const diplotypes = g.diplotypes?.length ? g.diplotypes : g.diplotype ? [g.diplotype] : [];
   const fromReads = g.call_from === "reads";
+  const fromMito = g.call_from === "mito";
 
   return (
     <article id={`gene-${g.gene}`} className={`pgx-card ${uncalled ? "is-uncalled" : ""} ${g.status === "incomplete" || g.status === "ambiguous" ? "is-partial" : ""}`}>
@@ -384,16 +388,16 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
         </>
       )}
 
-      {fromReads ? (
+      {fromReads || fromMito ? (
         <div className="pgx-origin">
           <div className="label">结果来源</div>
           <p>
-            {readsOrigin(g.gene)}
-            <span className="muted">（{readsTool(g.call_tool)}）</span>
+            {fromMito ? MITO_ORIGIN : readsOrigin(g.gene)}
+            <span className="muted">（{fromMito ? mitoTool(g.call_tool) : readsTool(g.call_tool)}）</span>
           </p>
           {g.call_doubt ? (
             <p className="unknown-text">
-              <Icon name="unknown" size={14} /> {readsDoubt(g.gene)}
+              <Icon name="unknown" size={14} /> {fromMito ? MITO_DOUBT : readsDoubt(g.gene)}
             </p>
           ) : null}
           {g.call_note ? (

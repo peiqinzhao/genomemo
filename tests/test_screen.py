@@ -115,6 +115,33 @@ def test_an_allele_with_two_consequences_is_one_finding():
     assert [(r["consequence"], r["impact"]) for r in rows] == [("frameshift", "HIGH")]
 
 
+def test_mitochondrial_calls_are_left_to_the_mitochondrial_module():
+    """A chrM call is a share of reads: zygosity and inheritance rules do not apply, so the screen skips chrM."""
+    import duckdb
+
+    from genomemo.screen import _candidates
+
+    con = duckdb.connect()
+    con.execute("CREATE MACRO chrom_rank(c) AS 1")
+    con.execute("""CREATE TABLE calls AS SELECT * FROM (VALUES
+        ('S1', 'chr1', 100, 'A', 'G', 'snv', 'het', '0/1', false, 30, 99, 0.5, 'PASS', true),
+        ('S1', 'chrM', 3243, 'A', 'G', 'snv', 'het', '0/1', false, 5000, 99, 0.3, 'PASS', true))
+        t(sample, chrom, pos, ref, alt, vtype, zygosity, gt, phased, dp, gq, vaf, filter, in_callable)""")
+    con.execute("""CREATE TABLE clinvar AS SELECT * FROM (VALUES
+        ('chr1', 100, 'A', 'G', 'GENEA'), ('chrM', 3243, 'A', 'G', 'MT-TL1')) t(chrom, pos, ref, alt, gene),
+        (SELECT ['G'] AS genes, 'rs1' AS rsid, 1 AS variation_id, 'P' AS sig, true AS is_plp,
+                false AS conflicting_with_plp, false AS low_penetrance, 3 AS stars, 'Pathogenic' AS clnsig,
+                NULL::VARCHAR AS clnsigconf, 'x' AS review_status, 'A condition' AS conditions,
+                'missense_variant' AS consequence, NULL::DOUBLE AS af_max_legacy, NULL::VARCHAR AS disease_ids)""")
+    con.execute("""CREATE TABLE csq AS SELECT 'chr1' AS chrom, 100 AS pos, 'A' AS ref, 'G' AS alt, 'GENEA' AS gene,
+        'T1' AS transcript_id, 'missense' AS consequence, 'MODERATE' AS impact, '1K>1R' AS aa_change, '100A>G' AS dna_change""")
+    con.execute("""CREATE TABLE gene_moi AS SELECT 'GENEA' AS gene, ['AR'] AS moi_set, false AS in_acmg_sf,
+        NULL::VARCHAR[] AS acmg_rules, NULL::VARCHAR AS acmg_conditions""")
+    con.execute("""CREATE TABLE gene_disease AS SELECT 'GENEA' AS gene, 'AR' AS moi, 'Definitive' AS classification,
+        'MONDO:1' AS disease_id""")
+    assert [r["chrom"] for r in _candidates(con, "S1")] == ["chr1"]
+
+
 def test_one_copy_needs_fewer_reads_and_cannot_be_heterozygous():
     """A man's chrX outside the pseudo-autosomal regions: one copy."""
     # Seven reads are enough to trust a call on one copy, and too few on two.

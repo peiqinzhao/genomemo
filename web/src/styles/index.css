@@ -5303,3 +5303,23 @@ a.gene-sym:hover {
 .prs-table .prs-name {
   overflow-wrap: anywhere;
 }
+
+/* Mitochondrial DNA on the findings page: a section of its own below the tiers */
+.mito-section {
+  --tc: var(--line-strong, var(--line));
+  margin-top: 8px;
+}
+
+.mito-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.mito-section .tier-intro {
+  padding-left: 0;
+}
+
+.mito-counts {
+  margin: 0;
+}

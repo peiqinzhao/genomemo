@@ -12,6 +12,8 @@ smn <sample>        SMN1 and SMN2 copy numbers for spinal muscular atrophy carri
                     (about 1 minute).
 hba <sample>        alpha-thalassaemia deletions in the HBA1/HBA2 cluster (-α3.7, -α4.2, --SEA and others) and
                     triplications, from depth and read pairs on chr16 -> table hba (a few seconds).
+gba1 <sample>       Gaucher-disease variants of GBA1 that its pseudogene GBAP1 hides from a VCF (p.Leu483Pro = L444P,
+                    the recombinant alleles) and GBA1/GBAP1 copy changes (Gauchian) -> table gba1 (about 1 minute).
 """
 
 from __future__ import annotations
@@ -136,3 +138,21 @@ def hba(sample_id: str) -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     console.print(f"[dim]Not a clinical test: a deletion found here needs confirmation in a clinical lab (blood "
                   f"count, haemoglobin analysis, gap-PCR or MLPA). Raw output: data/results/hba/{sample_id}/[/dim]")
+
+
+@app.command()
+def gba1(sample_id: str) -> None:
+    """GBA1 of one sample from its reads with Gauchian: the Gaucher-disease variants that the pseudogene GBAP1
+    hides from a small-variant VCF, and GBA1/GBAP1 copy changes -> table gba1 (about 1 minute)."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .gba1 import build_gba1
+
+    try:
+        summary = build_gba1(get_sample(sample_id))
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    console.print(f"[dim]Not a clinical test: a variant found here needs confirmation in a clinical lab (long-range "
+                  f"PCR and sequencing, MLPA). Raw output: data/results/gba1/{sample_id}/[/dim]")

@@ -367,7 +367,7 @@ def test_every_result_is_bounded_json(s1, monkeypatch):
     calls = {"list_samples": {}, "list_tables": {}, "describe_table": {"table": "findings"},
              "genotype_rsid": {"rsid": "rs1001"}, "genotype_site": {"chrom": "chr1", "pos": 1, "ref": "A", "alt": "C"},
              "gene_report": {"gene": "GENEA"}, "find_variants": {}, "clinical_findings": {}, "rare_candidates": {}, "ancestry": {},
-             "haplogroups": {},
+             "haplogroups": {}, "mitochondrial_dna": {},
              "polygenic_scores": {},
              "pharmacogenomics_genes": {}, "pharmacogenomics_drugs": {}, "traits": {}, "plain_language_report": {},
              "notebook_list": {}, "notebook_read": {"slug": "2026-01-01-synthetic"},
@@ -404,3 +404,34 @@ def test_haplogroups_tool_says_not_run_then_returns_both_lines_with_their_limits
     assert "one line of ancestors" in notes and "cannot tell" in notes and "place of" in notes
     assert len(tools.to_json(out)) < tools.MAX_RESULT_CHARS
     assert "haplogroups" in tools.INSTRUCTIONS and len(tools.INSTRUCTIONS) <= 4096
+
+
+# --- mitochondrial DNA --------------------------------------------------------------------------
+
+
+def test_mitochondrial_tool_says_not_run_then_returns_shares_with_their_limits(s1, monkeypatch):
+    from genomemo import mito
+
+    out = call_tool("mitochondrial_dna", {})
+    assert out["available"] is False and "not a result" in out["reason"]
+    monkeypatch.setattr(mito, "LAKE", s1 / "lake")
+    summary = {c: ([] if t.endswith("[]") else None) for c, t in mito.SUMMARY_SCHEMA}
+    summary.update(status="ok", input="vcf", mt_rnr1_status="no_call", mt_rnr1_reason="position not readable",
+                   n_heteroplasmy=1, mixture_suspected=False)
+    mito._write(mito.TABLE, mito.SUMMARY_SCHEMA, "S1", [summary])
+    rows = []
+    for pos, kinds, tier, share in ((4000, ["heteroplasmy"], None, 0.3), (3243, ["disease", "heteroplasmy"], "act", 0.2),
+                                    (5000, ["disease"], "check", 0.04)):
+        row = {c: ([] if t.endswith("[]") else None) for c, t in mito.VARIANT_SCHEMA}
+        row.update(pos=pos, ref="A", alt="G", kinds=kinds, tier=tier, share=share, state="heteroplasmic",
+                   flags=[f"f{i}" for i in range(20)])
+        rows.append(row)
+    mito._write(mito.TABLE_VARIANTS, mito.VARIANT_SCHEMA, "S1", rows)
+    out = call_tool("mitochondrial_dna", {})
+    assert out["available"] and out["summary"]["mt_rnr1_status"] == "no_call" and out["n_variants"] == 3
+    assert [v["pos"] for v in out["variants"]] == [3243, 5000, 4000]  # disease rows first, by tier
+    assert len(out["variants"][0]["flags"]) == 9  # capped, with a marker
+    notes = " ".join(out["notes"])
+    assert "share of reads" in notes and "neither confirms nor excludes" in notes and "never normal" in notes
+    assert len(tools.to_json(out)) < tools.MAX_RESULT_CHARS
+    assert "mitochondrial_dna" in tools.INSTRUCTIONS and len(tools.INSTRUCTIONS) <= 4096

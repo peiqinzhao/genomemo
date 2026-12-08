@@ -26,7 +26,7 @@ from . import chat, db
 from .config import NOTEBOOK, ROOT, load_samples
 from .genotype import Site, genotype_sites
 from .queries import FREQ_COLS, FREQ_NULL_COLS, _rows, gene_report, has_table
-from .report import ancestry_plain, build_report, glossary, lineages_plain
+from .report import ancestry_plain, build_report, glossary, lineages_plain, mito_checks
 from .screen import MIN_AN_EAS
 
 WEB_DIST = ROOT / "web" / "dist"
@@ -179,6 +179,23 @@ def ancestry(sample: str) -> dict[str, Any]:
     out["plain"] = ancestry_plain(out)
     # The maternal and paternal lines need no ancestry reference: they are present whatever `available` says.
     out["lineages"] = lineages_plain(read_rows(con, sample), sample)
+    return _clean(out)
+
+
+@app.get("/api/samples/{sample}/mito")
+def mitochondrial_dna(sample: str) -> dict[str, Any]:
+    """Mitochondrial DNA (`genomemo mito run`): the summary row, the chrM alleles worth showing (disease records,
+    mixed positions, MT-RNR1 alleles) with their share of reads, and the same plain entries the report shows
+    (`checks`). `available: false` when the module never ran for the sample: that is not a result."""
+    from .mito import stored_row, stored_variants
+
+    _sample(sample)
+    con = db.connect()
+    row = stored_row(con, sample)
+    out: dict[str, Any] = {"sample": sample, "available": row is not None, "command": f"uv run genomemo mito run {sample}"}
+    if row is not None:
+        variants = stored_variants(con, sample)
+        out.update(summary=row, variants=variants, checks=mito_checks(row, variants))
     return _clean(out)
 
 

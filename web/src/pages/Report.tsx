@@ -115,6 +115,7 @@ function ReportBody({ r, reveal, setReveal }: { r: ReportData; reveal: boolean; 
     const m = new Map<string, ReportItem>();
     const add = (list?: ReportItem[]) => list?.forEach((i) => m.set(i.id, i));
     if (!notRun(r.health)) add(r.health.items);
+    add(r.health.checks);
     if (!notRun(r.carrier)) add(r.carrier.items);
     add(r.carrier.checks);
     if (!notRun(r.drugs)) {
@@ -137,8 +138,8 @@ function ReportBody({ r, reveal, setReveal }: { r: ReportData; reveal: boolean; 
         </p>
       ) : null}
       <SummarySection r={r} items={items} reveal={reveal} />
-      <HealthSection r={r} />
-      <CarrierSection r={r} />
+      <HealthSection r={r} reveal={reveal} setReveal={setReveal} />
+      <CarrierSection r={r} reveal={reveal} setReveal={setReveal} />
       <LeadsSection r={r} />
       <DrugsSection r={r} />
       <TraitsSection r={r} reveal={reveal} setReveal={setReveal} />
@@ -229,7 +230,7 @@ function EmptyKnown({ text, scope }: { text: string; scope?: string }) {
   );
 }
 
-function ItemCard({ item }: { item: ReportItem }) {
+export function ItemCard({ item }: { item: ReportItem }) {
   return (
     <article id={anchorOf(item.id)} className={`r-item conf-${item.confidence} ${item.tier ? `tier-${item.tier}` : ""}`}>
       <header className="r-item-head">
@@ -509,20 +510,45 @@ function topSentence(i: ReportItem): string {
 
 // ---------------------------------------------------------------- sections
 
-function HealthSection({ r }: { r: ReportData }) {
+type RevealProps = { reveal: boolean; setReveal: (v: boolean) => void };
+
+/** Sensitive items (a disease risk nobody can act on) stay hidden until the reader chooses to see them.
+ *  The choice is the one the 性状 section and page use. */
+function SensitiveNote({ n, reveal, setReveal }: { n: number } & RevealProps) {
+  if (!n) return null;
+  return (
+    <div className="r-sensitive no-print">
+      <Icon name={reveal ? "eye" : "eyeOff"} />
+      <span>
+        {reveal
+          ? `${n} 个敏感条目（涉及目前无法预防的疾病风险）正在显示。`
+          : `${n} 个条目涉及目前无法预防的疾病风险，默认隐藏。是否查看由你决定；这个选择与“性状”一节共用。`}
+      </span>
+      <button type="button" className="btn btn-small" onClick={() => setReveal(!reveal)} aria-pressed={reveal}>
+        {reveal ? "重新隐藏" : "显示敏感条目"}
+      </button>
+    </div>
+  );
+}
+
+const nSensitive = (list?: ReportItem[]) => (list ?? []).filter((i) => i.sensitive).length;
+
+function HealthSection({ r, reveal, setReveal }: { r: ReportData } & RevealProps) {
   const p = r.health;
+  const shown = notRun(p) ? [] : p.items.filter((i) => reveal || !i.sensitive);
   return (
     <Section
       id="health"
       title="与健康相关的发现"
       sub="已知会致病的变异中，你携带的、而且可能与你自己的健康有关的那些。"
     >
+      <SensitiveNote n={notRun(p) ? 0 : nSensitive(p.items)} reveal={reveal} setReveal={setReveal} />
       {notRun(p) ? (
         <NotRun p={p} />
-      ) : p.items.length ? (
+      ) : shown.length ? (
         <>
           <div className="r-items">
-            {p.items.map((i) => (
+            {shown.map((i) => (
               <ItemCard key={i.id} item={i} />
             ))}
           </div>
@@ -533,6 +559,19 @@ function HealthSection({ r }: { r: ReportData }) {
       ) : (
         <EmptyKnown text={p.empty} scope={p.scope} />
       )}
+      {p.checks?.length ? (
+        <div className="r-sub">
+          <h3 className="h3">线粒体 DNA</h3>
+          <p className="r-sub-note">
+            <Term k="mito">线粒体 DNA</Term> 只从母亲遗传，每个细胞里有很多份拷贝，所以这里看的是“多大比例的拷贝带有某个变异”，规则和上面不同，单独列出。
+          </p>
+          <div className="r-items">
+            {p.checks.map((i) => (
+              <ItemCard key={i.id} item={i} />
+            ))}
+          </div>
+        </div>
+      ) : null}
       {!notRun(r.lower) ? (
         <p className="r-lower">
           <Marked text={r.lower.text} />{" "}
@@ -547,8 +586,9 @@ function HealthSection({ r }: { r: ReportData }) {
   );
 }
 
-function CarrierSection({ r }: { r: ReportData }) {
+function CarrierSection({ r, reveal, setReveal }: { r: ReportData } & RevealProps) {
   const p = r.carrier;
+  const checks = (p.checks ?? []).filter((i) => reveal || !i.sensitive);
   return (
     <Section
       id="carrier"
@@ -574,10 +614,11 @@ function CarrierSection({ r }: { r: ReportData }) {
         <div className="r-sub">
           <h3 className="h3">从原始测序读段补查的项目</h3>
           <p className="r-sub-note">
-            有些携带者项目要看基因有几份拷贝，变异列表里看不到，所以用专门工具回到原始测序读段去数。结果是推断，不是临床检测。
+            有些携带者项目在变异列表里看不到：要数基因有几份拷贝，或者要把基因和它几乎相同的“复制品”分开。所以用专门工具回到原始测序读段去查。结果是推断，不是临床检测。
           </p>
+          <SensitiveNote n={nSensitive(p.checks)} reveal={reveal} setReveal={setReveal} />
           <div className="r-items">
-            {p.checks.map((i) => (
+            {checks.map((i) => (
               <ItemCard key={i.id} item={i} />
             ))}
           </div>

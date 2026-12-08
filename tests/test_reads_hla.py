@@ -341,6 +341,32 @@ def test_annotate_marks_where_each_call_came_from() -> None:
     assert drugs["carbamazepine"] == ([], "no recommendation")
 
 
+def test_annotate_names_the_mitochondrial_module_for_mt_rnr1() -> None:
+    con = duckdb.connect()
+    con.execute("CREATE TEMP TABLE pgx_genes_out (gene VARCHAR, call_source VARCHAR, status VARCHAR, "
+                "not_called_reason VARCHAR, pharmcat_version VARCHAR)")  # fmt: skip
+    con.execute("""INSERT INTO pgx_genes_out VALUES
+        ('MT-RNR1', 'OUTSIDE', 'called', NULL, '3.4.0'), ('HLA-B', 'OUTSIDE', 'called', NULL, '3.4.0')""")
+    con.execute("CREATE TEMP TABLE pgx_drugs_out (drug VARCHAR, matched BOOLEAN, genes VARCHAR[], notes VARCHAR)")
+    con.execute("INSERT INTO pgx_drugs_out VALUES ('gentamicin', true, ['MT-RNR1'], NULL), ('abacavir', true, ['HLA-B'], NULL)")
+    outside.annotate(con, [OutsideCall("MT-RNR1", "genomemo mito (chrM calls)", diplotype="Reference", origin="mito"),
+                           OutsideCall("HLA-B", "T1K 1.0.10", diplotype="*07:02/*08:01")])  # fmt: skip
+    assert dict(con.execute("SELECT gene, call_from FROM pgx_genes_out").fetchall()) == {"MT-RNR1": "mito", "HLA-B": "reads"}
+    notes = dict(con.execute("SELECT drug, notes FROM pgx_drugs_out").fetchall())
+    assert notes["gentamicin"].startswith("inferred: MT-RNR1 read from the mitochondrial calls by genomemo mito")
+    assert notes["abacavir"].startswith("inferred: HLA-B typed from the reads by T1K")
+
+
+def test_a_mitochondrial_no_call_leaves_mt_rnr1_not_called_with_its_reason() -> None:
+    con = duckdb.connect()
+    con.execute("CREATE TEMP TABLE pgx_genes_out AS SELECT 'MT-RNR1' AS gene, 'NONE' AS call_source, 'not_called' AS status, "
+                "'PharmCAT takes MT-RNR1 only as an outside call' AS not_called_reason, '3.4.0' AS pharmcat_version")
+    con.execute("CREATE TEMP TABLE pgx_drugs_out AS SELECT 'gentamicin' AS drug, false AS matched, ['MT-RNR1'] AS genes, "
+                "'no recommendation' AS notes")
+    outside.annotate(con, [OutsideCall("MT-RNR1", "genomemo mito (chrM calls)", reason="seen in 6% of reads", origin="mito")])
+    assert con.execute("SELECT call_from, not_called_reason FROM pgx_genes_out").fetchone() == (None, "seen in 6% of reads")
+
+
 def test_annotate_without_outside_calls_keeps_everything() -> None:
     con = duckdb.connect()
     con.execute("CREATE TEMP TABLE pgx_genes_out AS SELECT 'HLA-B' AS gene, 'NONE' AS call_source, 'not_called' AS status, "

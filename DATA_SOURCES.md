@@ -13,6 +13,7 @@
 |---|---|---|---|
 | ClinVar (NCBI) | 变异的临床意义 | NCBI 不限制使用和再分发；请求注明 NLM | `genomemo fetch clinvar`（`--update` 取新一期） |
 | gnomAD v4.1 (Broad) | 人群频率、基因约束指标 | CC0；请求署名；不得尝试重新识别参与者；工具名里不能带 "gnomAD" | `genomemo fetch gnomad`、`gnomad_constraint` |
+| gnomAD v3.1 线粒体（Broad） | 线粒体变异在人群里的频率：判断一个「致病」记录是不是太常见，以及哪些低比例检出是常见的测序假象 | 同 gnomAD：CC0，请求署名（条款页当时没能打开，见最后一节） | `genomemo fetch gnomad_mt`（5 MB，可选；`genomemo setup` 会一并下载） |
 | TogoVar | 上面 gnomAD 频率的精简文件 | 第三方数据按原提供方条款；发表研究时请引用 TogoVar 论文 | 同上 |
 | **WBBC**（Westlake BioBank for Chinese） | 汉族人群频率、祖源中的南北位置 | **没有授予再分发许可**；发表时请引用三篇论文 | `genomemo fetch wbbc` |
 | 1000 Genomes 30x (IGSR / NYGC) | 祖源和多基因评分的参考人群 | 无 embargo；要求致谢和引用 | `genomemo fetch 1000g` |
@@ -124,6 +125,14 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
 - **T1K**：Song et al., Genome Res 2023（PMID 37169596）。**Cyrius**：Chen et al., Pharmacogenomics J 2021（PMID 33462347）。
   **PyPGx**：见它的 README 列出的论文。**mosdepth**：Pedersen & Quinlan, Bioinformatics 2018。
 - **SMNCopyNumberCaller**：Chen et al., Genet Med 2020（PMID 32066871）。报告里关于携带率和剩余可能性的数字各自带着 PMID。
+- **Gauchian**：Toffoli, Chen et al., Commun Biol 2022;5:670（PMID 35794204；核对了 PMC 上的全文）。
+  报告里关于 GBA1 与帕金森病的数字来自 Sidransky et al., N Engl J Med 2009（PMID 19846850）、Mitsui et al., Arch Neurol 2009
+  （PMID 19433656）、Rana et al., Genet Med 2013（PMID 22935721）、Balestrino et al., Mov Disord 2020（PMID 32767585）和
+  Anheim et al., Neurology 2012（PMID 22282650）；戈谢病的描述来自 GeneReviews（Hughes & Pastores，PMID 20301446）。
+  这六篇只核对了 PubMed 上的摘要。
+  检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析（含它自带的 GBA 调用结果）、纽约基因组中心的 BWA-MEM 比对、
+  人类泛基因组参考联盟（HPRC）第 2 版的组装序列，以及同一批人的 Oxford Nanopore 长读长数据（1KG_ONT_VIENNA）。
+  模块里只写了汇总数字，没有任何一个样本的结果。HPRC 数据的使用条款没有单独查。
 - **α-地中海贫血缺失的断点坐标**：ITHANET（IthaGenes）收录的各缺失类型，条目编号写在 `src/genomemo/reads/hba.py` 里。
   检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析、纽约基因组中心的 BWA-MEM 比对、
   以及同一批人的 Oxford Nanopore 长读长数据（1KG_ONT_VIENNA）。模块里只写了汇总数字和 139 个公开样本的平均深度比例。
@@ -133,12 +142,19 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
   **YFull YTree**：注明 YFull 和版本号（v14.01）。检验时对照的父系分型来自 Poznik et al., Nat Genet 2016（PMID 27111036），
   母系对照是 1000 Genomes 第三期的线粒体序列；检验数据只在本机读取，不进仓库，模块里只写了汇总数字。
 
+- **线粒体 DNA**（`src/genomemo/mito.py`）：MT-RNR1 的判读依据是 CPIC 的氨基糖苷类抗生素指南，
+  McDermott et al., Clin Pharmacol Ther 2022（PMID 34032273）；等位基因清单和建议文字读自 PharmCAT 3.4.0 的发布包。
+  线粒体频率来自 gnomAD v3.1（Laricchia et al., Genome Res 2022，PMID 35074858）。致病与否只看 ClinVar。
+  **MITOMAP 没有使用**：它的网站拒绝自动下载，条款（CC BY 3.0，并声明不用于自我诊断）只读到一份存档副本。
+  检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析（3,202 人的线粒体检出）、纽约基因组中心的 BWA-MEM 比对、
+  1000 Genomes 第三期的线粒体序列。模块里只写了汇总数字。
+
 ## 这个项目调用但不附带的软件
 
 bcftools、samtools、htslib（MIT/Expat）；DuckDB（MIT）；PLINK 2（GPLv3）；PharmCAT（MPL-2.0）；
 OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需要你自己安装。
 
-从读段做分析的三个步骤还会调用下面这些，同样由你自己安装（放在 `data/tools/` 或 PATH 里），本项目不附带、不修改它们：
+从读段做分析的几个步骤还会调用下面这些，同样由你自己安装（放在 `data/tools/` 或 PATH 里），本项目不附带、不修改它们：
 
 - **mosdepth**（MIT）：测序深度。
 - **Cyrius 1.1.1**（Illumina）：CYP2D6 分型。安装包的许可写的是 PolyForm Strict 1.0.0：允许个人和非商业使用，
@@ -148,6 +164,10 @@ OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需
 - **SMNCopyNumberCaller 1.1.2**（Illumina）：SMN1、SMN2 拷贝数。v1.1.2 这个版本（2021 年 7 月）的 LICENSE.txt 是 Apache-2.0；
   仓库主分支在 2022 年 12 月把许可改成了 PolyForm Strict 1.0.0（只许个人和非商业使用，不许再分发和改动），代码没有变。
   安装说明固定在 v1.1.2；程序会读取你装的那份的 LICENSE 文件，并把许可名称和结果记在一起。
+- **Gauchian 1.0.2**（Illumina）：GBA1 里被假基因 GBAP1 遮住的变异。v1.0.2 这个版本的 LICENSE.txt 是 GPL-3.0；
+  仓库主分支在 2024 年 2 月把许可改成了 PolyForm Strict 1.0.0（只许个人和非商业使用，不许再分发和改动）。
+  安装说明固定在 v1.0.2；本项目只把它当作独立程序调用，不导入它的代码；程序同样会读取你装的那份的 LICENSE 文件，
+  并把许可名称和结果记在一起。
 
 母系和父系单倍群还会调用下面两个，同样由你自己安装，本项目不附带、不修改它们：
 
@@ -172,4 +192,6 @@ OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需
 - 单倍群：四个许可（Haplogrep 3、PhyloTree FU 的发布包、Yleaf、YFull YTree）是对着各自仓库的许可文件核对的；
   PhyloTree 原始网站（phylotree.org）和 1000 Genomes 第三期线粒体序列的使用条款没有单独查。
   yhaplo 的许可是按许可文件的原文概括的，没有请人做法律上的解读。报告里不引用任何单倍群的人群频率，所以没有这方面的出处。
+- 线粒体：gnomAD 的条款页在检查时没能打开，上面按 gnomAD v4.1 那一行已经核对过的条款（CC0）处理，v3.1 的线粒体文件没有单独的许可声明。
+  MITOMAP 的条款只读到存档副本，所以没有使用它的数据。两篇论文（PMID 34032273、35074858）只核对了 PubMed 的题录，没有重读正文。
 - EBI 的 CRAM 参考序列库的使用条款没有单独查；从它取回的是公开参考序列，发送的只有序列的校验和。

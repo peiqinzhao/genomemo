@@ -33,7 +33,7 @@ cd web && npm run build  # 类型检查
 npm run shots            # 改了页面时：所有页面的无头浏览器检查（需要本机有数据和正在运行的 genomemo serve）
 ```
 
-- 改分级或判读规则时，规则写在对应模块的文档字符串里（`screen.py`、`candidates.py`、`report.py`、`reads/*.py`），并配一条测试。
+- 改分级或判读规则时，规则写在对应模块的文档字符串里（`screen.py`、`candidates.py`、`report.py`、`mito.py`、`reads/*.py`），并配一条测试。
 - 接入读段分析的外部工具时：工具由使用者自己安装（`data/tools/` 或 PATH），仓库里不附带、不修改它的代码；
   许可写进 `DATA_SOURCES.md`；工具得不出可靠结果时，对应的基因保持「没能判定」并写明原因，绝不写成阴性或正常；
   在公开样本上对照参考答案做验证，把方法和汇总数字写进模块的文档字符串。

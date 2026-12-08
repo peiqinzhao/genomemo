@@ -206,6 +206,13 @@ CATALOG: dict[str, Source] = {
              "README.txt": "https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/constraint/README.txt"},
         ),
         Source(
+            # gnomAD's mitochondrial release (56,434 genomes): homoplasmic and heteroplasmic frequencies per
+            # population and the common_low_heteroplasmy flag. Optional input of `genomemo mito run`.
+            "gnomad_mt", "3.1", "gnomAD v3.1 mitochondrial DNA variants (chrM sites VCF)", "CC0",
+            {f: f"https://storage.googleapis.com/gcp-public-data--gnomad/release/3.1/vcf/genomes/{f}"
+             for f in ("gnomad.genomes.v3.1.sites.chrM.vcf.bgz", "gnomad.genomes.v3.1.sites.chrM.vcf.bgz.tbi")},
+        ),
+        Source(
             # Only the scores named in panels/prs.yaml: the GRCh38-harmonised scoring file, its md5 and
             # the catalog metadata of each. `genomemo prs fetch` also checks the md5. Terms vary per score:
             # prs/panel.py reads them from each file and leaves out scores limited to research use.

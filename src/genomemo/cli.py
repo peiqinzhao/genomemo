@@ -199,6 +199,10 @@ def gene(
         print(g["description"])
     cov_cols = ["sample", "cds_bp", "cds_callable_pct", "plp_known", "plp_assessable", "n_variants_in_gene"]
     _print_rows(cov_cols, [tuple(s[c] for c in cov_cols) for s in report["samples"]], False)
+    first = report["samples"][0] if report["samples"] else {}
+    if first.get("paralog"):
+        print(f"# {first['paralog_cds_bp']} coding bases and {first['plp_in_paralog']} ClinVar P/LP alleles lie in sequence "
+              f"nearly identical to {first['paralog']}: no record there is unknown, not reference (counted as not callable).")
     var_cols = ["pos", "ref", "alt", "zygosity", "consequence", "impact", "aa_change", "rsid", "clinvar_sig",
                 "clinvar_stars", "clinvar_conditions", "gq", "in_callable"]  # fmt: skip
     for s in report["samples"]:
@@ -407,11 +411,11 @@ def _haplogroup_step(sample_id: str) -> list[tuple[str, list[str]]]:
 
 def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
     """The callers that read the CRAM: for a pharmacogene (CYP2D6, HLA; they run before PharmCAT, which
-    takes their result) and for carrier status (SMN1 copy number, alpha-thalassaemia deletions). One whose
+    takes their result) and for carrier status (SMN1 copy number, alpha-thalassaemia deletions, GBA1). One whose
     tool is not installed is skipped with a line saying so: its result then stays "not called", never
     negative."""
     from .config import LAKE
-    from .reads import cyp2d6, hba, hla, smn
+    from .reads import cyp2d6, gba1, hba, hla, smn
     from .vcftools import require
 
     steps = []
@@ -419,7 +423,8 @@ def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
                                         ("HLA types from the reads", "hla", hla.find_t1k, hla.TABLE),
                                         ("SMN1 copy number from the reads", "smn", smn.find_tool, smn.TABLE),
                                         ("alpha-thalassaemia deletions from the reads", "hba",
-                                         lambda: require("samtools"), hba.TABLE)]:  # fmt: skip
+                                         lambda: require("samtools"), hba.TABLE),
+                                        ("GBA1 from the reads", "gba1", gba1.find_tool, gba1.TABLE)]:  # fmt: skip
         if (LAKE / table / f"sample={sample_id}").exists():
             console.print(f"[dim]{label}: already done (run `genomemo reads {command} {sample_id}` to redo it)[/dim]")
             continue
@@ -451,8 +456,8 @@ def _run_steps(steps: list[tuple[str, list[str]]]) -> None:
 
 # What a fresh clone needs before the first sample: (catalog name, rough download size).
 SETUP_SOURCES = [("reference", "0.9 GB"), ("clinvar", "0.2 GB"), ("ensembl", "0.1 GB"), ("genelists", "30 MB"),
-                 ("clingen_dosage", "1 MB"), ("gnomad_constraint", "0.1 GB"), ("pharmcat", "0.1 GB"),
-                 ("alphamissense", "0.6 GB"), ("wbbc", "2.1 GB"), ("gnomad", "19 GB")]  # fmt: skip
+                 ("clingen_dosage", "1 MB"), ("gnomad_constraint", "0.1 GB"), ("gnomad_mt", "5 MB"),
+                 ("pharmcat", "0.1 GB"), ("alphamissense", "0.6 GB"), ("wbbc", "2.1 GB"), ("gnomad", "19 GB")]  # fmt: skip
 # The tables every sample shares: (label, command arguments, dataset that shows the step was done).
 SETUP_TABLES = [("ClinVar", ["ingest", "clinvar"], "clinvar"), ("genes", ["ingest", "genes"], "genes"),
                 ("gene lists", ["ingest", "genelists"], "gene_disease"),
@@ -504,9 +509,11 @@ def db_cmd() -> None:
 
 
 # Analysis modules that live in their own packages; each exposes a Typer `app` with `run <sample>`.
-OPTIONAL_MODULES = {"pgx": "genomemo.pgx.cli", "traits": "genomemo.traits.cli",
+# Order is the pipeline's order: `mito` before `pgx` (PharmCAT takes its MT-RNR1 call), `candidates` after the
+# screen (it reads `findings`), `prs` after `ancestry`.
+OPTIONAL_MODULES = {"mito": "genomemo.mito", "pgx": "genomemo.pgx.cli", "traits": "genomemo.traits.cli",
                     "candidates": "genomemo.candidates", "ancestry": "genomemo.ancestry.cli",
-                    "prs": "genomemo.prs.cli", "reads": "genomemo.reads.cli"}  # candidates reads `findings`: keep it after the screen; prs reads `ancestry`: keep it after
+                    "prs": "genomemo.prs.cli", "reads": "genomemo.reads.cli"}
 NO_RUN_COMMAND = {"reads"}  # `reads` has named commands (callable, ...), not `run <sample>`
 MOUNTED: list[str] = []
 

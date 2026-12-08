@@ -18,7 +18,9 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                              not effectively phased
                            a pharmacogene called from the reads by another tool (`call_from =
                            'reads'`: CYP2D6, HLA-A, HLA-B) is 2, or 1 when it was passed on with
-                           a doubt still open (`call_doubt`); never 3
+                           a doubt still open (`call_doubt`); never 3. MT-RNR1 read from the
+                           mitochondrial calls (`call_from = 'mito'`) follows the same rule: no
+                           real carrier of m.1555A>G or m.1494C>T was available to check it on
                            0 low-quality call
                  evidence  3 strong: ClinVar >= 2 stars; CPIC "Strong", or a guideline and an
                              FDA label both asking for a change; trait panel "strong"
@@ -56,7 +58,18 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                the family it usually means little.
 
   reads        carrier checks made from the reads (`smn`: SMN1 copy number; `hba`: alpha-thalassaemia
-               deletions; one row per sample each) join the carrier section. A copy number from read depth is an inferred genotype: 比较确定 at most
+               deletions; `gba1`: Gaucher-disease variants that the pseudogene GBAP1 hides; one row per
+               sample each) join the carrier section. For `gba1`: one allele is a carrier item; two phased
+               alleles are a health item (tier act) that asks for confirmation; two unphased ones are a
+               health item (tier look) that says carrier and affected cannot be told apart; none found is
+               listed as checked with what the tool's list does not cover; no_call is 无法判断. When any
+               variant was called, the Parkinson's-disease statement is a second item (`reads:gba1_pd`,
+               `sensitive`, section health): odds ratios and the cumulative risk by about age 80 with their
+               PMIDs, "most carriers never develop it", nothing to do about it, never a personal
+               probability; the carrier item itself does not mention it. A variant that only raises
+               Parkinson's risk (p.Glu365Lys, p.Thr408Met) gets that item without numbers and no carrier
+               item. A GBA1 item of the clinical screen next to a carrier result gets a note that both are
+               probably the same variant. A copy number from read depth is an inferred genotype: 比较确定 at most
                when the module's status is called, 仅是线索 when low_confidence, and a no_call reads
                无法判断, never "two copies". One SMN1 copy is a carrier item (tier carrier); zero copies is
                a health item (tier act) that asks for clinical confirmation before any conclusion; two
@@ -71,6 +84,19 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                chromosome with a triplication on the other); extra genes alone are not a finding; no
                gene at all is never believed and reads 无法判断. A sample with no row says nothing here
                and stays in the blind spots.
+
+  mito         mitochondrial DNA (`mito`, `mito_variants`, written by `genomemo mito run`). A chrM call is a
+               share of reads, so nothing here is worded as one or two copies. A ClinVar P/LP variant of
+               tier act or look is a health item: 确定 only when nearly every read carries it and ClinVar
+               has >= 2 stars; one carried by part of the copies (heteroplasmy) is 比较确定 at most when the
+               reads were checked, 仅是线索 from a VCF alone, and always says that the share in blood
+               neither confirms nor excludes disease. With no such variant one entry is listed as
+               checked (not counted): nothing found at 10% of reads or more, with what is not assessed.
+               Mixed positions without a disease record are listed as information, never as a health
+               finding and never counted. No chrM data, no callable chrM or a caller that skipped chrM
+               reads 无法判断 (counted); a module that never ran is named in the blind spots. A suspected
+               two-person mixture turns every mitochondrial entry into 仅是线索. MT-RNR1 is a drug gene:
+               it is worded in the drugs section, and this part only points there.
 
   frequency    findings and leads quote the allele's frequency in the closest population that has
                it (WBBC, then gnomAD East Asian, then gnomAD all). When it rests on five or fewer
@@ -171,6 +197,15 @@ NOTICE = (
     "这不是临床检测。结果来自研究级的测序数据和公开数据库，没有经过临床实验室的验证，"
     "不能作为诊断依据。任何可能影响医疗决定的结果，都要先在有资质的临床实验室复核，"
     "再与医生或遗传咨询师讨论；不要据此自行开始、停止或调整任何药物。"
+)
+MITO_REASON_PREFIX = "MT-RNR1 from the mitochondrial calls: "  # mito.REASON_PREFIX (a test keeps them equal)
+MT_RNR1_REASONS = (  # (text found in the module's reason, plain wording); a test checks each still occurs in mito.py
+    ("no mitochondrial DNA", "这份数据里没有[[mito|线粒体 DNA]]"),
+    ("no chrM call at all", "变异列表里没有任何[[mito|线粒体 DNA]] 的记录，看起来检测流程跳过了它"),
+    ("looks like an artefact", "读段里看到了会增加耳聋风险的变异，但这条检出更像测序假象，本工具分不清真假"),
+    ("no callable region on chrM", "这份数据没有[[mito|线粒体 DNA]] 的[[callable|可评估区域]]信息，没看到变异不能当作没有"),
+    ("could not be read", "决定用药建议的关键位置不在[[callable|可评估区域]]内，读不到"),
+    ("allele list is not installed", "用药分析工具的 MT-RNR1 位点表没有安装"),
 )
 ACT_TODO = "带着这份报告咨询医生或遗传咨询师。采取任何措施之前，先请临床实验室用独立的方法复核这个变异。"
 LOOK_TODO = ("了解即可，不宜单凭它做医疗决定。如果你或家人有相关症状，或者有生育计划，"
@@ -693,17 +728,161 @@ def _hba_check(row: dict[str, Any]) -> dict[str, Any]:
                      "更罕见的缺失，以及“一条染色体少一个、另一条多一个”的组合（基因总数仍是四个）。")}
 
 
-READS_CHECKS = (("smn", "SMN1", _smn_check), ("hba", "HBA", _hba_check))  # (lake table, name, row -> item)
-READS_CHECK_NAMES = {"SMN1": "脊髓性肌萎缩症 SMN1", "HBA": "α-地中海贫血的大片段缺失"}
+GBA1_DISEASE = ("戈谢病是一种[[recessive|隐性遗传]]病：分解一种脂类的酶（葡萄糖脑苷脂酶）不足，常见的表现是肝脾肿大、贫血、"
+                "血小板减少和骨骼病变，少数类型累及神经系统，轻重差别很大；现在有酶替代等治疗（PMID 20301446）")
+GBA1_CONFIRM = ("确认的办法是请临床实验室专门检测 GBA1（长片段 PCR 加测序，必要时加 MLPA）；"
+                "戈谢病本身可以靠测白细胞里这种酶的活性来诊断。")
+GBA1_SCOPE = ("查的是这个工具列出的约 100 个已知致病变异，以及被[[pseudogene|假基因]] GBAP1 遮住、普通变异列表常常漏掉的那几种"
+              "（L483P，旧称 L444P；RecNciI 等重组型）。不在名单上的罕见变异和整个基因的缺失查不到。")
+GBA1_VALIDATED = ("在 60 个有完整组装序列可以对照的公开样本上（其中 49 个东亚人），这个方法判出的拷贝数和“带不带变异”全部一致，"
+                  "但其中带变异的只有 4 人；最常见的 L444P 单独出现的情况没有样本可以对照。")
+GBA1_NO_CALL = (  # (text found in the module's reason, plain wording)
+    ("mapping quality 0", "这份比对文件删掉了同时匹配 GBA1 和假基因 GBAP1 的读段，按它判出来的结果会有偏差"),
+    ("ALT contig", "一部分读段被放到了参考序列里这一段的另一份拷贝上，工具数不到它们"),
+    ("no reads over", "这一段没有读段"),
+    ("could not call the copy number", "工具从测序深度定不出 GBA1 和 GBAP1 一共有几份，所以没有判定任何变异"),
+    ("no exon 9-11 haplotypes", "工具没有给出关键区段的结果"),
+)
+GBA1_DOUBT = (
+    ("coverage is uneven", "这份数据的测序深度不够均匀"),
+    ("median depth", "测序深度低于这个工具要求的 30x"),
+    ("did not resolve", "读段里有一段像是换进了假基因的序列，工具没能定下来它是不是致病变异"),
+    ("the tool did not call", "有读段显示名单上的某个变异，而工具没有报告它"),
+    ("the reads do not tell which", ("工具报告的一个变异落在 GBA1 和假基因完全相同的一小段里，读段分不清它在哪一份上；"
+                               "它有可能只在假基因上，那就不是 GBA1 的变异")),
+)
+GBA1_PD_OR = ("在一项覆盖美洲、欧洲、以色列和亚洲 16 个中心的研究里，帕金森病患者带有 GBA1 变异的比例明显高于对照，"
+              "比值比约 5.4（PMID 19846850）；日本的一项研究得到的比值比更高（28），但它只依据 2 位带变异的对照，很不精确"
+              "（PMID 19433656）。")
+GBA1_PD_LIFETIME = ("带有戈谢病致病变异的人，到 80 岁左右累计得帕金森病的估计在 10% 到 30% 之间，高低取决于研究对象是怎么找来的"
+                    "（戈谢病患者的父母约 11%，帕金森病患者的亲属约 19% 到 30%；PMID 22935721、32767585、22282650）。"
+                    "这些估计都来自欧美人群；按它们看，多数带有这类变异的人一生不会得帕金森病。")
+
+
+def _gba1_names(variants: list[str], legacy: list[str], keep: set[str] | None = None) -> str:
+    """The called variants in plain form, each once: its name, the old protein numbering most papers use, and
+    "两份" when it was called on two copies."""
+    old = {}
+    for v, o in zip(variants, legacy, strict=False):
+        old.setdefault(v, o)
+    out = []
+    for v, o in old.items():
+        if keep is not None and v not in keep:
+            continue
+        out.append(v + (f"，旧称 {o}" if o else "") + ("，两份" if variants.count(v) >= 2 else ""))
+    return "；".join(out)
+
+
+def _gba1_checks(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """One `gba1` row as report items: the Gaucher result (`state` carrier | finding | clear | unknown), and,
+    when any variant was called, the Parkinson's-disease statement as a second item that is `sensitive`."""
+    status, flags, reasons = row.get("status"), row.get("flags") or [], row.get("reasons") or []
+    gaucher, total = row.get("gaucher"), row.get("total_cn")
+    variants, legacy = row.get("variants") or [], row.get("legacy_names") or []
+    classes = row.get("variant_classes") or []
+    tool = f"{row.get('tool') or 'Gauchian'} {row.get('tool_version') or ''}".strip()
+    method = (f"结果是用 {tool} 从原始测序读段推断的（它把 GBA1 和假基因 GBAP1 的读段放在一起分析），"
+              f"{READS_NOT_CLINICAL}。")
+    item: dict[str, Any] = {
+        "id": "reads:gba1", "kind": "reads_carrier", "section": "carrier", "sensitive": False, "caveats": [],
+        "links": [], "facts": {"gene": "GBA1", "tool": tool, "status": status, "gaucher": gaucher,
+                               "variants": variants, "total_cn": total},
+    }  # fmt: skip
+    if status == "no_call" or gaucher is None:
+        why = "；".join(_hba_reasons(reasons, GBA1_NO_CALL, "工具没有给出结果")) or "工具没有给出结果"
+        return [{**item, "state": "unknown", "confidence": "unknown", "title": "戈谢病（GBA1）：没能判定",
+                 "what": f"{why}。这不是“没有致病变异”，只能算不知道。",
+                 "sure": f"试过用 {tool} 从原始测序读段判定，没有得到可靠的结果。",
+                 "todo": f"需要知道时（例如有生育计划，或者家族里有戈谢病患者），{GBA1_CONFIRM}"}]
+    level = 2 if status == "called" else 1
+    item["confidence"] = _group(level)
+    if status != "called":
+        doubts = _hba_reasons(reasons, GBA1_DOUBT, "判定时有疑点")
+        item["caveats"].append(f"这次判定的把握不足：{'；'.join(doubts)}。所以只能算线索。")
+    cnv = row.get("cnv")
+    if cnv == "gain" and total is not None:
+        item["caveats"].append(
+            f"GBA1 和假基因之间的那一段多了 {total - 4} 份（两者合计 {total} 份，多数人是 4 份）。GBA1 本身是完整的；"
+            "在已有的研究里，这种增加在帕金森病患者和对照中一样常见，没有显示出致病作用（PMID 35794204）。"
+            + ("具体多了几份只是按测序深度估计的。" if "high_copy_gain" in flags else ""))
+    elif cnv == "loss" and row.get("deletion_in_gene") is False:
+        item["caveats"].append("GBA1 和假基因之间的那一段少了一份，断点不在 GBA1 里面，基因的编码序列是完整的，"
+                               "不算致病变异（PMID 35794204）。")
+    if "gbap1_like_not_called" in flags:
+        item["caveats"].append("读段里还有一段带假基因序列的片段；按测序深度判断，它不在两份 GBA1 上（多出来的拷贝上常见），"
+                               "所以没有算作变异。")
+    on_pseudogene = [str(v) for v in (row.get("gbap1_variants") or [])]
+    if on_pseudogene:
+        names = "、".join(dict.fromkeys(v.split("(")[0] for v in on_pseudogene))
+        item["caveats"].append(f"工具在 GBA1 和假基因完全相同的一小段里报告了 {names}。带它的读段都落在假基因 GBAP1 上，"
+                               "GBA1 上的读段是正常序列，所以它不是 GBA1 的变异，没有计入结果。")
+    if "hybrid_stretch_in_gain" in flags:
+        item["caveats"].append("读段里有一段像 GBA1、却在致病位点上带着假基因序列的片段。这份基因组有多出来的拷贝，"
+                               "这样的片段通常就在多出来的那份上，所以没有算作变异；它也可能在 GBA1 上，短读长数据排除不了这一点。")
+    causing = {v for v, c in zip(variants, classes, strict=False) if c != "pd_risk_only"}
+    names = _gba1_names(variants, legacy, causing)
+    sure = method + GBA1_VALIDATED
+    if gaucher == "biallelic":
+        main = {**item, "state": "finding", "section": "health", "tier": "act",
+                "title": f"GBA1 的两条染色体上都读到致病变异（{names}）：戈谢病的基因型，需要由医生确认",
+                "what": (f"{GBA1_DISEASE}。读段显示两条染色体上都带有致病变异，这通常对应戈谢病；"
+                         "它从出生前后就很严重到没有症状都有可能，也可能是检测假象。"),
+                "sure": sure,
+                "todo": f"带着这份报告看医生（血液科或遗传代谢科）。{GBA1_CONFIRM}复核之前不要据此下结论。"}
+    elif gaucher == "phase_unknown":
+        main = {**item, "state": "finding", "section": "health", "tier": "look",
+                "title": f"GBA1 读到不止一个致病变异（{names}），分不清是否在同一条染色体上",
+                "what": ("如果它们在同一条染色体上，你是戈谢病的[[carrier|携带者]]；如果分在两条染色体上，就是戈谢病的基因型。"
+                         f"短读长数据分不清这两种情况。{GBA1_DISEASE}。"),
+                "sure": sure,
+                "todo": f"带着这份报告咨询医生或遗传咨询师。{GBA1_CONFIRM}"}
+    elif gaucher == "carrier":
+        main = {**item, "state": "carrier", "tier": "carrier",
+                "title": f"GBA1 带有一个戈谢病的致病变异（{names}）：戈谢病的[[carrier|携带者]]",
+                "what": (f"{GBA1_DISEASE}。携带者自己不会得戈谢病，它主要与生育有关：如果伴侣也是携带者，"
+                         "每个孩子大约有四分之一的可能患病。"),
+                "sure": sure,
+                "todo": ("有生育计划时，把这一条告诉医生或遗传咨询师：先请临床实验室复核你的结果，再安排伴侣检测 GBA1。"
+                         + GBA1_CONFIRM)}
+    else:
+        main = {**item, "state": "clear", "title": "戈谢病（GBA1）：没有发现已知的致病变异",
+                "what": GBA1_SCOPE, "sure": sure,
+                "todo": "如果伴侣是戈谢病携带者，或者家族里有戈谢病患者，仍然建议做临床的 GBA1 检测。"}
+    out = [main]
+    if variants:
+        if causing:
+            what = (f"你带有的 GBA1 变异（{names}）除了与戈谢病有关，也是帕金森病已知的遗传风险因素。"
+                    f"{GBA1_PD_OR}{GBA1_PD_LIFETIME}")
+        else:
+            what = (f"你带有 GBA1 的 {_gba1_names(variants, legacy)}。它不属于戈谢病的致病变异，但被报告为帕金森病的风险因素"
+                    "（PMID 35794204）。这份报告没有核对到它单独的风险数字，所以不给出幅度。")
+        out.append({
+            "id": "reads:gba1_pd", "kind": "reads_carrier", "section": "health", "sensitive": True, "caveats": [],
+            "links": [], "facts": {"gene": "GBA1", "tool": tool, "status": status, "variants": variants},
+            "state": "finding", "tier": "info", "confidence": _group(level),
+            "title": "GBA1 变异与帕金森病：风险高于平均，但无法预测个人",
+            "what": what,
+            "sure": method + "GBA1 变异与帕金森病的关联在多个人群里被重复看到；它说的是人群里的比例，不能预测某一个人会不会发病。",
+            "todo": "目前没有公认的办法能据此预防帕金森病，所以这一条不需要你做什么。如果将来出现手抖、动作变慢等症状，就医时可以提到它。",
+        })  # fmt: skip
+    return out
+
+
+# (lake table, name, row -> item or items)
+READS_CHECKS = (("smn", "SMN1", _smn_check), ("hba", "HBA", _hba_check), ("gba1", "GBA1", _gba1_checks))
+READS_CHECK_NAMES = {"SMN1": "脊髓性肌萎缩症 SMN1", "HBA": "α-地中海贫血的大片段缺失",
+                     "GBA1": "戈谢病 GBA1 被假基因遮住的变异"}
 
 
 def _reads_checks(con, sample: str) -> list[dict[str, Any]]:
-    """The carrier checks made from this sample's reads, one item each; a check with no row is absent."""
+    """The carrier checks made from this sample's reads; a check with no row is absent. GBA1 can give two
+    items (the Gaucher result, and the Parkinson's-disease statement when a variant was called)."""
     out = []
     for table, name, make in READS_CHECKS:
         row = _reads_row(con, table, sample)
         if row is not None:
-            out.append({**make(row), "check": name})
+            made = make(row)
+            out += [{**item, "check": name} for item in (made if isinstance(made, list) else [made])]
     return out
 
 
@@ -712,6 +891,13 @@ def _add_reads_checks(fparts: dict[str, Any], checks: list[dict[str, Any]]) -> N
     could not be settled, is listed under the carrier section as `checks`."""
     carrier = fparts["carrier"]
     for c in checks:
+        # the clinical screen can list the same GBA1 variant from the VCF: say so instead of counting it twice
+        if c["id"] == "reads:gba1" and c["state"] in ("carrier", "finding"):
+            for name, zh in (("health", "与健康相关的发现"), ("carrier", "携带者状态")):
+                if any((i.get("facts") or {}).get("gene") == "GBA1" and i.get("kind") == "finding"
+                       for i in fparts[name].get("items") or []):
+                    c["caveats"].append(f"“{zh}”一节里还有一条从变异列表读出来的 GBA1 条目。两条很可能说的是同一个变异，"
+                                        "不要当成两个。")
         part = fparts["health"] if c["section"] == "health" else carrier
         if c["state"] in ("carrier", "finding") and part.get("status") == "ok":
             part["items"].append(c)
@@ -721,8 +907,164 @@ def _add_reads_checks(fparts: dict[str, Any], checks: list[dict[str, Any]]) -> N
         missing = [zh for name, zh in READS_CHECK_NAMES.items() if name not in {c["check"] for c in checks}]
         done = "已经从原始测序读段补查的项目见下面。" if checks else ""
         carrier["empty"] = "在能评估的范围内，没有发现隐性遗传病的致病变异。" + (
-            f"有些常见的携带者检测项目（例如{'、'.join(missing)}）需要看拷贝数，这份数据做不到。{done}"
-            if missing else f"需要看拷贝数的两个常见项目（SMN1 和 α-地中海贫血的缺失）{done}")
+            f"有些常见的携带者检测项目（例如{'、'.join(missing)}）在变异列表里看不到，要回到原始测序读段去查，"
+            f"这份数据还没有做。{done}"
+            if missing else f"变异列表里看不到的三个常见项目（SMN1、α-地中海贫血的缺失、GBA1）{done}")
+
+
+# --------------------------------------------------------------------------- mitochondrial DNA
+
+MITO_FLOOR = "占比低于 10% 的变异不评估，线粒体 DNA 的大片段缺失和拷贝数也看不到"
+MITO_TISSUE = ("这个比例只代表取样的组织（通常是血液或唾液）。是否发病、有多重，要看肌肉、大脑、眼睛、耳朵等组织里的比例，"
+               "它们和血液可能相差很大，血液里的比例还可能随年龄下降。")
+MITO_VALIDATED = ("在公开的母子样本上检验过：母亲几乎全部拷贝都带有的变异，972 个里有 971 个在孩子身上同样读到；"
+                  "混合位点的比例换一种比对软件后最多相差不到 1 个百分点。没有实验室测得的比例可以对照，"
+                  "而且这些公开样本的 DNA 来自细胞系，不是血液。")
+MITO_MIXTURE = "这份样本看起来混有两个人的线粒体 DNA（可能是样本污染或弄混），所以线粒体相关的结果都只能当作线索。"
+MITO_UNKNOWN = {  # mito.status -> why nothing can be said
+    "no_data": "这份数据里没有[[mito|线粒体 DNA]]",
+    "no_callable": "这份数据没有[[mito|线粒体 DNA]] 的[[callable|可评估区域]]信息，没看到变异不能当作没有",
+    "no_chrm_calls": "变异列表里没有任何[[mito|线粒体 DNA]] 的记录，看起来检测流程跳过了它",
+}
+MITO_ACT_TODO = ("带着这份报告咨询医生或遗传咨询师，请临床实验室确认；只存在于一部分拷贝中的变异，常常需要检测尿液里的细胞"
+                 "或肌肉等其他组织。确认之前不要据此下结论。线粒体 DNA 由母亲传给所有子女，所以它也关系到你的母系亲属。")
+MITO_LINK = ("/findings#mito", "临床发现页的线粒体一节")
+
+
+def _mito_name(v: dict[str, Any]) -> str:
+    return f"m.{v['pos']}{v['ref']}>{v['alt']}"
+
+
+def _share_text(x: float | None) -> str:
+    if x is None:
+        return "一部分"
+    return f"约 {x * 100:.0f}%" if x >= 0.02 else f"约 {x * 100:.1f}%"
+
+
+def _mito_finding(v: dict[str, Any], mixture: bool) -> dict[str, Any]:
+    """One `mito_variants` disease row of tier act or look as a health item."""
+    gene, name, tier = v.get("gene") or "线粒体 DNA", _mito_name(v), v["tier"]
+    cond, conds = _condition(v.get("conditions"), v.get("gene"))
+    c_it = cond or "线粒体病"
+    sig = SIG_TEXT.get(v.get("sig") or "", "致病")
+    stars = int(v.get("stars") or 0)
+    whole = v.get("state") == "homoplasmic"
+    genotype = 3 if whole else 2 if v.get("read_checked") else 1
+    level = min(genotype, 3 if stars >= 2 else 2 if stars == 1 else 1)
+    if tier == "look":
+        level = min(level, 2)
+    if mixture:
+        level = min(level, 1)
+    if whole:
+        title = f"线粒体 DNA 变异 {name}（{gene}）：几乎所有拷贝都带有"
+        what = (f"你的[[mito|线粒体 DNA]] 几乎所有拷贝都带有 {name}，它被报告为[[pathogenic|{sig}]]变异（{c_it}）。"
+                "带有它不等于一定发病：线粒体变异是否发病、何时发病因人而异，有的携带者终身没有症状。"
+                "线粒体 DNA 由母亲传给所有子女，所以你的母亲、兄弟姐妹和其他母系亲属很可能也带有它。")
+        gk = "这个变异是直接测到的，几乎所有读段都带有它"
+    else:
+        share = _share_text(v.get("share"))
+        title = f"线粒体 DNA 变异 {name}（{gene}）：{share}的拷贝带有"
+        what = (f"在这份样本里，{share}的[[mito|线粒体 DNA]] 拷贝带有 {name}，其余拷贝没有（这叫[[heteroplasmy|异质性]]）。"
+                f"它被报告为[[pathogenic|{sig}]]变异（{c_it}）。{MITO_TISSUE}所以这个结果既不能确诊，也不能排除。")
+        gk = ("这个比例是从读段数出来的，并且复查过读段的方向和来源，没有发现测序假象的迹象" if v.get("read_checked") else
+              "这个比例来自变异列表；没有原始读段可以复查它是不是测序假象，所以只能算线索")
+    if stars >= 3:
+        ev = f"[[clinvar|ClinVar]] 中由专家组审核认定它{sig}（{stars} [[stars|星]]）"
+    elif stars == 2:
+        ev = f"[[clinvar|ClinVar]] 中多个来源一致认为它{sig}（2 [[stars|星]]）"
+    else:
+        ev = "[[clinvar|ClinVar]] 中只有一个来源给出这个分类（1 [[stars|星]]）"
+    q = f"/variant?chrom=chrM&pos={v['pos']}&ref={v['ref']}&alt={v['alt']}"
+    return {
+        "id": f"mito:{name}", "kind": "mito_finding", "section": "health", "tier": tier, "state": "finding",
+        "title": title, "what": what, "sure": f"{gk}；{ev}。{MITO_VALIDATED}", "confidence": _group(level),
+        "todo": MITO_ACT_TODO if tier == "act" else LOOK_TODO, "caveats": [MITO_MIXTURE] if mixture else [],
+        "sensitive": False,
+        "facts": {"gene": v.get("gene"), "condition": cond, "conditions": conds, "variant": f"chrM:{v['pos']} {v['ref']}>{v['alt']}",
+                  "share": v.get("share"), "state": v.get("state"), "sig": v.get("sig"), "stars": stars, "rsid": v.get("rsid"),
+                  "read_checked": v.get("read_checked")},
+        "links": [_link(*MITO_LINK), _link(q, "位点详情")],
+    }  # fmt: skip
+
+
+def mito_checks(row: dict[str, Any] | None, variants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The mitochondrial part of the report from the stored `mito` row and `mito_variants` rows: health items
+    (`state` finding), then what was checked (`state` clear | info | unknown). Nothing when the module never ran."""
+    if row is None:
+        return []
+    base: dict[str, Any] = {"kind": "mito_check", "section": "health", "sensitive": False, "caveats": [],
+                            "links": [_link(*MITO_LINK)], "facts": {"status": row.get("status"), "input": row.get("input")}}  # fmt: skip
+    mixture = bool(row.get("mixture_suspected"))
+    disease = [v for v in variants if "disease" in (v.get("kinds") or [])]
+    out = [_mito_finding(v, mixture) for v in disease if v.get("tier") in ("act", "look")]
+    out.sort(key=lambda i: (i["tier"] != "act", i["id"]))
+    if row.get("status") != "ok":
+        why = MITO_UNKNOWN.get(row.get("status") or "", "线粒体 DNA 没能读出来")
+        return [*out, {**base, "id": "mito:check", "state": "unknown", "confidence": "unknown",
+                       "title": "线粒体 DNA：无法判断",
+                       "what": f"{why}。线粒体上有没有致病变异因此不知道，这不代表没有。",
+                       "sure": "线粒体 DNA 只由母亲遗传，每个细胞里有很多份拷贝，需要数据里有它的读段才能分析。",
+                       "todo": "需要知道时（例如母系亲属里有人患线粒体病，或将要使用氨基糖苷类抗生素），请做临床检测。"}]  # fmt: skip
+    read_based = row.get("input") == "reads"
+    how = ("这里看的是带有某个变异的读段占多少比例，并回到原始读段复查了测序假象。" if read_based else
+           "这里看的是变异列表里每个变异的读段占比；这个样本没有原始读段可以复查测序假象。")
+    lower = [v for v in disease if v.get("tier") not in ("act", "look")]
+    n_unsure = sum(v.get("tier") == "check" for v in lower)
+    n_other = len(lower) - n_unsure
+    if not out:
+        extra = ""
+        if n_unsure:
+            extra += f"另有 {n_unsure} 条有致病记录的检出占比很低或像是测序假象，没有采用，本工具分不清它们的真假。"
+        if n_other:
+            extra += f"还有 {n_other} 条证据不足、有争议或在人群里常见的记录，没有列为发现。"
+        out.append({
+            **base, "id": "mito:check", "state": "clear", "confidence": _group(1 if mixture else 2),
+            "title": "线粒体 DNA：没有发现已知的致病变异",
+            "what": (f"在能评估的范围内，你的[[mito|线粒体 DNA]] 上没有读到被 [[clinvar|ClinVar]] 认定为致病的变异"
+                     f"（按占比 10% 以上算）。{extra}与用药有关的 MT-RNR1 见“用药”一节。"),
+            "sure": f"{how}{MITO_VALIDATED}{MITO_FLOOR}。",
+            "todo": "不需要做什么。如果母系亲属里有人患线粒体病，或者你有相符的症状，仍然应该做临床检测：血液里查不到，不等于其他组织里没有。",
+            "caveats": [MITO_MIXTURE] if mixture else [],
+        })  # fmt: skip
+    mixed = [v for v in variants if "heteroplasmy" in (v.get("kinds") or []) and v.get("status") == "heteroplasmy"
+             and v.get("tier") not in ("act", "look")]  # fmt: skip
+    if mixed:
+        mixed.sort(key=lambda v: -(v.get("share") or 0))
+        shown = "、".join(f"{_mito_name(v)}（{_share_text(v.get('share'))}）" for v in mixed[:3])
+        more = f"等 {len(mixed)} 个位置" if len(mixed) > 3 else ""
+        out.append({
+            **base, "id": "mito:heteroplasmy", "state": "info", "confidence": _group(2 if read_based and not mixture else 1),
+            "title": f"线粒体 DNA：{len(mixed)} 个位置上有两种版本混在一起",
+            "what": (f"在 {shown}{more}，你的[[mito|线粒体 DNA]] 有两种版本并存（[[heteroplasmy|异质性]]）。"
+                     "这些位置没有已知的致病记录，这一条只是说明数据里看到了什么，不是健康发现。"
+                     "这种情况并不少见：在用来检验这个方法的 3,202 份公开样本里，大约一半的人至少有一个这样的位置"
+                     "（那些样本的 DNA 来自细胞系，不是血液）。"),
+            "sure": f"{how}比例在不同组织之间、随年龄都会变化。{MITO_FLOOR}。",
+            "todo": "不需要做什么。",
+            "caveats": [MITO_MIXTURE] if mixture else [],
+        })  # fmt: skip
+    return out
+
+
+def _mito_part(con, sample: str) -> tuple[str, list[dict[str, Any]]]:
+    """(the module's state for this sample: not_run | ok | no_data | ..., its report entries)."""
+    from .mito import stored_row, stored_variants
+
+    row = stored_row(con, sample)
+    if row is None:
+        return "not_run", []
+    return row.get("status") or "ok", mito_checks(row, stored_variants(con, sample))
+
+
+def _add_mito_checks(fparts: dict[str, Any], entries: list[dict[str, Any]]) -> None:
+    """A mitochondrial disease variant joins the health items; what was checked (clear, information, cannot
+    tell) is listed under the health section as `checks`. With the screen not run everything is listed there."""
+    health = fparts["health"]
+    for e in entries:
+        if e["state"] == "finding" and health.get("status") == "ok":
+            health["items"].append(e)
+        else:
+            health.setdefault("checks", []).append(e)
 
 
 # --------------------------------------------------------------------------- leads beyond ClinVar
@@ -1113,6 +1455,15 @@ def _from_reads(g: dict[str, Any]) -> bool:
     return g.get("call_from") == "reads"
 
 
+def _from_mito(g: dict[str, Any]) -> bool:
+    return g.get("call_from") == "mito"
+
+
+def _outside(g: dict[str, Any]) -> bool:
+    """Called outside PharmCAT: by a read-based tool, or MT-RNR1 by the mitochondrial module."""
+    return _from_reads(g) or _from_mito(g)
+
+
 def _tool_short(g: dict[str, Any]) -> str:
     """"T1K 1.0.10 with IPD-IMGT/HLA 3.66.0 (genomemo reads hla)" -> "T1K 1.0.10"."""
     return " ".join((g.get("call_tool") or "").split()[:2]) or "专门工具"
@@ -1133,7 +1484,7 @@ def _gene_kind(g: dict[str, Any]) -> str:
 def _gene_genotype_level(g: dict[str, Any]) -> int:
     if g.get("status") in ("incomplete", "ambiguous"):
         return 1
-    if _from_reads(g):
+    if _outside(g):
         return 1 if g.get("call_doubt") else 2
     if (g.get("n_positions") or 0) == 1:
         return 3
@@ -1173,14 +1524,30 @@ def _not_called_reason(g: dict[str, Any], chroms_with_data: set[str] | None) -> 
                 "是否携带与用药有关的类型仍然未知，不能当作没有。")
     no_data = chroms_with_data is not None and chrom and chrom not in chroms_with_data
     where = CHROM_NAME.get(chrom or "", f"{(chrom or '').replace('chr', '')} 号染色体")
+    if raw.startswith(MITO_REASON_PREFIX):
+        return _mt_rnr1_not_called(raw[len(MITO_REASON_PREFIX):])
     if raw.startswith("PharmCAT takes MT-RNR1"):
         extra = "；何况这份数据里没有线粒体 DNA" if no_data else ""
-        return f"MT-RNR1 在线粒体 DNA 上，用药分析工具不从这类数据判定它，需要单独检测{extra}。"
+        return (f"MT-RNR1 在线粒体 DNA 上，用药分析工具不从这类数据判定它{extra}。本项目的线粒体分析可以读它，"
+                "但还没有为这个样本运行。")
     if no_data:
         return f"这份数据里没有{_sp(where)}的数据，{gene} 所在的位置完全不知道。"
     if raw.startswith("all ") and "defining positions missing" in raw:
         return f"判定 {gene} 所需的位点都不在[[callable|可评估区域]]内。"
     return "用药分析工具没能为这个基因得到结果。"
+
+
+def _mt_rnr1_not_called(why: str) -> str:
+    """Why the mitochondrial module gave no MT-RNR1 call, in plain words; never worded as "no risk"."""
+    tail = "这不代表没有风险；将来可能用到氨基糖苷类抗生素（如庆大霉素、阿米卡星）时，请先在临床实验室检测 MT-RNR1。"
+    m = re.search(r"(m\.\d+[ACGT]>[ACGT]) is seen in ([\d.]+%) of reads, below", why)
+    if m:
+        return (f"在约 {m.group(2)} 的读段里看到了会增加耳聋风险的 {m.group(1)}。比例这么低时，本工具分不清它是真的"
+                f"少量线粒体变异，还是测序误差或细胞核里与线粒体相似的片段造成的假象，所以没有给出结果。{tail}")
+    for fragment, zh in MT_RNR1_REASONS:
+        if fragment in why:
+            return f"{zh}，所以没有给出 MT-RNR1 的结果。{tail}"
+    return f"线粒体分析没能给出 MT-RNR1 的结果。{tail}"
 
 
 def _row_kind(r: dict[str, Any]) -> str | None:
@@ -1293,7 +1660,8 @@ def _pgx_part(con, sample: str, module: dict[str, Any], pl: dict[str, Any],
 
     typical = [g for g in genes if kind[g["gene"]] == "typical"]
     incomplete = [g["gene"] for g in typical if g.get("status") in ("incomplete", "ambiguous")]
-    defaults = [g["gene"] for g in typical if any(p.lower() in _DEFAULT_PHENOS and p.lower() not in (
+    # MT-RNR1 read from the chrM calls is this project's own call, not what PharmCAT prints by default
+    defaults = [g["gene"] for g in typical if not _from_mito(g) and any(p.lower() in _DEFAULT_PHENOS and p.lower() not in (
         "normal metabolizer", "normal function", "normal") for p in _phenos(g))]  # fmt: skip
     typical_text = (f"另外 {len(typical)} 个基因在已评估的位点中没有发现影响用药的类型。"
                     "这只代表检测到的位点，不能排除罕见变异或[[cnv|结构变异]]。") if typical else ""
@@ -1306,6 +1674,9 @@ def _pgx_part(con, sample: str, module: dict[str, Any], pl: dict[str, Any],
     if typical_reads:
         typical_text += (f"{'、'.join(typical_reads)}是用专门工具从原始测序读段判定的：是推断，不是临床检测；"
                          "“未见”某个类型只说明这一项风险没有升高，不代表不会发生药物过敏。")
+    if any(_from_mito(g) for g in typical):
+        typical_text += ("MT-RNR1 是从[[mito|线粒体 DNA]] 的检出读出来的：没有发现用药指南列出的、会增加氨基糖苷类抗生素致聋风险的变异"
+                         "（占比 10% 以上才算）。这是推断，不是临床检测；指南特别说明，没有发现这些变异不代表没有耳聋风险。")
 
     uncalled = []
     for g in genes:
@@ -1351,9 +1722,11 @@ def _gene_block(g: dict[str, Any], gene_info: dict[str, Any], generic: dict[str,
                        "如果那里有变异，结论可能改变。")
     if _from_reads(g):
         caveats += _reads_caveats(g)
+    elif _from_mito(g):
+        caveats += _mito_gene_caveats(g)
     if g.get("status") == "ambiguous":
         caveats.append(f"{g['gene']} 有几种可能的类型（{' 或 '.join(g.get('diplotypes') or [])}），无法唯一确定。")
-    elif (not _from_reads(g) and g.get("effectively_phased") is False and not g.get("phased")
+    elif (not _outside(g) and g.get("effectively_phased") is False and not g.get("phased")
           and (g.get("n_positions") or 0) > 1):
         caveats.append(f"{g['gene']} 的类型依赖[[phase|相位]]推定：几个变异是否在同一份拷贝上无法从数据确定，"
                        "这里按最可能的组合判读。")
@@ -1383,6 +1756,24 @@ def _reads_caveats(g: dict[str, Any]) -> list[str]:
             "这是推断，不是临床检测。")]
     if g.get("call_doubt"):
         out.append(f"另一个工具对 {gene} 给出了不同的结果，两种方法不一致：在临床检测确认之前，这一项只能当作线索。")
+    return out
+
+
+def _mito_gene_caveats(g: dict[str, Any]) -> list[str]:
+    """What to say beside MT-RNR1 when the mitochondrial module read it (`call_from = 'mito'`)."""
+    note = g.get("call_note") or ""
+    out = [("MT-RNR1 在[[mito|线粒体 DNA]] 上。这个结果是本工具按“带有某个变异的读段占多少比例”从线粒体的检出读出来的，"
+            "只看了用药指南列出的位点，占比低于 10% 的变异不评估。这不是临床检测；在检验这个方法的公开样本里，"
+            "没有人真正携带 m.1555A>G 或 m.1494C>T，所以这两个最重要的变异的判定没有被实际检验过。")]
+    m = re.search(r"heteroplasmic: ([\d.]+%)", note)
+    if m:
+        out.append(f"这个变异只存在于一部分线粒体 DNA 拷贝中（约 {m.group(1)}，这叫[[heteroplasmy|异质性]]）。指南认为目前无法确定"
+                   "多少比例才算安全，所以按全部拷贝都带有同样对待。血液里的比例也不一定代表内耳里的比例。")
+    if "absence of a variant" in note:
+        out.append("用药指南特别说明：没有发现这些变异，不代表使用氨基糖苷类抗生素没有耳聋风险。")
+    if g.get("call_doubt"):
+        out.append("这次判定还有疑点没有解决（例如支持的读段太少、个别位置读不到，或样本像是混有两个人的 DNA），"
+                   "所以只能当作线索。详细原因见“用药”页上这个基因的说明。")
     return out
 
 
@@ -1547,9 +1938,21 @@ def _chrom_names(chroms: list[str]) -> str:
     return "、".join(parts)
 
 
-def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset()) -> list[dict[str, str]]:
-    """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1)."""
-    cyp2d6 = "CYP2D6" in from_reads
+def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset(),
+                 mito: str = "not_run", sample: str = "<sample>") -> list[dict[str, str]]:
+    """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1). `mito`: the
+    mitochondrial module's state for it (not_run | ok | no_data | no_callable | no_chrm_calls)."""
+    if mito == "ok":
+        mito_spot = {"kind": "method", "title": "[[mito|线粒体 DNA]] 的低比例变异和大片段缺失",
+                     "text": ("线粒体 DNA 已经分析过（见“与健康相关的发现”一节），但只存在于不到 10% 拷贝中的变异不评估，"
+                              "线粒体 DNA 的大片段缺失和拷贝数也看不到；取样组织（通常是血液）里的比例不能代表肌肉、大脑等其他组织。")}  # fmt: skip
+    elif mito == "not_run":
+        mito_spot = {"kind": "sample", "title": "[[mito|线粒体 DNA]] 还没有分析",
+                     "text": (f"线粒体上的致病变异和药物性耳聋位点（MT-RNR1）还没有查，这不是“没有发现”。运行 `genomemo mito run {sample}`，"
+                              f"再运行 `genomemo pgx run {sample}`。")}  # fmt: skip
+    else:
+        mito_spot = {"kind": "sample", "title": "[[mito|线粒体 DNA]] 读不出来",
+                     "text": f"{MITO_UNKNOWN.get(mito, '线粒体 DNA 没能读出来')}，所以线粒体上的致病变异和药物性耳聋位点都只能算“不知道”。"}
     hla = any(g.startswith("HLA-") for g in from_reads)
     unseen = [text for name, text in (("SMN1", "脊髓性肌萎缩症（SMN1）携带者筛查"), ("HBA", "α-地中海贫血常见的大片段缺失"),
                                       ("CYP2D6", "CYP2D6 的缺失或重复")) if name not in from_reads]  # fmt: skip
@@ -1580,10 +1983,13 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
         {"kind": "method", "title": "[[repeat|重复扩增]]",
          "text": "亨廷顿病、脆性 X 综合征等由一小段 DNA 重复次数过多导致的疾病，这份数据无法反映重复次数。"},
         {"kind": "method", "title": "有相似[[pseudogene|假基因]]的基因",
-         "text": "例如 GBA1、PMS2、CYP21A2：短读长测序难以区分真假基因，这些基因上的结果不可靠或缺失。" if cyp2d6 else
-                 "例如 GBA1、PMS2、CYP21A2、CYP2D6：短读长测序难以区分真假基因，这些基因上的结果不可靠或缺失。"},
-        {"kind": "method", "title": "[[mito|线粒体 DNA]] 的低比例变异",
-         "text": "只存在于部分线粒体中的变异需要专门的分析流程。"},
+         "text": (f"例如 {'、'.join(g for g in ('GBA1', 'PMS2', 'CYP21A2', 'CYP2D6') if g not in from_reads)}："
+                  "短读长测序难以区分真假基因，这些基因上的结果不可靠或缺失。"
+                  "PMS2（与林奇综合征有关）的第 9 和第 11 到 15 外显子、CYP21A2（与先天性肾上腺皮质增生症有关）的整个基因，"
+                  "和各自的假基因几乎相同：那里的变异没有评估，没有看到变异也只算“无法判断”。"
+                  + ("GBA1 已经用专门工具从原始测序读段单独分析（见“携带者状态”一节），但只覆盖已知的致病变异。"
+                     if "GBA1" in from_reads else ""))},
+        mito_spot,
         {"kind": "method", "title": "还没有被报道过的变异",
          "text": "临床筛查只解读 [[clinvar|ClinVar]] 已经收录的变异。从未被报道过的新变异，即使可能有害，这里也不会列出。"
                  if not leads_ran else
@@ -1633,7 +2039,8 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
         steps.append({"kind": "pending", "text": "还有分析没有运行：" + "；".join(f"{n}（{c}）" for n, c in pending) + "。"})
     done = set(drugs.get("reads_tried") or [])
     missing = [name for name, there in (("CYP2D6", "CYP2D6" in done), ("HLA 分型", any(g.startswith("HLA-") for g in done)),
-                                        ("SMN1 拷贝数", "SMN1" in checked), ("α-地中海贫血的缺失", "HBA" in checked))
+                                        ("SMN1 拷贝数", "SMN1" in checked), ("α-地中海贫血的缺失", "HBA" in checked),
+                                        ("GBA1（戈谢病）", "GBA1" in checked))
                if not there]  # fmt: skip
     steps += [
         {"kind": "always", "text": NOTICE},
@@ -1646,7 +2053,7 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
 def _rank(item: dict[str, Any]) -> tuple[int, int]:
     conf = {"solid": 0, "fairly": 1, "hint": 2, "unknown": 3}.get(item.get("confidence", ""), 3)
     k = item.get("kind")
-    if k in ("finding", "reads_carrier"):
+    if k in ("finding", "reads_carrier", "mito_finding"):
         r = {"act": 0, "look": 2, "carrier": 3}.get(item.get("tier"), 9)
     elif k == "drug_gene":
         r = 1 if item.get("impact") == "high" else 4
@@ -1675,6 +2082,8 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
     fparts = _findings_part(con, sample, modules["findings"])
     checks = _reads_checks(con, sample)
     _add_reads_checks(fparts, checks)
+    mito_state, mito_entries = _mito_part(con, sample)
+    _add_mito_checks(fparts, mito_entries)
     drugs = _pgx_part(con, sample, modules["pgx"], pl, data_chroms)
     traits = _traits_part(con, sample, modules["traits"])
     leads = _leads_part(con, sample, modules["candidates"])
@@ -1688,9 +2097,11 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         (counts_sensitive if i.get("sensitive") else counts)[i["confidence"]] += 1
     for u in [*(drugs.get("uncalled") or []), *(traits.get("unreadable") or [])]:
         (counts_sensitive if u.get("sensitive") else counts)["unknown"] += 1
-    for c in fparts["carrier"].get("checks") or []:
-        if c["state"] != "clear":  # checked and clear is not a finding, like a typical pharmacogene
-            counts[c["confidence"]] += 1
+    for c in [*(fparts["carrier"].get("checks") or []), *(fparts["health"].get("checks") or [])]:
+        # checked and clear is not a finding, like a typical pharmacogene; `info` (mixed mitochondrial
+        # positions without a disease record) is not a health item at all
+        if c["state"] not in ("clear", "info"):
+            (counts_sensitive if c.get("sensitive") else counts)[c["confidence"]] += 1
     candidates = [i for i in all_items if not i.get("sensitive") and i.get("kind") != "trait"]
     top = [i["id"] for i in sorted(candidates, key=_rank) if _rank(i)[0] < 9][:TOP_N]
     uncalled_genes = [u["gene"] for u in drugs.get("uncalled") or []]
@@ -1716,7 +2127,8 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         "ancestry": _ancestry_part(con, sample),
         "prs": _prs_part(con, sample),
         "blind_spots": _blind_spots(cov, modules["candidates"]["ran"], frozenset(
-            [*(drugs.get("from_reads") or []), *(c["check"] for c in checks if c["state"] != "unknown")])),
+            [*(drugs.get("from_reads") or []), *(c["check"] for c in checks if c["state"] != "unknown")]),
+            mito=mito_state, sample=sample),
         "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample,
                                   frozenset(c["check"] for c in checks)),
         "sources": [{"name": n, "label": SOURCE_NAMES.get(n, n), "version": sources[n].get("version")}

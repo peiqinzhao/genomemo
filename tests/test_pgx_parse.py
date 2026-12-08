@@ -68,3 +68,15 @@ def test_actionable_heuristic() -> None:
     variant = _dip("rs1 variant (T)", "rs1 variant (T)")
     assert _actionable(ann, [variant], (True, False, False)) is True
     assert _actionable(ann, [_dip("rs1 reference (C)", "rs1 reference (C)", ref=True)], (True, False, False)) is False
+
+
+def test_mt_rnr1_uncertain_risk_is_a_default_phenotype_and_increased_risk_is_not() -> None:
+    """CPIC's text for "uncertain risk" is the normal-risk one (standard doses), so it is not flagged."""
+    from genomemo.pgx.parse import _actionable, _is_default
+
+    rec = {"drugRecommendation": "Use aminoglycoside antibiotics at standard doses", "classification": "Optional"}
+    flags = (True, False, False)
+    uncertain = {"phenotypes": ["uncertain risk of aminoglycoside-induced hearing loss"]}
+    increased = {"phenotypes": ["increased risk of aminoglycoside-induced hearing loss"]}
+    assert _is_default(uncertain) and not _is_default(increased)
+    assert _actionable(rec, [uncertain], flags) is False and _actionable(rec, [increased], flags) is True

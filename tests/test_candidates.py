@@ -267,7 +267,8 @@ def lake(tmp_path, monkeypatch):
         SELECT * FROM (VALUES
           ('chr1', 600, 'C', 'T', 'snv', '0/1', 'het', 1::TINYINT, false, NULL::BIGINT, 50.0::FLOAT, 'PASS', 30, 99, 15, 15, 0.5::FLOAT, NULL, true, 'S1'),
           ('chr1', 700, 'G', 'A', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1'),
-          ('chr1', 800, 'A', 'C', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1')
+          ('chr1', 800, 'A', 'C', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1'),
+          ('chrM', 900, 'G', 'A', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 5000, 99, 4700, 300, 0.06, NULL, true, 'S1')
         ) t(chrom, pos, ref, alt, vtype, gt, zygosity, dosage, phased, ps, qual, filter, dp, gq, ad_ref, ad_alt, vaf, vcf_id, in_callable, sample)
         """)  # fmt: skip
     shutil.rmtree(lk / "calls")
@@ -279,7 +280,10 @@ def lake(tmp_path, monkeypatch):
           ('chr1', 700, 'G', 'A', 'GENEN', 'ENSGN', 'TN1', 'protein_coding', '+', 'stop_gained', 'HIGH', '5R>5*', NULL,
            true, true, false, true, false, 1, 1, 3, NULL, 5, 100, 1),
           ('chr1', 800, 'A', 'C', 'GENEA', 'ENSGSYN1', 'ENSTSYN1', 'protein_coding', '+', 'missense', 'MODERATE', '7K>7T', NULL,
-           true, true, false, true, false, 1, 3, 4, NULL, 7, 300, 1)
+           true, true, false, true, false, 1, 3, 4, NULL, 7, 300, 1),
+          -- a low-share chrM allele that would be a stop-gain lead in the dominant gene, were chrM not left out
+          ('chrM', 900, 'G', 'A', 'GENEH', 'ENSGH', 'TH1', 'protein_coding', '+', 'stop_gained', 'HIGH', '20W>20*', NULL,
+           true, true, false, true, false, 1, 2, 10, NULL, 20, 500, 1)
         ) t(chrom, pos, ref, alt, gene, gene_id, transcript_id, biotype, strand, consequence, impact, aa_change, dna_change,
             is_canonical, is_mane_select, is_mane_plus_clinical, is_basic, is_readthrough, tsl, exon_rank, n_exons,
             nmd_escape, protein_pos, protein_length, n_coding_tx_spanning)
@@ -303,7 +307,9 @@ def lake(tmp_path, monkeypatch):
 
 def test_run_on_a_synthetic_lake(lake):
     out = candidates.run_candidates("S1")
-    assert out["by_tier"]["lead"] == 1 and out["by_tier"]["look"] == 1
+    assert out["by_tier"]["lead"] == 1 and out["by_tier"]["look"] == 1  # the chrM stop-gain is not a second lead
+    assert duckdb.connect().execute(
+        f"SELECT count(*) FROM read_parquet('{lake}/lake/candidates/*/*.parquet') WHERE chrom = 'chrM'").fetchone()[0] == 0
     assert out["excluded"]["no_disease_gene"] == 1
     con = duckdb.connect()
     rows = con.execute(f"""SELECT gene, tier, pattern, kind, reasons FROM read_parquet('{lake}/lake/candidates/*/*.parquet')

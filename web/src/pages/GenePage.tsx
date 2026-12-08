@@ -129,6 +129,13 @@ function GeneBody({ r }: { r: GeneReport }) {
             <Icon name="unknown" /> 这个样本没有可评估区域信息：无法区分“没有携带”和“没有检测到”。
           </p>
         )}
+        {r.paralog ? (
+          <p className="callout callout-unknown">
+            <Icon name="unknown" /> 这个基因有一段和假基因 {r.paralog} 几乎相同（编码区 {fmt.int(r.paralog_cds_bp ?? 0)} bp，ClinVar 已知的致病/可能致病变异{" "}
+            {fmt.int(r.plp_in_paralog ?? 0)} 个）。带变异的读段在那里可能被放到假基因上：位置看上去测得很好，变异列表里却没有记录。所以这一段里“没有记录”一律算无法评估，已计入上面的“不可评估”。
+            {r.gene.symbol === "GBA1" ? "GBA1 的这类变异另有从原始读段做的专项分析，结果在报告的“携带者状态”一节。" : ""}
+          </p>
+        ) : null}
       </Section>
 
       <Section id="inheritance" title="遗传方式与相关疾病" sub="来自 GenCC 的基因-疾病策展（只列出确定、强、中等证据），以及 ACMG SF v3.3 次要发现基因列表。">

@@ -9,7 +9,8 @@ status values
   het_alt           one copy of the queried ALT; the other allele is a different ALT
   hom_ref           no record at the site and the site is callable: reference on both copies
   other_allele      a different variant overlaps the site; the queried ALT is not present
-  unknown           no record and the site is not known to be callable: cannot tell
+  unknown           no record and the site is not known to be callable: cannot tell (also every missing
+                    record inside PARALOG_REGIONS, see below)
 
 Copies. A man has one copy of chrX outside the pseudo-autosomal regions and one of chrY, so
 those sites are read at roughly half the depth and can never be heterozygous. With the
@@ -25,6 +26,15 @@ two alleles, and callers write that share (`vaf`) with a GT that means little (`
 When the share is known the status follows it: `hom` from MITO_HOMOPLASMIC up (all copies, in
 practice), `het` below (a mix: heteroplasmy; the share is in `vaf`). Low shares arrive with
 the caller's own filters, which show in `notes` as for any other call.
+
+Genes with a near-identical copy. Where a gene and its pseudogene are nearly the same and exchange sequence
+(gene conversion, unequal crossover), a read that carries the variant can be placed on the other copy with a
+confident mapping quality: the position then looks well covered, the VCF has no record, and the person is a
+carrier all the same. In PARALOG_REGIONS a missing record is therefore `unknown`, never `hom_ref`, and a call
+found there carries a note (so `confident` is false). This was measured for GBA1 exons 9-11 (`reads/gba1.py`,
+validation point 6: carriers of the 55-bp deletion c.1263del read as reference at that site); for PMS2 exons 9
+and 11-15 and for CYP21A2 it follows from the same mechanism and their sequence identity to PMS2CL and
+CYP21A1P, not from a test here. GBA1 has its own caller (`genomemo reads gba1`, table `gba1`).
 """
 
 from __future__ import annotations
@@ -42,6 +52,26 @@ MIN_DP = 10
 # are enough. Callable regions built from reads use the same floor (`reads/callable.py`).
 MIN_DP_HAPLOID = 5
 MITO_HOMOPLASMIC = 0.95
+
+# (chrom, start, end, gene, the copy it is confused with), GRCh38, 1-based, closed. The spans are the stretches
+# where the two copies exchange sequence, with the introns between the exons and about 100 bp each side.
+PARALOG_REGIONS = (
+    ("chr1", 155_234_601, 155_236_200, "GBA1", "GBAP1"),  # exons 9-11 (the stretch `reads/gba1.py` checks)
+    ("chr6", 32_038_297, 32_042_321, "CYP21A2", "CYP21A1P"),  # the whole gene (RCCX module)
+    ("chr7", 5_973_299, 5_987_720, "PMS2", "PMS2CL"),  # exons 11-15
+    ("chr7", 5_991_873, 5_992_157, "PMS2", "PMS2CL"),  # exon 9
+)
+_PARALOG_BY_CHROM: dict[str, list[tuple[int, int, str, str]]] = {}
+for _c, _s, _e, _g, _o in PARALOG_REGIONS:
+    _PARALOG_BY_CHROM.setdefault(_c, []).append((_s, _e, _g, _o))
+
+
+def paralog_region(chrom: str, pos: int, ref_len: int = 1) -> tuple[str, str] | None:
+    """(gene, its near-identical copy) when the REF span of a site touches one of PARALOG_REGIONS."""
+    for start, end, gene, other in _PARALOG_BY_CHROM.get(chrom, ()):
+        if pos <= end and pos + ref_len - 1 >= start:
+            return gene, other
+    return None
 
 
 def depth_floor(copies: int | None, zygosity: str | None = None) -> int:
@@ -173,6 +203,7 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
         r = dict(zip(cols, row))
         notes: list[str] = []
         copies = expected_copies(sex, r["chrom"], r["pos"])
+        paralog = paralog_region(r["chrom"], r["pos"], len(r["ref"]))
         if r["zygosity"]:
             status = r["zygosity"]
             dosage = r["dosage"]
@@ -195,11 +226,18 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
                 notes.append("outside the callable regions")
             if status == "het_alt" and r["overlapping"]:
                 notes.append(f"other allele: {r['overlapping']}")
+            if paralog:
+                notes.append(f"in {paralog[0]} sequence nearly identical to {paralog[1]}: the call may rest on "
+                             "reads of the other copy")
         elif r["overlapping"]:
             status, dosage = "other_allele", 0
             notes.append(f"overlapping variant: {r['overlapping']}")
             if r["in_callable"] is False:
                 notes.append("outside the callable regions")
+        elif r["in_callable"] and paralog:
+            status, dosage = "unknown", None
+            notes.append(f"no record, but {paralog[0]} is nearly identical to {paralog[1]} here: reads that carry "
+                         "a variant can sit on the other copy, so a missing record is not reference")
         elif r["in_callable"]:
             status, dosage = "hom_ref", 0
         else:

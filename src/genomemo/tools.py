@@ -81,8 +81,15 @@ TIER_MEANING = {
 
 # Genes a short-read VCF cannot assess well (pseudogenes, copy number). CLAUDE.md lists the rest.
 BLIND_SPOT_GENES = {
-    "GBA1": "close pseudogene (GBAP1)", "GBA": "close pseudogene (GBAP1)",
-    "PMS2": "close pseudogene (PMS2CL)", "CYP21A2": "close pseudogene (CYP21A1P)",
+    "GBA1": "close pseudogene (GBAP1): the VCF misses p.Leu483Pro (L444P) and the recombinant alleles; table gba1 "
+            "holds what was called from the reads when they were analysed (run_sql), an inferred result",
+    "GBA": "old name of GBA1; see GBA1 and table gba1",
+    "PMS2": "close pseudogene (PMS2CL): exons 12-15 are identical or nearly identical to it, exons 9 and 11 share "
+            "sequence in part. A missing record there reads unknown; Lynch-syndrome variants in those exons are "
+            "not assessed. Exons 1-8 and 10 are read normally",
+    "CYP21A2": "in the RCCX repeat with its pseudogene CYP21A1P: copy changes, fusions and gene conversions cannot "
+               "be read from short reads, so congenital adrenal hyperplasia carrier status is not assessed; a "
+               "missing record in the gene reads unknown",
     "CYP2D6": "pseudogenes and copy-number changes (deletions, duplications, hybrids)",
     "SMN1": "copy number (SMN1/SMN2 are near-identical); table smn holds the copy numbers when the reads were "
             "analysed (run_sql), an inferred result",
@@ -144,7 +151,14 @@ TABLE_NOTES = {
     "findings": "Per sample, output of the ClinVar screen. tier act|look|carrier|info|review|check|"
                 "weak; pattern, moi, reasons[] say why.",
     "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called. call_from "
-                 "vcf|reads says where the call came from (reads: CYP2D6, HLA-A/B from another tool; inferred).",
+                 "vcf|reads|mito says where the call came from (reads: CYP2D6, HLA-A/B from another tool; mito: "
+                 "MT-RNR1 read from the chrM calls; both inferred).",
+    "mito": "Per sample, mitochondrial DNA (genomemo mito run): data status ok|no_data|no_callable|no_chrm_calls, "
+            "MT-RNR1 call (mt_rnr1_status called|low_confidence|no_call|no_data|not_run), counts of mixed positions, "
+            "mixture_suspected. Every chrM result is a share of reads.",
+    "mito_variants": "Per sample, chrM alleles worth showing: kinds[] disease|heteroplasmy|mt_rnr1, share (of reads), "
+                     "state homoplasmic|heteroplasmic|low_level, status heteroplasmy|uncertain|likely_artefact, flags[], "
+                     "ClinVar columns and tier act|look|info|review|check.",
     "cyp2d6": "Per sample, CYP2D6 called from the reads (Cyrius; PyPGx as a second opinion): status called|"
               "low_confidence|ambiguous|no_call, diplotype, copy_number, structural_alleles, agreement, flags. "
               "Only 'called' reaches PharmCAT. Not a clinical test.",
@@ -159,6 +173,16 @@ TABLE_NOTES = {
            "not_assessed. no_call or no row is unknown, never 'four genes'. αα/αα means none of the assessed "
            "deletions was found; point mutations and rare deletions are not covered. Not a clinical test: confirm "
            "with a blood count, haemoglobin analysis and gap-PCR or MLPA.",
+    "gba1": "Per sample, GBA1 from the reads (Gauchian), for the Gaucher-disease variants that the pseudogene GBAP1 "
+            "hides from a VCF: status called|low_confidence|no_call, gaucher none_found|carrier|biallelic|"
+            "phase_unknown, variants (tool names; legacy_names give the old numbering, L483P = L444P), "
+            "variant_classes gaucher_pathogenic|pd_risk_only, total_cn (GBA1+GBAP1, 4 is usual; a gain is not "
+            "pathogenic by itself), reasons, flags, not_assessed. no_call or no row is unknown, never 'no variant'. "
+            "none_found covers only the tool's list of known variants. phase_unknown is never compound "
+            "heterozygous. gbap1_variants: variants the tool reported whose reads lie on the pseudogene, so they "
+            "are not GBA1 variants and not counted (placement has the read counts). A called variant is also a risk factor for Parkinson's disease (odds ratios from "
+            "case-control studies, no personal probability): sensitive, mention it only when the user asks about "
+            "GBA1, Gaucher or Parkinson's disease. Not a clinical test: confirm in a clinical lab.",
     "hla_types": "Per sample and gene, HLA class I and II typed from the reads (T1K, IPD-IMGT/HLA): status typed|"
                  "low_confidence|not_typed, allele1/allele2 at two fields, reasons. A gene without a row or not "
                  "typed is unknown, never negative. Not a clinical HLA test, not for transplant matching.",
@@ -181,8 +205,9 @@ STATUS_MEANING = {
     "het_alt": "one copy of this ALT; the other allele is a different ALT, not the reference",
     "hom_ref": "no VCF record and the site is callable: reference allele on both copies",
     "other_allele": "a different variant is recorded at this site; this ALT is not in the call (see notes)",
-    "unknown": "no record and the site is not known to be callable: the genotype cannot be read. "
-               "Never report this as absent, reference or normal",
+    "unknown": "no record, and the site is not known to be callable or lies in sequence nearly identical to a "
+               "pseudogene (GBA1 exons 9-11, PMS2 exons 9 and 11-15, CYP21A2; see notes): the genotype cannot be "
+               "read. Never report this as absent, reference or normal",
 }  # fmt: skip
 
 
@@ -762,7 +787,8 @@ GENE_VARIANT_KEYS = ["chrom", "pos", "ref", "alt", "vtype", "zygosity", "gt", "d
     """
     What one sample's data says about a gene: the gene model (Ensembl 116 canonical transcript),
     how much of its coding sequence is callable (cds_callable_pct), how many ClinVar P/LP alleles
-    are known in it and how many sit at callable positions (plp_known / plp_assessable), the
+    are known in it and how many sit at callable positions (plp_known / plp_assessable; sequence nearly
+    identical to a pseudogene counts as not callable: paralog, paralog_cds_bp, plp_in_paralog), the
     variants the sample carries that change the protein or splicing or that ClinVar notes, the
     inheritance modes (GenCC) and the curated diseases.
     The variant list holds only carried alleles. A known P/LP allele that is not listed is
@@ -810,7 +836,9 @@ def gene_report(gene: str, sample: str | None = None, limit: int = 100) -> dict[
         why = BLIND_SPOT_GENES.get(symbol, "HLA typing" if symbol.startswith("HLA-") else "mitochondrial heteroplasmy")
         notes.append(f"{symbol} is a blind spot of short-read VCFs ({why}): a clean result here is not a negative."
                      + (" A read-based call, when one was made, is in pharmacogenomics_genes (call_from = 'reads')."
-                        if symbol == "CYP2D6" or symbol in ("HLA-A", "HLA-B") else ""))  # fmt: skip
+                        if symbol == "CYP2D6" or symbol in ("HLA-A", "HLA-B") else "")
+                     + (" Mitochondrial variants are read by share of reads: use the mitochondrial_dna tool, not the "
+                        "zygosity shown here." if g["chrom"] == "chrM" else ""))  # fmt: skip
     out["notes"] = notes
     return out
 
@@ -1091,6 +1119,71 @@ def ancestry(sample: str | None = None) -> dict[str, Any]:
     return out
 
 
+MITO_NOTES = [
+    ("Every mitochondrial result is a share of reads (a cell holds many copies of its mtDNA): homoplasmic = 95% or "
+     "more, heteroplasmic = 10% to 95%, low_level = below 10% (counted, never a finding: it cannot be told from an "
+     "artefact here). Never word a chrM call as heterozygous, homozygous, carrier, dominant or recessive; mtDNA "
+     "comes from the mother only."),
+    ("A disease variant (kinds has 'disease'): tier act / look only for a homoplasmic or clean heteroplasmic call. "
+     "A heteroplasmic share is the share in the tissue sequenced (blood or saliva); disease depends on the share in "
+     "muscle, brain, eye or ear, which can differ widely, so it neither confirms nor excludes disease. tier check = "
+     "low share or artefact flags: say it cannot be judged. Anything that could change care needs a clinical "
+     "laboratory, often on another tissue."),
+    ("Mixed positions without a disease record (status heteroplasmy) are information, not a health finding. "
+     "status likely_artefact / uncertain carry the reason in flags. mixture_suspected = the sample looks like two "
+     "people's DNA: every mitochondrial result is then a hint."),
+    ("MT-RNR1 (aminoglycoside hearing loss): mt_rnr1_status called | low_confidence (mt_rnr1_doubt) | no_call "
+     "(mt_rnr1_reason; unknown, never normal) | no_data | not_run. The drug advice is in pharmacogenomics_drugs. No "
+     "real carrier of m.1555A>G or m.1494C>T was available to validate the call: fairly sure at most."),
+    ("status no_data (no chrM in the data), no_callable, no_chrm_calls = cannot tell, never 'nothing found'. Not "
+     "covered: large mtDNA deletions, copy number, shares below 10%, other tissues."),
+]
+MITO_SUMMARY_FIELDS = (
+    "status", "reasons", "input", "callable_bp", "callable_gaps", "median_depth", "n_calls", "n_homoplasmic",
+    "n_heteroplasmy", "n_uncertain", "n_likely_artefact", "n_low_level", "mixture_suspected", "mt_rnr1_status",
+    "mt_rnr1_allele", "mt_rnr1_risk", "mt_rnr1_share", "mt_rnr1_doubt", "mt_rnr1_note", "mt_rnr1_reason",
+    "mt_rnr1_carried", "mt_rnr1_unread", "n_disease_act", "n_disease_look", "n_disease_other", "floor",
+    "pharmcat_version", "gnomad_version", "not_covered",
+)  # fmt: skip
+MITO_VARIANT_FIELDS = (
+    "pos", "ref", "alt", "kinds", "share", "state", "status", "flags", "filter", "dp", "alt_reads", "in_callable",
+    "read_checked", "mt_rnr1_allele", "gene", "rsid", "sig", "stars", "conditions", "tier", "reasons",
+    "gnomad_af_hom", "gnomad_af_het", "gnomad_af_hom_eas",
+)  # fmt: skip
+MITO_MAX_VARIANTS = 50
+
+
+@_tool(
+    "mitochondrial_dna",
+    """
+    Mitochondrial DNA of one sample beyond the haplogroup: the MT-RNR1 call that PharmCAT uses for
+    aminoglycoside antibiotics, ClinVar disease variants on chrM with the share of reads that
+    carry them, and positions where two mitochondrial sequences are mixed (heteroplasmy), each
+    with artefact flags. Use for 'do I carry a mitochondrial disease variant', 'm.1555A>G', 'm.3243A>G',
+    heteroplasmy. Results are shares of reads, not genotypes; a share in blood is not a
+    diagnosis. For the maternal haplogroup use haplogroups; for drug advice pharmacogenomics_drugs.
+    """,
+    {"sample": SAMPLE_PROP},
+)
+def mitochondrial_dna(sample: str | None = None) -> dict[str, Any]:
+    from .mito import stored_row, stored_variants
+
+    s = _sample(sample)
+    with _lake() as con:
+        row = stored_row(con, s)
+        variants = stored_variants(con, s) if row is not None else []
+    if row is None:
+        return {"sample": s, "available": False,
+                "reason": f"Not run for {s}: `genomemo mito run {s}`. This is not a result."}  # fmt: skip
+    # disease rows first (act, look, then the rest), then MT-RNR1 alleles, then mixed positions by share
+    order = {"act": 0, "look": 1, "info": 2, "review": 3, "check": 4}
+    variants.sort(key=lambda v: (order.get(v.get("tier") or "", 5 if v.get("mt_rnr1_allele") else 6), -(v.get("share") or 0)))
+    shown = [{k: _clip_list(v.get(k), 8) for k in MITO_VARIANT_FIELDS} for v in variants[:MITO_MAX_VARIANTS]]
+    return {"sample": s, "available": True, "summary": {k: _clip_list(row.get(k), 12) for k in MITO_SUMMARY_FIELDS},
+            "variants": shown, "n_variants": len(variants), "truncated": len(variants) > MITO_MAX_VARIANTS,
+            "notes": MITO_NOTES}  # fmt: skip
+
+
 HAPLOGROUP_NOTES = [
     ("A haplogroup names one line of ancestors (maternal: mother's mother's mother...; paternal: father's father's "
      "father...) out of the thousands a person has. Never word it as ethnicity, a share of ancestry, a place of "
@@ -1101,7 +1194,8 @@ HAPLOGROUP_NOTES = [
      "chromosome of her father or brothers)."),
     ("Names depend on the tree and its version (`tree`): quote them together. Paternal names are YFull's marker "
      "form; long ISOGG-style names are not given."),
-    "Not covered: heteroplasmy as a finding, mitochondrial disease variants, Y deletions, Y-STR matching.",
+    ("Not covered: Y deletions, Y-STR matching. Heteroplasmy and mitochondrial disease variants are a separate "
+     "result: tool mitochondrial_dna."),
 ]
 HAPLOGROUP_FIELDS = (
     "line", "status", "reasons", "haplogroup", "marker_form", "clade", "path", "depth", "subclades_below",
@@ -1197,6 +1291,10 @@ PGX_NOTES = [
     "not_called. CYP2D6 and HLA-A/B cannot be called from a small-variant VCF. When call_from = 'reads' another "
     "tool (call_tool) called them from the CRAM: an inferred result, never plain fact, not a clinical test; "
     "call_doubt = true means a doubt is still open, so word it as a hint. Without it they stay not_called."),
+    ("MT-RNR1 is never matched by PharmCAT from a VCF. call_from = 'mito' means genomemo read it from the chrM "
+    "calls as shares of reads (tool mitochondrial_dna has the detail): fairly sure at most, a hint with call_doubt, "
+    "not a clinical test. 'normal risk' means none of CPIC's increased-risk variants was seen at 10% of reads or "
+    "more; CPIC says the absence of a variant does not mean no risk. not_called = unknown, never normal."),
     ("HLA phenotypes read '*15:02 positive / *57:01 negative': 'negative' exists only for a gene typed from the "
     "reads; a not_called HLA gene is unknown, never negative. Full HLA types: table hla_types; CYP2D6 detail "
     "(copy number, second tool): table cyp2d6."),
@@ -1219,9 +1317,9 @@ def _pgx_unavailable(con: duckdb.DuckDBPyConnection, table: str, s: str) -> dict
     PharmCAT 3.4.0 gene calls for one sample: per pharmacogene the call status, diplotype,
     haplotype functions, phenotype (e.g. CYP2C19 Intermediate Metabolizer), activity score, and
     which defining positions were missing or not callable. Use for 'what is my CYP2C19 status'.
-    status incomplete/ambiguous/not_called must be reported as such; not_called genes (MT-RNR1
-    always; CYP2D6 and HLA-A/B unless a read-based tool called them, call_from = 'reads') say
-    nothing about the person. Default phenotypes printed when no
+    status incomplete/ambiguous/not_called must be reported as such; not_called genes (CYP2D6 and
+    HLA-A/B unless a read-based tool called them, call_from = 'reads'; MT-RNR1 unless the
+    mitochondrial module read it, call_from = 'mito') say nothing about the person. Default phenotypes printed when no
     variant is seen (CFTR, RYR1, CACNA1S) are not findings. For drug advice use
     pharmacogenomics_drugs.
     """,
@@ -1660,10 +1758,14 @@ Blind spots of a short-read VCF: copy number and structural variants (CYP2D6, SM
 repeat expansions, mitochondrial heteroplasmy, genes with close pseudogenes (GBA1, PMS2, CYP21A2, \
 CYP2D6). Say they cannot be assessed from this data; never report a negative. Exception: CYP2D6 and \
 HLA-A/B may have been called from the reads by another tool (pharmacogenomics_genes, call_from = \
-'reads'), and SMN1 copy number and alpha-thalassaemia deletions may be in tables smn and hba. Word \
-such a result as inferred, name the method, say it is not a clinical test; an HLA allele is "not \
-found" only when the gene was typed, two SMN1 copies do not rule out a carrier, and αα/αα covers \
-only the assessed deletions.
+'reads'), and SMN1 copy number, alpha-thalassaemia deletions and GBA1 may be in tables smn, hba and \
+gba1. Word such a result as inferred, name the method, say it is not a clinical test; an HLA allele \
+is "not found" only when the gene was typed, two SMN1 copies do not rule out a carrier, αα/αα covers \
+only the assessed deletions, and gba1 none_found only the listed variants.
+
+Mitochondrial DNA (tool mitochondrial_dna): a chrM result is a share of reads, never one or two copies. A \
+variant in part of the copies is not a diagnosis: the share in blood neither confirms nor excludes \
+disease. Below 10% is not assessed; no_data and not_run mean cannot tell.
 
 Haplogroups (tool haplogroups): each is one line of ancestors out of thousands. Never word one as \
 ethnicity, a share of ancestry, a place of origin or a health fact; deeper_branch is a hint; no_call, \

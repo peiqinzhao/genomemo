@@ -28,8 +28,10 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 - **这不是临床检测，也不是医疗器械。** 它是给个人探索自己基因组用的软件，用于学习和研究，没有经过临床验证。
 - **「没查到」不等于「没有」。** VCF 只记录和参考基因组不同的位置。某个位置没有记录，只有在它「测得到」时才能说你和参考序列一样，
   否则答案是「无法判断」。这个项目的所有结果都区分这两种情况，无法判断的从不写成「正常」。
-- **有些东西它看不到**：大片段的缺失和重复、重复序列扩增、有近似拷贝的基因（如 SMN1、GBA1）。只有变异列表（VCF）、
-  没有原始读段（CRAM）时，CYP2D6 和 HLA 分型也看不到。这些地方没有发现，不代表没有问题。详见[路线图](ROADMAP.md)。
+- **有些东西它看不到**：大片段的缺失和重复、重复序列扩增、有近似拷贝的基因（如 PMS2、CYP21A2）。只有变异列表（VCF）、
+  没有原始读段（CRAM）时，CYP2D6 和 HLA 分型、SMN1 拷贝数、α-地中海贫血的缺失、GBA1 里被假基因遮住的变异也看不到。
+  这些地方没有发现，不代表没有问题：在 GBA1、PMS2、CYP21A2 与假基因几乎相同的区段里，没有记录一律读成「无法判断」。
+  详见[路线图](ROADMAP.md)。
 - **风险是对人群说的，不是对你个人的预测。** 携带某个变异、处在某个分位，多数时候并不意味着会得病。
 - **不要根据这里的结果自行开始、停止或调整任何药物。** 任何可能影响医疗决定的发现，先在有资质的临床实验室复核，
   再和医生或遗传咨询师讨论。
@@ -43,9 +45,9 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 | 页面 | 内容 |
 |---|---|
 | 报告（首页） | 给没有遗传学背景的人看的概览。每条先说对你意味着什么，再说有多确定（确定 / 比较确定 / 仅是线索；无法判断的单列）。由固定规则生成，不用 AI，可以打印带给医生 |
-| 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级 |
+| 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级。线粒体 DNA 单独一节：那里看的是带有某个变异的拷贝占多大比例 |
 | 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异。全部只是线索，不是诊断 |
-| 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它 |
+| 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它；数据里有线粒体时，MT-RNR1（氨基糖苷类抗生素致聋）也一并交给它 |
 | 性状 | 37 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、几种常见遗传病位点等，每条带证据等级 |
 | 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份。另有母系（线粒体 DNA）和父系（Y 染色体）单倍群：各代表一条祖先线 |
 | 多基因评分 | 8 项常见病和性状（冠心病、2 型糖尿病、中风、房颤、乳腺癌、前列腺癌、结直肠癌、身高）的评分在东亚参考人群里排在什么位置。全部只是线索，不给个人的患病概率 |
@@ -145,16 +147,19 @@ cram = "raw/me/me.cram"
 | `genomemo reads hla <id>` | HLA-A、-B、-C、-DRB1、-DQA1、-DQB1、-DPA1、-DPB1 分型，精确到两段编号 | T1K | 10 到 30 分钟 |
 | `genomemo reads smn <id>` | SMN1、SMN2 各有几份拷贝：脊髓性肌萎缩症（SMA）的携带者筛查 | SMNCopyNumberCaller | 半分钟 |
 | `genomemo reads hba <id>` | α-地中海贫血的基因缺失：-α3.7、-α4.2、--SEA 等 | 只需要 samtools | 1 秒 |
+| `genomemo reads gba1 <id>` | GBA1（戈谢病）：被假基因 GBAP1 遮住、VCF 常常漏掉的致病变异（L444P、重组型等） | Gauchian | 约 1 分钟 |
 
 `genomemo pipeline` 在样本有 `cram` 时会自动跑这几步；哪个工具没装就跳过并提示，对应的结果保持「没能判定」。
 CYP2D6 和 HLA-A、HLA-B 的结果会交给 PharmCAT，所以可待因、他莫昔芬、卡马西平、别嘌醇这些药的建议才出得来。
-SMN1 和 α-地中海贫血的结果出现在报告的「携带者状态」一节：查到的列为携带者；没查到的写明「没有发现」以及这一项查不到什么；
-定不出来就是「无法判断」，从不写成正常。
+SMN1、α-地中海贫血和 GBA1 的结果出现在报告的「携带者状态」一节：查到的列为携带者；没查到的写明「没有发现」以及这一项查不到什么；
+定不出来就是「无法判断」，从不写成正常。GBA1 的致病变异同时是帕金森病的风险因素；这一点单独成条、默认隐藏，
+由读报告的人决定看不看，条目里只有人群数字，不给个人概率。
 
 这些结果是从读段推断的，不是临床检测：报告里最多标「比较确定」，涉及用药决定前需要由临床实验室确认。
 准确度是在公开样本上测的，写在各模块文件开头（`src/genomemo/reads/*.py`）：可评估区域对 SNV 接近测序公司自己的 gVCF，
 对插入缺失差一些；CYP2D6 和 HLA 各自对照了公开的参考分型；SMN1 对照了公开样本的实验室结果（MLPA）；
-α-地中海贫血的缺失对照了同一批人的长读长测序。后两项都在两种比对软件（DRAGEN、BWA-MEM）的数据上各跑了一遍。
+α-地中海贫血的缺失对照了同一批人的长读长测序；GBA1 对照了公开样本的完整组装序列和一篇论文里经长读长确认的结果。
+后三项都在两种比对软件（DRAGEN、BWA-MEM）的数据上各跑了一遍。
 
 外部工具由你自己安装，本项目不附带也不修改它们（Cyrius 的许可只允许个人和非商业使用，见 `DATA_SOURCES.md`）：
 
@@ -167,6 +172,10 @@ git clone --branch v1.0.10 https://github.com/mourisl/T1K && cd T1K && make geno
 git clone --depth 1 --branch v1.1.2 https://github.com/Illumina/SMNCopyNumberCaller data/tools/smncopynumbercaller/v1.1.2
 uv venv --python 3.13 data/tools/smncopynumbercaller/venv
 uv pip install --python data/tools/smncopynumbercaller/venv/bin/python numpy scipy statsmodels pysam
+# Gauchian（v1.0.2 这个版本是 GPL-3.0；主分支后来改成了只许非商业使用的许可）
+git clone --depth 1 --branch v1.0.2 https://github.com/Illumina/Gauchian data/tools/gauchian/v1.0.2
+uv venv --python 3.13 data/tools/gauchian/venv
+uv pip install --python data/tools/gauchian/venv/bin/python numpy scipy statsmodels pysam
 ```
 
 HLA 分型第一次运行时会下载 IPD-IMGT/HLA 的等位基因库，并按校验和从 EBI 取回 CRAM 参考序列里的 HLA 等附加序列
@@ -205,6 +214,31 @@ uv pip install --python data/tools/yleaf/venv/bin/python numpy pandas networkx
 ```
 
 运行时两个工具都不联网：读段和基因型不离开本机。
+
+### 线粒体 DNA
+
+```
+uv run genomemo mito run <id>   # 不到 1 秒；`genomemo pipeline` 会自动跑，并排在用药分析之前
+```
+
+线粒体 DNA 只从母亲遗传，每个细胞里有成百上千份拷贝。所以这里的每个结果都是「带有某个变异的读段占多大比例」，
+不是别处的「一份或两份」，显性、隐性、携带者这些说法在这里也不适用。这一步做三件事：
+
+- **MT-RNR1**：带有 m.1555A>G 等变异的人，用氨基糖苷类抗生素（庆大霉素、阿米卡星等）后发生耳聋的风险明显增加。
+  结果交给 PharmCAT 匹配 CPIC 的建议，显示在用药页。「没有发现这些变异」不等于没有风险，CPIC 的指南自己也这样写。
+- **致病变异**：ClinVar 认定致病的线粒体变异，连同它的占比，显示在临床发现页的「线粒体 DNA」一节和报告里。
+  只在一部分拷贝里出现的变异不是诊断：血液里的比例既不能确诊，也不能排除，发病与否取决于受累组织里的比例。
+- **两种版本并存的位置**（异质性）：有原始读段时会回到读段，把它和测序假象分开。没有致病记录的混合位置只是信息，不算健康发现。
+
+要知道的限制：
+
+- **需要的数据**：VCF 里有线粒体（chrM）的变异和可评估区域。只覆盖 1 到 22 号染色体的数据（如 GIAB 的基准文件）是「无法判断」。
+- **占比低于 10% 的变异不评估**：那个范围里测序假象太多，这份数据分不清真假。线粒体 DNA 的大片段缺失和拷贝数也看不到。
+- **把握程度**：最多标「比较确定」（几乎全部拷贝都带有、ClinVar 证据充分的致病变异除外）。检验用的公开样本里没有 m.1555A>G
+  或 m.1494C>T 的携带者，所以「查出这两个变异」这件事没有被实际检验过；公开样本的 DNA 来自细胞系而不是血液；
+  也没有实验室测得的比例可以对照。检验数字见[路线图](ROADMAP.md)。
+- **可选的数据**：`uv run genomemo fetch gnomad_mt`（gnomAD v3.1 的线粒体频率，5 MB，`genomemo setup` 会一并下载）。
+  没有它时，「在人群里太常见，不像致病」这条规则不生效。
 
 ## 让 AI 回答问题
 
@@ -321,10 +355,10 @@ uv run pytest                              # 测试（只用合成数据）
 ```
 
 单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba`、`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint`、`genomemo screen`、
-`genomemo candidates run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|haplogroups`、`genomemo prs fetch|validate|build|run`。
+`genomemo candidates run`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|haplogroups`、`genomemo prs fetch|validate|build|run`。
 
 可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、
-`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`、`GENOMEMO_SMNCOPYNUMBERCALLER`、`GENOMEMO_HAPLOGREP`、`GENOMEMO_YLEAF`。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
+`GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`、`GENOMEMO_SMNCOPYNUMBERCALLER`、`GENOMEMO_HAPLOGREP`、`GENOMEMO_YLEAF`，以及可选数据的位置 `GENOMEMO_GNOMAD_MT`。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。
 
 ## 在 Linux 上
 

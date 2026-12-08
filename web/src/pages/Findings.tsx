@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useApi } from "../api/client";
-import type { Finding, FindingsResponse } from "../api/types";
+import type { Finding, FindingsResponse, MitoResponse, MitoVariant } from "../api/types";
 import { ConflictBar } from "../components/clinvar";
 import { Term } from "../components/Term";
 import { Icon } from "../components/Icon";
@@ -26,6 +26,11 @@ import {
   aaShort,
   copiesText,
   csqLabel,
+  MITO_DATA_STATUS,
+  MITO_FLAG,
+  MITO_STATE,
+  MITO_STATUS,
+  MITO_TIER,
   MOI_SOURCE,
   moiLabel,
   moiList,
@@ -38,6 +43,7 @@ import {
   type TierInfo,
 } from "../lib/labels";
 import { SLink, useSample } from "../lib/sample";
+import { ItemCard } from "./Report";
 
 function matches(f: Finding, q: string): boolean {
   if (!q) return true;
@@ -135,7 +141,109 @@ export default function Findings() {
           ))}
         </>
       ) : null}
+
+      <MitoSection id={id} />
     </div>
+  );
+}
+
+/** Mitochondrial DNA (`genomemo mito run`): read by share of reads, so it has its own section and rules. */
+function MitoSection({ id }: { id: string }) {
+  const { data, error, loading, reload } = useApi<MitoResponse>(`/api/samples/${id}/mito`);
+  const location = useLocation();
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (location.hash === "#mito" && data) requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "start" }));
+  }, [location.hash, data]);
+  const variants = data?.variants ?? [];
+  const s = data?.summary;
+
+  return (
+    <section className="tier-section mito-section" id="mito" ref={ref} aria-labelledby="mito-h">
+      <h2 className="tier-head mito-head" id="mito-h">
+        <span className="tier-title">线粒体 DNA</span>
+        {s ? <span className="tier-count">{MITO_DATA_STATUS[s.status] ?? s.status}</span> : null}
+      </h2>
+      <p className="tier-intro">
+        <Term k="mito">线粒体 DNA</Term> 只从母亲遗传，每个细胞里有成百上千份拷贝。上面按“一份或两份、显性或隐性”分级的规则在这里不适用，所以单独分析：看的是带有某个变异的读段占多少比例。占比低于
+        10% 的变异不评估。与用药有关的 MT-RNR1 在“用药”页。
+      </p>
+      {loading ? <Loading rows={2} /> : null}
+      {error ? <ErrorState error={error} onRetry={reload} /> : null}
+      {data && !data.available ? <NotGenerated what="线粒体分析结果" command={data.command} onRecheck={reload} /> : null}
+      {data?.available ? (
+        <>
+          <div className="r-items">
+            {(data.checks ?? []).map((i) => (
+              // the report's link to this section would point at itself here
+              <ItemCard key={i.id} item={{ ...i, links: (i.links ?? []).filter((l) => !l.to.startsWith("/findings")) }} />
+            ))}
+          </div>
+          {s && s.status === "ok" ? (
+            <p className="muted small mito-counts">
+              读到 {s.n_calls ?? 0} 个线粒体变异：{s.n_homoplasmic ?? 0} 个几乎全部拷贝都带有（多数是母系祖先留下的普通差异），{s.n_heteroplasmy ?? 0} 个位置两种版本并存，
+              {(s.n_uncertain ?? 0) + (s.n_likely_artefact ?? 0)} 个存疑或更像测序假象，{s.n_low_level ?? 0} 个占比不到 10%（不评估）。
+              {s.input === "reads" ? "已回到原始读段复查测序假象。" : "这个样本没有原始读段，没能复查测序假象。"}
+            </p>
+          ) : null}
+          {variants.length ? (
+            <Collapsible summary={`明细：有致病记录、两种版本并存或与 MT-RNR1 有关的 ${variants.length} 个变异`} level={3}>
+              <div className="table-wrap">
+                <table className="table table-compact">
+                  <thead>
+                    <tr>
+                      <th>变异</th>
+                      <th>基因</th>
+                      <th className="num">占比</th>
+                      <th>有多少拷贝带有</th>
+                      <th>ClinVar</th>
+                      <th>判断</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {variants.map((v) => (
+                      <MitoRow key={`${v.pos}-${v.ref}-${v.alt}`} v={v} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Collapsible>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function MitoRow({ v }: { v: MitoVariant }) {
+  const flags = (v.flags ?? []).map((f) => MITO_FLAG[f] ?? f);
+  const verdict = v.tier ? (MITO_TIER[v.tier] ?? v.tier) : v.status ? (MITO_STATUS[v.status] ?? v.status) : v.mt_rnr1_allele ? "MT-RNR1 位点表里的变异" : "";
+  return (
+    <tr>
+      <td className="mono">
+        <SLink to={`/variant?chrom=chrM&pos=${v.pos}&ref=${encodeURIComponent(v.ref)}&alt=${encodeURIComponent(v.alt)}`}>
+          m.{v.pos}
+          {v.ref}&gt;{v.alt}
+        </SLink>
+      </td>
+      <td>{v.gene ?? (v.mt_rnr1_allele ? "MT-RNR1" : "")}</td>
+      <td className="num">{v.share === null ? "?" : `${(v.share * 100).toFixed(v.share < 0.02 ? 1 : 0)}%`}</td>
+      <td>{MITO_STATE[v.state] ?? v.state}</td>
+      <td>
+        {v.sig ? (
+          <>
+            {sigLabel(v.sig)}
+            {v.stars !== null ? <span className="muted">（{v.stars} 星）</span> : null}
+          </>
+        ) : (
+          <span className="muted">无致病记录</span>
+        )}
+      </td>
+      <td>
+        {verdict}
+        {flags.length ? <div className="muted small">{flags.join("；")}</div> : null}
+      </td>
+    </tr>
   );
 }
 

@@ -9,6 +9,8 @@ from typing import Any
 
 import duckdb
 
+from .genotype import PARALOG_REGIONS
+
 # Frequency columns shown next to a variant; NULL means "not observed in that source".
 FREQ_COLS = "f.af AS af_gnomad, f.af_eas AS af_gnomad_eas, f.an_eas AS an_gnomad_eas, f.nhomalt AS nhomalt_gnomad, f.af_wbbc"
 FREQ_NULL_COLS = ("NULL::DOUBLE AS af_gnomad, NULL::DOUBLE AS af_gnomad_eas, NULL::BIGINT AS an_gnomad_eas, "
@@ -43,6 +45,10 @@ def gene_coverage(con: duckdb.DuckDBPyConnection, gene: dict[str, Any], sample: 
     cds_callable_pct  share of canonical coding bases inside the sample's callable regions
     plp_known         ClinVar P/LP alleles recorded in the gene
     plp_assessable    how many of them sit where the sample's genotype can be trusted
+
+    Sequence nearly identical to a pseudogene (`genotype.PARALOG_REGIONS`) counts as not assessable in both
+    numbers, as `genotype_sites` reads a missing record there as unknown. `paralog` names the gene's copy,
+    `paralog_cds_bp` and `plp_in_paralog` say how much of the gene that concerns (whatever the callable regions).
     """
     has_callable = has_table(con, "callable") and con.execute(
         "SELECT count(*) > 0 FROM callable WHERE sample = ?", [sample]
@@ -57,6 +63,18 @@ def gene_coverage(con: duckdb.DuckDBPyConnection, gene: dict[str, Any], sample: 
         "SELECT count(*) FROM clinvar WHERE is_plp AND list_contains(genes, ?)", [gene["symbol"]]
     ).fetchone()[0]
     out["plp_known"] = plp_known
+    mask = [(c, a, b, other) for c, a, b, g, other in PARALOG_REGIONS if g == gene["symbol"]]
+    masked = " UNION ALL ".join(f"SELECT '{c}' AS chrom, {a} AS start_pos, {b} AS end_pos" for c, a, b, _ in mask)
+    masked = masked or "SELECT NULL::VARCHAR AS chrom, 0 AS start_pos, 0 AS end_pos WHERE false"
+    out["paralog"] = mask[0][3] if mask else None
+    out["paralog_cds_bp"] = con.execute(
+        f"""SELECT coalesce(sum(least(c.end_pos, m.end_pos) - greatest(c.start_pos, m.start_pos) + 1), 0)
+            FROM cds c JOIN ({masked}) m ON m.chrom = c.chrom AND m.start_pos <= c.end_pos AND m.end_pos >= c.start_pos
+            WHERE c.transcript_id = ?""", [gene["canonical_transcript"]]).fetchone()[0]  # fmt: skip
+    out["plp_in_paralog"] = con.execute(
+        f"""SELECT count(*) FROM clinvar v WHERE v.is_plp AND list_contains(v.genes, ?) AND EXISTS (
+              SELECT 1 FROM ({masked}) m WHERE m.chrom = v.chrom AND m.start_pos <= v.pos + length(v.ref) - 1
+                                           AND m.end_pos >= v.pos)""", [gene["symbol"]]).fetchone()[0]  # fmt: skip
     if not has_callable:
         out.update(cds_callable_pct=None, plp_assessable=None)
         return out
@@ -69,14 +87,28 @@ def gene_coverage(con: duckdb.DuckDBPyConnection, gene: dict[str, Any], sample: 
         """,
         {"sample": sample, "tx": gene["canonical_transcript"]},
     ).fetchone()[0]
+    covered -= con.execute(  # callable coding bases that lie in a near-identical stretch are not assessable
+        f"""
+        SELECT coalesce(sum(least(c.end_pos, r.end_pos, m.end_pos)
+                            - greatest(c.start_pos, r.start_pos, m.start_pos) + 1), 0)
+        FROM cds c JOIN ({masked}) m ON m.chrom = c.chrom AND m.start_pos <= c.end_pos AND m.end_pos >= c.start_pos
+        JOIN callable r ON r.sample = $sample AND r.chrom = c.chrom
+         AND r.start_pos <= least(c.end_pos, m.end_pos) AND r.end_pos >= greatest(c.start_pos, m.start_pos)
+        WHERE c.transcript_id = $tx
+        """,
+        {"sample": sample, "tx": gene["canonical_transcript"]},
+    ).fetchone()[0]
     out["cds_callable_pct"] = round(100.0 * covered / cds_bp, 2) if cds_bp else None
     out["plp_assessable"] = con.execute(
-        """
+        f"""
         SELECT count(*) FROM clinvar v
         WHERE v.is_plp AND list_contains(v.genes, $gene) AND EXISTS (
           SELECT 1 FROM callable r
           WHERE r.sample = $sample AND r.chrom = v.chrom
             AND r.start_pos <= v.pos AND r.end_pos >= v.pos + length(v.ref) - 1)
+          AND NOT EXISTS (
+          SELECT 1 FROM ({masked}) m
+          WHERE m.chrom = v.chrom AND m.start_pos <= v.pos + length(v.ref) - 1 AND m.end_pos >= v.pos)
         """,
         {"sample": sample, "gene": gene["symbol"]},
     ).fetchone()[0]

@@ -187,3 +187,90 @@ def test_a_mitochondrial_call_follows_the_share_of_reads(sexcon):
     assert (mixed["status"], round(mixed["vaf"], 2), mixed["confident"]) == ("het", 0.3, True)
     trace = at(sexcon, "chrM", 400, "A", "G", "male")  # a low share comes with the caller's filter
     assert (trace["status"], trace["confident"], trace["notes"]) == ("het", False, ["FILTER=low_af"])
+
+
+# --- genes with a near-identical copy (genotype.PARALOG_REGIONS)
+
+
+@pytest.fixture
+def paracon(con):
+    """S1 with callable sequence over GBA1 and its neighbourhood, and one call inside the masked stretch."""
+    con.execute("INSERT INTO callable VALUES ('S1', 'chr1', 155230000, 155240000)")
+    con.execute("INSERT INTO callable VALUES ('S1', 'chr6', 32030000, 32045000), ('S1', 'chr7', 5970000, 5995000)")
+    con.execute("INSERT INTO calls VALUES ('S1', 'chr1', 155235217, 'C', 'G', '0/1', 'het', 1, false, 30, 99, 0.5, 'PASS')")
+    return con
+
+
+def test_no_record_where_a_pseudogene_can_hide_the_variant_is_unknown_not_reference(paracon):
+    r = one(paracon, "S1", "chr1", 155235252, "A", "G")  # callable, no record, inside GBA1 exons 9-11
+    assert r["status"] == "unknown" and r["dosage"] is None and r["genotype"] is None and not r["confident"]
+    assert "GBA1" in r["notes"][0] and "GBAP1" in r["notes"][0] and "not reference" in r["notes"][0]
+    assert r["in_callable"] is True  # the regions themselves are unchanged: only the reading of "no record" is
+
+
+def test_the_same_gene_outside_the_shared_stretch_is_still_reference(paracon):
+    r = one(paracon, "S1", "chr1", 155238000, "A", "G")  # GBA1, but not exons 9-11
+    assert r["status"] == "hom_ref" and r["confident"]
+
+
+def test_a_call_inside_the_shared_stretch_is_kept_with_a_note(paracon):
+    r = one(paracon, "S1", "chr1", 155235217, "C", "G")
+    assert r["status"] == "het" and not r["confident"]
+    assert any("may rest on reads of the other copy" in n for n in r["notes"])
+
+
+def test_a_deletion_that_reaches_into_the_shared_stretch_is_masked_too(paracon):
+    r = one(paracon, "S1", "chr1", 155234595, "ACGTACGTAC", "A")  # REF span ends inside the stretch
+    assert r["status"] == "unknown"
+    assert one(paracon, "S1", "chr1", 155234590, "ACGTACGTAC", "A")["status"] == "hom_ref"  # ends just before it
+
+
+@pytest.mark.parametrize(("chrom", "pos", "gene"), [("chr6", 32040000, "CYP21A2"), ("chr7", 5982900, "PMS2"),
+                                                    ("chr7", 5992000, "PMS2")])  # fmt: skip
+def test_pms2_and_cyp21a2_are_masked(paracon, chrom, pos, gene):
+    r = one(paracon, "S1", chrom, pos, "A", "G")
+    assert r["status"] == "unknown" and gene in r["notes"][0]
+
+
+def test_pms2_exon_10_has_no_copy_and_is_read_normally(paracon):
+    assert one(paracon, "S1", "chr7", 5989900, "A", "G")["status"] == "hom_ref"
+
+
+def test_the_mask_covers_the_stretch_the_gba1_caller_checks():
+    from genomemo.genotype import PARALOG_REGIONS, paralog_region
+    from genomemo.reads import gba1
+
+    chrom, start, end = gba1.HOMOLOGY_REGIONS[0]
+    assert (chrom, start, end, "GBA1", "GBAP1") in PARALOG_REGIONS
+    for site in gba1.RECOMBINANT_SITES["c.1263del+RecTL"]:  # every allele-naming site of the caller is inside
+        c, pos, ref, _ = site.split(":")
+        assert paralog_region(c, int(pos), len(ref)) == ("GBA1", "GBAP1")
+
+
+def test_gene_coverage_counts_the_shared_stretch_as_not_assessable():
+    """The gene page must not say "assessable" where `genotype_sites` says unknown."""
+    from genomemo.queries import gene_coverage
+
+    c = duckdb.connect()
+    c.execute("CREATE TABLE callable (sample VARCHAR, chrom VARCHAR, start_pos INTEGER, end_pos INTEGER)")
+    c.execute("INSERT INTO callable VALUES ('S1', 'chr1', 155230000, 155240000), ('S1', 'chr2', 1, 5000)")
+    c.execute("CREATE TABLE cds (transcript_id VARCHAR, chrom VARCHAR, start_pos INTEGER, end_pos INTEGER)")
+    c.execute("""INSERT INTO cds VALUES ('T1', 'chr1', 155235001, 155235100),   -- inside the GBA1 exon 9-11 stretch
+                                        ('T1', 'chr1', 155236151, 155236250),   -- half inside (its last base is 155236200)
+                                        ('T1', 'chr1', 155238001, 155238200),   -- outside
+                                        ('T2', 'chr2', 1001, 1400)""")
+    c.execute("CREATE TABLE clinvar (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, is_plp BOOLEAN, genes VARCHAR[])")
+    c.execute("""INSERT INTO clinvar VALUES ('chr1', 155235252, 'A', 'G', true, ['GBA1']),
+                                            ('chr1', 155236195, 'ACGTACGTAC', 'A', true, ['GBA1']),  -- starts inside
+                                            ('chr1', 155238100, 'C', 'T', true, ['GBA1']),
+                                            ('chr1', 155238150, 'C', 'T', false, ['GBA1']),
+                                            ('chr2', 1200, 'C', 'T', true, ['OTHER'])""")
+    gba1 = gene_coverage(c, {"symbol": "GBA1", "canonical_transcript": "T1"}, "S1")
+    assert gba1["paralog"] == "GBAP1" and gba1["paralog_cds_bp"] == 150 and gba1["plp_in_paralog"] == 2
+    assert gba1["cds_bp"] == 400 and gba1["cds_callable_pct"] == 62.5  # 250 of 400 bases
+    assert gba1["plp_known"] == 3 and gba1["plp_assessable"] == 1
+    other = gene_coverage(c, {"symbol": "OTHER", "canonical_transcript": "T2"}, "S1")  # a gene without a copy is unchanged
+    assert other["paralog"] is None and other["paralog_cds_bp"] == 0 and other["plp_in_paralog"] == 0
+    assert other["cds_callable_pct"] == 100.0 and other["plp_assessable"] == 1
+    nodata = gene_coverage(c, {"symbol": "GBA1", "canonical_transcript": "T1"}, "S2")  # no callable regions at all
+    assert nodata["cds_callable_pct"] is None and nodata["plp_in_paralog"] == 2
