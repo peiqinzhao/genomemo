@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useApi } from "../api/client";
-import type { Candidate, CandidatesResponse, GeneSetCoverage, SpliceRun } from "../api/types";
+import type { Candidate, CandidatesResponse, GeneSetCoverage, InframeRun, SpliceRun } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Term } from "../components/Term";
 import {
@@ -168,7 +168,14 @@ export default function Leads() {
             </span>
           </div>
           {LEAD_TIERS.map((tier) => (
-            <TierSection key={tier.id} tier={tier} rows={byTier.get(tier.id) ?? []} filtering={Boolean(q.trim())} spliceAssessed={Boolean(data.run?.splice?.assessed)} />
+            <TierSection
+              key={tier.id}
+              tier={tier}
+              rows={byTier.get(tier.id) ?? []}
+              filtering={Boolean(q.trim())}
+              spliceAssessed={Boolean(data.run?.splice?.assessed)}
+              inframeAssessed={Boolean(data.run?.inframe?.assessed)}
+            />
           ))}
         </>
       ) : null}
@@ -229,18 +236,19 @@ function RulesBox({ data }: { data: CandidatesResponse | undefined }) {
               <strong>预测有害：</strong>
               <Term k="lof">可能使基因失效</Term>（提前终止、移码、破坏外显子两端的剪接位点、破坏起始密码子，在任何一个编码转录本上），或{" "}
               <Term k="alphamissense">AlphaMissense</Term> 打分高于 0.564 的错义变异，或{" "}
-              <Term k="spliceai">SpliceAI</Term>（在本机运行）预测会影响<Term k="splicing">剪接</Term>、位于外显子边界附近的变异（见下一条）。不改变读码的插入缺失和调控区的变异不在评估范围内。
+              <Term k="spliceai">SpliceAI</Term>（在本机运行）预测会影响<Term k="splicing">剪接</Term>、位于外显子边界附近的变异（见下一条），或改变蛋白质长度、但不打乱读码的插入缺失和使终止密码子失效的变异（见“长度改变”一条）。调控区的变异不在评估范围内。
             </>,
             <>
               <strong>Predicted damaging:</strong> a variant that <Term k="lof">may disable the gene</Term> (an early stop, a
               frameshift, a broken splice site at either end of an exon, a broken start codon, on any coding transcript), or a
               missense variant that <Term k="alphamissense">AlphaMissense</Term> scores above 0.564, or a variant that{" "}
-              <Term k="spliceai">SpliceAI</Term> (run on this computer) predicts will affect <Term k="splicing">splicing</Term>, near an exon boundary (see the next item). Insertions and deletions that do not shift the reading frame, and variants in regulatory regions, are
+              <Term k="spliceai">SpliceAI</Term> (run on this computer) predicts will affect <Term k="splicing">splicing</Term>, near an exon boundary (see the next item), or an insertion or deletion that changes the protein's length without shifting the reading frame, or a variant that removes the stop codon (see the "Length changes" item). Variants in regulatory regions are
               outside what was assessed.
             </>,
           )}
         </li>
         <SpliceRule splice={run?.splice ?? null} />
+        <InframeRule inframe={run?.inframe ?? null} />
         <li>
           {t(
             <>
@@ -344,6 +352,7 @@ function RulesBox({ data }: { data: CandidatesResponse | undefined }) {
             ))}
           </ul>
           <SpliceRunNote splice={run.splice ?? null} />
+          <InframeRunNote inframe={run.inframe ?? null} />
           {cov ? (
             <div className="table-wrap">
             <table className="table table-compact">
@@ -387,11 +396,13 @@ function TierSection({
   rows,
   filtering,
   spliceAssessed,
+  inframeAssessed,
 }: {
   tier: LeadTierInfo;
   rows: Candidate[];
   filtering: boolean;
   spliceAssessed: boolean;
+  inframeAssessed: boolean;
 }) {
   const location = useLocation();
   const anchor = `lead-${tier.id}`;
@@ -438,7 +449,8 @@ function TierSection({
               <p>
                 {t(
                   <>
-                    这不代表没有风险：不可评估的区域、没有评估的变异类型（调控区、不改变读码的插入缺失、结构变异、重复扩增
+                    这不代表没有风险：不可评估的区域、没有评估的变异类型（调控区、
+                    {inframeAssessed ? "同时替换碱基又改变长度的复杂插入缺失" : "不改变读码的插入缺失"}、结构变异、重复扩增
                     {spliceAssessed
                       ? "，以及内含子深处和外显子中不编码蛋白质的部分影响剪接的变异"
                       : "，以及外显子两端各两个碱基以外影响剪接的变异：剪接预测没有运行"}
@@ -447,8 +459,11 @@ function TierSection({
                   </>,
                   <>
                     This does not mean there is no risk: regions that could not be assessed and the kinds of variant that were not
-                    assessed (regulatory regions, insertions and deletions that do not shift the reading frame, structural variants,
-                    repeat expansions
+                    assessed (regulatory regions,{" "}
+                    {inframeAssessed
+                      ? "complex insertion-deletions that replace bases and change the length at once"
+                      : "insertions and deletions that do not shift the reading frame"}
+                    , structural variants, repeat expansions
                     {spliceAssessed
                       ? ", and variants that affect splicing from deep inside an intron or from a part of an exon that does not code for protein"
                       : ", and variants that affect splicing beyond the two bases at each end of an exon: the splice prediction was not run"}
@@ -638,6 +653,99 @@ function SpliceRunNote({ splice }: { splice: SpliceRun | null }) {
   );
 }
 
+function InframeRule({ inframe }: { inframe: InframeRun | null }) {
+  if (!inframe?.assessed) {
+    return (
+      <li>
+        {t(
+          <>
+            <strong>长度改变：</strong>
+            <span className="unknown-text">没有评估</span>。这次线索运行在加入这条规则之前，改变蛋白质长度、但不打乱读码的插入缺失和使终止密码子失效的变异都没有看，
+            既不算“有影响”，也不算“没影响”。重新运行线索（<code>uv run genomemo candidates run</code>）即可。
+          </>,
+          <>
+            <strong>Length changes:</strong> <span className="unknown-text">not assessed</span>. This run of the leads predates
+            the rule: insertions and deletions that change the protein's length without shifting the reading frame, and variants
+            that remove the stop codon, were not looked at; they count neither as "an effect" nor as "no effect". Run the leads
+            again (<code>uv run genomemo candidates run</code>).
+          </>,
+        )}
+      </li>
+    );
+  }
+  return (
+    <li>
+      {t(
+        <>
+          <strong>长度改变：</strong>改变蛋白质长度、但不打乱读码的插入缺失，以及使终止密码子失效的变异。没有像 AlphaMissense 那样可靠的预测工具，按 ACMG
+          标准这样的长度改变本身只算中等强度的证据，所以单独最多到“
+          {inframe.max_tier === "look" ? "值得留意的线索" : inframe.max_tier}”一级。在 ClinVar 有明确结论的罕见同类变异中，落在重复序列里的、在蛋白质最前端
+          10% 或最后一个外显子里的、以及插入（相对缺失而言）被判为良性的比例明显更高，所以各降一级；只在次要转录本上改变的也降一级。重复序列取自 GIAB
+          的串联重复与单碱基重复区段。已经是“失效”“有害错义”或剪接线索的变异按原来的类别列出，不重复。同时替换碱基又改变长度的复杂插入缺失没有评估。
+          {inframe.tandem_repeats_present === false ? (
+            <>
+              {" "}
+              <span className="unknown-text">这次没有重复序列表</span>，无法排除插入缺失落在重复序列里，所以每一个都降了一级；运行{" "}
+              <code>uv run genomemo fetch giab_strat</code> 和 <code>uv run genomemo ingest regions</code> 后重新运行线索。
+            </>
+          ) : null}
+        </>,
+        <>
+          <strong>Length changes:</strong> insertions and deletions that change the protein's length without shifting the reading
+          frame, and variants that remove the stop codon. There is no prediction tool for them as reliable as AlphaMissense, and
+          under the ACMG standard such a length change counts only as moderate evidence on its own, so on its own it goes no higher
+          than the "{inframe.max_tier === "look" ? "A lead worth a look" : inframe.max_tier}" level. Among the rare variants of
+          this kind that ClinVar has a clear conclusion on, those in repeated sequence, those in the first 10% of the protein or in
+          its last exon, and insertions (compared with deletions) are classified as benign clearly more often, so each of these
+          goes one level lower; a change on minor transcripts only goes one level lower as well. Repeated sequence is taken from
+          GIAB's tandem-repeat and homopolymer stretches. A variant that is already "disabling", a damaging missense or a splicing
+          lead is listed under its original kind, not twice. Complex insertion-deletions that replace bases and change the length
+          at once were not assessed.
+          {inframe.tandem_repeats_present === false ? (
+            <>
+              {" "}
+              <span className="unknown-text">There was no repeat table this time</span>, so it could not be ruled out that an
+              insertion or deletion lies in repeated sequence, and each one went one level lower; run{" "}
+              <code>uv run genomemo fetch giab_strat</code> and <code>uv run genomemo ingest regions</code>, then run the leads again.
+            </>
+          ) : null}
+        </>,
+      )}
+    </li>
+  );
+}
+
+function InframeRunNote({ inframe }: { inframe: InframeRun | null }) {
+  if (!inframe?.assessed) return null;
+  const excluded = Object.entries(inframe.excluded ?? {}).filter(([, n]) => n > 0);
+  const delins = inframe.n_delins_not_assessed ?? 0;
+  return (
+    <p className="note">
+      {t(
+        <>
+          长度改变：这个样本有 {fmt.int(inframe.n_alleles)} 个这样的变异，其中 {fmt.int(inframe.n_rare_alleles_in_disease_genes)}{" "}
+          个罕见且在疾病基因里；{fmt.int(inframe.n_left_to_other_kind)} 个已按其他类别列出。
+          {excluded.length ? <> 没有列出的：{excluded.map(([k, n]) => `${EXCLUDED[k] ?? k} ${fmt.int(n)} 个`).join("，")}。</> : null}
+          {delins ? <> 另有 {fmt.int(delins)} 个同时替换碱基又改变长度的复杂插入缺失没有评估。</> : null}
+        </>,
+        <>
+          Length changes: this sample has {fmt.int(inframe.n_alleles)} such{" "}
+          {inframe.n_alleles === 1 ? "variant" : "variants"}, {fmt.int(inframe.n_rare_alleles_in_disease_genes)} of them rare and
+          in a disease gene; {fmt.int(inframe.n_left_to_other_kind)} already listed under another kind.
+          {excluded.length ? <> Not listed: {excluded.map(([k, n]) => `${EXCLUDED[k] ?? k} (${fmt.int(n)})`).join("; ")}.</> : null}
+          {delins ? (
+            <>
+              {" "}
+              {fmt.int(delins)} more complex insertion-{delins === 1 ? "deletion" : "deletions"} that replace bases and change the
+              length at once {delins === 1 ? "was" : "were"} not assessed.
+            </>
+          ) : null}
+        </>,
+      )}
+    </p>
+  );
+}
+
 function spliceText(c: Candidate): string {
   const score =
     c.splice_score !== null && c.splice_score !== undefined
@@ -648,8 +756,30 @@ function spliceText(c: Candidate): string {
   return t(`${score}：${change}${where ? `；变异${where}` : ""}`, `${score}: ${change}${where ? `; the variant is ${where}` : ""}`);
 }
 
+function inframeText(c: Candidate): string {
+  const n = c.inframe_aa ?? null;
+  const what =
+    c.inframe_change === "stop_lost"
+      ? t("终止密码子丢失，蛋白质会延长", "Stop codon lost, so the protein runs on")
+      : c.inframe_change === "deletion" && n !== null
+        ? t(`少了 ${n} 个氨基酸，读码不变`, `${plural(n, "amino acid", "amino acids")} fewer, reading frame kept`)
+        : c.inframe_change === "insertion" && n !== null
+          ? t(`多了 ${n} 个氨基酸，读码不变`, `${plural(n, "amino acid", "amino acids")} more, reading frame kept`)
+          : t("蛋白质长度改变，读码不变", "Protein length changed, reading frame kept");
+  const indel = c.ref.length !== c.alt.length;
+  const repeat = !indel
+    ? ""
+    : c.in_tandem_repeat === true
+      ? t("；位于重复序列中", "; in repeated sequence")
+      : c.in_tandem_repeat === false
+        ? t("；不在重复序列中", "; not in repeated sequence")
+        : t("；是否在重复序列中不知道", "; whether it is in repeated sequence is not known");
+  return t(`${what}${repeat}。这类变异没有可靠的预测工具`, `${what}${repeat}. There is no reliable prediction tool for this kind of variant`);
+}
+
 function predictionText(c: Candidate): string {
   if (c.kind === "splice") return spliceText(c);
+  if (c.kind === "inframe") return inframeText(c);
   if (c.kind === "lof") {
     const where = c.on_canonical_transcript ? t("在主要转录本上", "on the main transcript") : t("只在次要转录本上", "only on a minor transcript");
     const exon = c.exon_rank && c.n_exons ? t(`，第 ${c.exon_rank} / ${c.n_exons} 个外显子`, `, exon ${c.exon_rank} of ${c.n_exons}`) : "";
@@ -823,6 +953,20 @@ function LeadCard({ c }: { c: Candidate }) {
               </dd>
               <dt>{t("剪接预测工具", "Splice prediction tool")}</dt>
               <dd className="small">{c.splice_tool ?? "—"}</dd>
+            </>
+          ) : null}
+          {c.kind === "inframe" ? (
+            <>
+              <dt>{t("重复序列（GIAB 串联重复与单碱基重复）", "Repeated sequence (GIAB tandem repeats and homopolymers)")}</dt>
+              <dd>
+                {c.in_tandem_repeat === true ? (
+                  t("在其中", "Inside")
+                ) : c.in_tandem_repeat === false ? (
+                  t("不在其中", "Outside")
+                ) : (
+                  <span className="unknown-text">{t("不知道（没有重复序列表）", "Not known (no repeat table)")}</span>
+                )}
+              </dd>
             </>
           ) : null}
           {c.kind === "lof" ? (

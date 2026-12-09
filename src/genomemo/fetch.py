@@ -255,12 +255,16 @@ CATALOG: dict[str, Source] = {
             # Where short reads cannot be placed with certainty: segmental duplications (UCSC genomicSuperDups,
             # merged) and stretches that match another place in GRCh38 (GEM mappability). Used by
             # `genomemo candidates` to demote a lead that sits in such a stretch (`genomemo ingest regions`). 5.7 MB.
-            "giab_strat", "v3.6", "GIAB genome stratifications for GRCh38: segmental duplications, low mappability",
+            # And every tandem repeat and homopolymer (TRF, RepeatMasker simple / low complexity, satellites, perfect
+            # repeats; 5 bases added each side): the in-frame leads read it (`tandem_repeats`). 30 MB.
+            "giab_strat", "v3.6",
+            "GIAB genome stratifications for GRCh38: segmental duplications, low mappability, tandem repeats",
             "NIST: not subject to US copyright, free reuse; cite Dwarshuis et al. (doi 10.1101/2023.10.27.563846)",
             {f"{name}.bed.gz": f"{GIAB}/genome-stratifications/v3.6/GRCh38@all/{group}/{name}.bed.gz"
              for group, name in (("SegmentalDuplications", "GRCh38_segdups"),
                                  ("Mappability", "GRCh38_nonunique_l100_m2_e1"),
-                                 ("Mappability", "GRCh38_nonunique_l250_m0_e0"))}
+                                 ("Mappability", "GRCh38_nonunique_l250_m0_e0"),
+                                 ("LowComplexity", "GRCh38_AllTandemRepeatsandHomopolymers_slop5"))}
             | {"README.md": f"{GIAB}/genome-stratifications/v3.6/README.md",
                "genome-stratifications-md5s.txt": f"{GIAB}/genome-stratifications/v3.6/genome-stratifications-md5s.txt"},
         ),

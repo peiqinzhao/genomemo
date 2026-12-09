@@ -104,7 +104,7 @@ BLIND_SPOT_GENES = {
              "loci are sensitive), an inferred result. Other variants of the gene are read normally"
        for gene in ("HTT", "FMR1", "DMPK", "CNBP", "C9orf72", "FXN", "AR", "ATXN1", "ATXN2", "ATXN3", "CACNA1A",
                     "ATXN7", "TBP", "PPP2R2B", "ATXN10", "ATN1", "JPH3", "NOP56", "NOTCH2NLC", "PABPN1", "PHOX2B",
-                    "CSTB", "TCF4")},
+                    "CSTB", "TCF4", "AFF2")},
     "SMN1": "copy number (SMN1/SMN2 are near-identical); table smn holds the copy numbers when the reads were "
             "analysed (run_sql), an inferred result",
     "SMN2": "copy number (SMN1/SMN2); see table smn",
@@ -138,8 +138,9 @@ TABLE_NOTES = {
     "gene_constraint": "gnomAD v4.1 constraint per Ensembl gene (MANE transcript): loeuf (< 0.45 constrained), "
                        "pli, mis_z. Selection evidence, not proof of a disease mechanism.",
     "candidates": "Per sample, rare predicted-damaging variants in disease genes that ClinVar does not list "
-                  "as P/LP: leads, not diagnoses. tier lead|look|carrier|check|weak; kind lof|missense|splice; "
-                  "pattern, reasons[] say why; splice_* columns only on kind splice.",
+                  "as P/LP: leads, not diagnoses. tier lead|look|carrier|check|weak; kind lof|missense|splice|inframe; "
+                  "pattern, reasons[] say why; splice_* columns only on kind splice, inframe_change, inframe_aa, "
+                  "in_tandem_repeat only on kind inframe.",
     "splice_pred": "SpliceAI (run locally) on rare alleles some sample carries in disease genes, one row per allele and "
                    "canonical transcript. status scored|not_scored (not_scored_reason). ds_ag/ds_al/ds_dg/ds_dl raw "
                    "delta scores 0-1 (acceptor/donor gain/loss) at pos_*; ds_max, ds_max_kind; ds_max_masked; region "
@@ -1117,10 +1118,12 @@ CANDIDATE_KEYS = ["chrom", "pos", "ref", "alt", "rsid", "gene", "tier", "pattern
                   "reasons"]  # fmt: skip
 SPLICE_KEYS = ["splice_score", "splice_change", "splice_change_pos", "splice_score_masked", "splice_region",
                "splice_junction_distance", "splice_junction_side", "splice_tool"]  # only on kind = splice rows
+INFRAME_KEYS = ["inframe_change", "inframe_aa", "in_tandem_repeat"]  # only on kind = inframe rows
 
 
 def _candidate_row(r: Mapping[str, Any]) -> dict[str, Any]:
-    return _pick(r, CANDIDATE_KEYS + (SPLICE_KEYS if r.get("kind") == "splice" else []), {"diseases": 200})
+    extra = {"splice": SPLICE_KEYS, "inframe": INFRAME_KEYS}.get(r.get("kind") or "", [])
+    return _pick(r, CANDIDATE_KEYS + extra, {"diseases": 200})
 
 
 @_tool(
@@ -1129,9 +1132,13 @@ def _candidate_row(r: Mapping[str, Any]) -> dict[str, Any]:
     Leads beyond ClinVar for one sample: rare variants predicted to damage a protein (kind lof:
     stop-gain, frameshift, canonical splice site, start loss on any coding transcript; kind missense:
     AlphaMissense likely pathogenic; kind splice: SpliceAI, run locally, predicts a splicing change,
-    splice_score = largest raw delta 0-1 with splice_change and splice_change_pos) in genes with an
+    splice_score = largest raw delta 0-1 with splice_change and splice_change_pos; kind inframe: an
+    in-frame insertion or deletion or a stop loss, inframe_change deletion|insertion|stop_lost with
+    inframe_aa amino acids, in_tandem_repeat) in genes with an
     established disease (GenCC), that the ClinVar screen does not already list as pathogenic. A
-    splice row is capped at tier look; only RNA testing or a clinical lab can confirm a splicing effect. These are predictions, not ACMG
+    splice row is capped at tier look; only RNA testing or a clinical lab can confirm a splicing effect.
+    An inframe row is capped at tier look (no predictor; a length change is moderate evidence at best)
+    and loses a level in a repeat, near the protein's ends, for an insertion. These are predictions, not ACMG
     classifications: even tier lead is a lead to bring to a clinical geneticist, never a diagnosis;
     word all of them as possibilities. Tiers: lead, look, carrier (one copy in a recessive gene),
     check (low-quality call), weak (left out unless tier='weak' is asked for). Each row has the
@@ -1139,7 +1146,7 @@ def _candidate_row(r: Mapping[str, Any]) -> dict[str, Any]:
     reasons[] (caveats such as nmd_escape, lof_non_canonical_only, start_lost; mechanism evidence
     such as lof_mechanism_established from ClinGen dosage or lof_constrained_gene from gnomAD).
     An empty list is not a clean result: only small variants at callable positions are seen, and
-    inframe, regulatory, copy-number and repeat variants are not assessed. `run.splice.assessed`
+    in-frame delins, regulatory, copy-number and repeat variants are not assessed. `run.splice.assessed`
     false means splicing beyond the two canonical bases was not assessed at all. When true, only
     the donor and acceptor regions, introns up to 50 bases from an exon and coding exon bases were
     assessed (`run.splice.not_assessed_by_region` counts the rest): deep intronic and UTR splicing
@@ -1178,7 +1185,7 @@ def rare_candidates(sample: str | None = None, tier: str | None = None, gene: st
         total = con.execute(f"SELECT count(*) FROM candidates WHERE {where}", params).fetchone()[0]
         rows = _rows(con, f"""
             SELECT * FROM candidates WHERE {where}
-            ORDER BY list_position({CANDIDATE_TIERS}, tier), list_position(['lof', 'missense', 'splice'], kind), af_max,
+            ORDER BY list_position({CANDIDATE_TIERS}, tier), list_position(['lof', 'missense', 'splice', 'inframe'], kind), af_max,
                      gene, pos
             LIMIT {int(limit)} OFFSET {int(offset)}""", params)  # fmt: skip
     details = meta[0]["details"]
@@ -1188,7 +1195,9 @@ def rare_candidates(sample: str | None = None, tier: str | None = None, gene: st
         "run": {"version": meta[0]["version"], "ingested_at": meta[0]["ingested_at"],
                 **{k: details.get(k) for k in ("excluded", "n_alleles_predicted_damaging",
                                                "n_lof_alleles_canonical", "gene_set_coverage", "rules")},
-                "splice": details.get("splice") or {"assessed": False, "reason": "leads run before splice rows existed"}},
+                "splice": details.get("splice") or {"assessed": False, "reason": "leads run before splice rows existed"},
+                "inframe": details.get("inframe") or {"assessed": False,
+                                                      "reason": "leads run before inframe rows existed"}},
         "counts_by_tier": {t: counts.get(t, 0) for t in CANDIDATE_TIERS},
         "tier_meaning": CANDIDATE_TIER_MEANING, "total": total,
         "rows": [_candidate_row(r) for r in rows],
@@ -1484,8 +1493,8 @@ CARRIER_ROW_KEYS = ["gene", "paper_symbol", "inheritance", "conditions", "status
     both copies, two variants with unknown phase, a man's only X copy, or a dominant reading; word it
     from clinical_findings) | unclear | none_found (nothing found in what could be assessed; coverage
     and not_seen say what supports it and what was not seen) | not_assessable (never a negative).
-    X-linked genes follow the registered sex. SMN1, HBA1/HBA2, GBA1, FMR1 and FXN take their status from
-    the reads (tables smn, hba, gba1, repeats). FMR1 is sensitive: its status is withheld unless
+    X-linked genes follow the registered sex. SMN1, HBA1/HBA2, GBA1, FMR1, FXN and AFF2 take their status
+    from the reads (tables smn, hba, gba1, repeats). FMR1 is sensitive: its status is withheld unless
     gene='FMR1' is asked. Unless one gene is asked, none_found genes come as a compact list.
     """,
     {"sample": SAMPLE_PROP,

@@ -32,7 +32,10 @@ Catalogue (panels/repeats.yaml, sample-independent, in git)
   what short reads can and cannot size there, an evidence grade, and whether the locus is sensitive
   (adult-onset neurodegeneration without a disease-modifying treatment: hidden by default in the report).
   Loci whose pathogenic allele is another motif or an insertion (RFC1, FGF14, the SCA31, SCA37 and FAME
-  insertions, PRNP octapeptide insertions) are listed there as not assessed, with the reason; they get no row.
+  insertions, PRNP octapeptide insertions) are listed there as not assessed, with the reason; they get no row. So
+  are five loci of the tool's own catalogue (CBL, DIP2B, GIPC1, GLS, NIPA1): the sources read give them no size
+  classes that a short-read size could be judged against (reasons per locus in the file). AFF2 (FRAXE) was added
+  on 2026-12-09 with its own validation (item 7 below).
 
 INPUT
   The tool needs a local, indexed BAM or CRAM 3.0 on this project's GRCh38 (`callable.check_reference`). A
@@ -97,7 +100,8 @@ Status (per locus)
   copies          from the registered sex (`config.expected_copies`): one allele on chrX in a man.
 
 Validation (2026-12-07; per-person tables and scripts stay under data/results/repeats_validation/, and every count
-below can be recounted from the table named with it. Public genomes only; ExpansionHunter 5.0.0 with this catalogue.)
+below can be recounted from the table named with it. Public genomes only; ExpansionHunter 5.0.0 with this catalogue.
+Items 1-6 are the 23 loci of 2026-12-07; AFF2, added 2026-12-09, is item 7, measured on the same people and slices.)
   Reads: slices of the 1000 Genomes DRAGEN 4.2.7 CRAMs (30x Illumina, PCR-free, hg38_alt_masked_graph_v3) over every
   locus +-3 kb for 509 people, 99 of them East Asian (465 chosen for assembly truth and trios, 44 for long alleles),
   and of the New York Genome Center's BWA-MEM CRAMs for 60 of them (48 East Asian). These slices carry no mates on
@@ -155,8 +159,41 @@ below can be recounted from the table named with it. Public genomes only; Expans
      class same 12, among the possible 11, wrong 0. With mates, the slice's ATXN10 miss of item 4 (an allele the
      slice called normal) became at_least with the expansion's classes among the possible ones.
   6. One whole 30x genome, the project's real-format test genome (CRAM 3.0, direct run): the module's estimates
-     equal DRAGEN's own calls at 23 of 23 loci, and a slice with mates and off-target regions gave the same
-     genotypes, intervals and read counts as the whole file at the 31 loci of the tool's own catalogue.
+     equal DRAGEN's own calls at 23 of 23 loci (24 of 24 with AFF2, 2026-12-09), and a slice with mates and
+     off-target regions gave the same genotypes, intervals and read counts as the whole file at the 31 loci of the
+     tool's own catalogue.
+  7. AFF2 (FRAXE; tables in tables/with_aff2/, where the rows of the 23 other loci equal the tables of items 1-4).
+     Assemblies (`asm_vs_module_dragen_summary.tsv`): 219 people with a complete truth (49 East Asian; 4 more
+     incomplete), no variant next to the repeat in any: no_call 0, called 217, low_confidence 2. Exactly sized
+     alleles 317 agree, 6 off by one, 2 differ (both in women where the assembly has two equal alleles and the reads
+     two different ones, the pattern of the AR discordances); weak 1 of 1 inside; class same 326, wrong 0. The one
+     assembly allele outside the normal range (grey zone) was sized exactly and made low_confidence. East Asian
+     people: 62 agree, 1 differs. BWA input against the assemblies: 58 people, 77 agree, 1 differs (the same woman).
+     Second aligner (`arms_bwa_vs_dragen_summary.tsv`): 60 people, status the same in 60, 82 of 82 exact alleles
+     agree. Trios (`trios_dragen_summary.tsv`): 121 trios, consistent 116, within one unit 1, inconsistent 1 (a
+     daughter read as two copies of her father's allele and her mother as two copies of one 2 units longer: an
+     allele missed on one side), not exact in someone 3, no_call 0. DRAGEN's own calls
+     (`dragen_vs_module_summary.tsv`, 509 people): exact 752 agree, 0 differ; weak 5 of 5 and at_least 2 of 2
+     overlap; class same 757, among the possible 2, wrong 0.
+     How often it can be read (`aff2_callability_dragen.tsv`, the 465 of the cohort; FMR1 on the same people beside
+     it): no_call 0 (FMR1 0); spanning reads per person median 13, 5th percentile 5, minimum 2 (FMR1 9, 3, 0);
+     low_confidence 4 (2 few_spanning_reads, 1 allele longer than the reads, 1 grey-zone allele; FMR1 31). The BWA
+     input (60 people): every row called. So on these PCR-free 30x genomes this GC-rich repeat is read as well as
+     FMR1's or better; a library made with PCR was not tested and may lose it.
+     Long alleles (`long_vs_module_mates_aff2_summary.tsv`): DRAGEN's own calls on 3,199 people put 42 AFF2 alleles
+     (42 people, 1 East Asian) outside the normal range, all in the grey zone (at most 51 in this count), none in the
+     premutation range. 16 of them have 1KG ONT long reads (none East Asian; the truth is the assembly for 1 of
+     them, ONT for 15); the module's own path with mates gave low_confidence for all 16. Exact sizes agreed in 7
+     and were within 2 units of ONT in 2; lower bounds or intervals held in 5 and failed in 2 (a weak allele 1.7
+     units above an ONT allele read on 2 reads; and a man whose long reads put his only allele at 14 in this count,
+     normal, where DRAGEN and the module, from flanking reads alone, put it at 31 or more: a false hint, made
+     uncertain_size). Class same 13, among the possible 2, wrong 0, truth normal 1.
+     Count: the tool's count is checked above, the offset (-5) is not: it rests on the reference sequence and the
+     sources' description (the panel's `count_note`). In DRAGEN's own calls on 3,199 people the most common allele in
+     this count is 15 in every continental group but East Asians (EUR 37% of 961 alleles), 18 in East Asians (33% of
+     878): the European mode the sources report is 15 and the Chinese one 18 (Zhong 1996, whose New York and Finnish
+     mode is 16). No premutation or full mutation, East Asian expanded allele, interruption pattern or methylation
+     was in any data: every allele outside the normal range stays `expansion_not_validated`.
   Never validated: no genome with a laboratory-confirmed expansion could be run. The open set found (SRA SRP148723,
   ten PCR-free genomes with PCR-sized expansions; Dashnow et al. 2018, PMID 30129428, abstract read by this build's
   data research pass 2026-12-07) is FASTQ only, 28-35 GB a person (ENA file report), and was not run in this build;
@@ -168,7 +205,7 @@ below can be recounted from the table named with it. Public genomes only; Expans
   long-allele cases only. The binary is the macOS x86_64 build under Rosetta 2; the Linux build was not run.
   Cost: on one 30x genome (CRAM 3.0, read directly; Apple Silicon, 8 cores, 8 GB, load average about 5) the whole
   step took 12.7 s wall and at most 0.2 GB of RAM (11.3 s inside the module: the tool on 2 threads and the
-  read checks). Disk: about
+  read checks); with AFF2 (24 loci, 2026-12-09, load average about 15) 17.7 s wall and 0.15 GB. Disk: about
   0.6 MB of raw output per sample (most of it the tool's realigned reads) and 28 kB in the lake. A file that must be
   sliced first (CRAM 3.1, or a URL) adds the slice: not timed for a local file; over the network 4-12 minutes in
   these runs when the rare repeats' off-target regions were fetched with mates. The tool is 9 MB.

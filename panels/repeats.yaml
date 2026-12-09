@@ -4,10 +4,10 @@
 #
 # Coordinates: GRCh38, 1-based, closed, plus strand, one entry per repeat component in the order of
 # `structure` (the ExpansionHunter locus structure). Every component was checked against this project's
-# FASTA (GCA_000001405.15_GRCh38_no_alt_analysis_set) on 2026-12-07: the sequence between start and end is
-# a whole number of `motif` units. The coordinates are those of ExpansionHunter v5.0.0's own GRCh38 catalogue
-# (variant_catalog/hg38 in the release; the v5.0.0 tag is Apache-2.0, the catalogue file carries no licence
-# of its own), except PABPN1, widened here to the whole GCN tract (see its count_note).
+# FASTA (GCA_000001405.15_GRCh38_no_alt_analysis_set) on 2026-12-07 (AFF2 on 2026-12-09): the sequence between
+# start and end is a whole number of `motif` units. The coordinates are those of ExpansionHunter v5.0.0's own
+# GRCh38 catalogue (variant_catalog/hg38 in the release; the v5.0.0 tag is Apache-2.0, the catalogue file carries
+# no licence of its own), except PABPN1, widened here to the whole GCN tract (see its count_note).
 #
 # Counting: the tool reports the number of motif units in the component's region. `count_offset` is added to
 # it to get the count the size ranges use; `count_note` says how that was worked out (the reference sequence
@@ -21,13 +21,16 @@
 # uncertain significance ...). A range the sources leave undescribed is given the class next to it with a term
 # that says so. Where sources disagree, the GeneReviews chapter is followed and the other is named in `notes`.
 #
-# How each source was read (all on 2026-12-07, by two literature passes made for this catalogue, whose quoted
-# text the figures here were transcribed from; "abstract only" and "not verified" are marked where they apply):
+# How each source was read (on 2026-12-07, by two literature passes made for this catalogue, whose quoted text
+# the figures here were transcribed from; AFF2 and the not-assessed entries of the tool's own catalogue (CBL,
+# DIP2B, GIPC1, GLS, NIPA1) on 2026-12-09, read directly; "abstract only" and "not verified" are marked where
+# they apply):
 #   GeneReviews   the NCBI Bookshelf pages were blocked by a reCAPTCHA; every chapter was read in full from
 #                 NCBI's XML archive of the book (ftp.ncbi.nlm.nih.gov/pub/litarch/ca/84/gene_NBK1116.tar.gz,
 #                 archive of 2026-12-01). "updated" is the XML's `updated` field, taken to be the page's
 #                 "Last Update" (not seen on the page itself). Chapter PMIDs from PubMed / Europe PMC.
-#   full text     Europe PMC or PubMed Central full text.
+#   full text     Europe PMC or PubMed Central full text (2026-12-09: the PubMed Central XML through NCBI's
+#                 E-utilities, or the PubMed Central page where that is marked).
 #   abstract      the PubMed / Europe PMC abstract only.
 # Accuracy of the tool, quoted in `short_reads` and `notes`: Dolzhenko E et al. 2017, Genome Res, PMID 28887402
 # (full text); Ibañez K et al. 2022, Lancet Neurol, PMID 35182509 (full text; ExpansionHunter 3.1.2 against PCR
@@ -43,7 +46,7 @@
 # report hides these by default. `sensitive_why` gives the reason either way.
 
 schema: 1
-version: "2026.12.07"
+version: "2026.12.09"
 
 loci:
   - id: HTT
@@ -826,9 +829,84 @@ loci:
       - "Xing C et al. 2014, PMID 25298419; abstract only, 2026-12-07."
       - "Nakano M et al. 2015, PMID 26218914; abstract only, 2026-12-07."
 
+  - id: AFF2
+    gene: AFF2
+    disease: FRAXE intellectual disability (fragile X syndrome, FRAXE type)
+    inheritance: XL
+    chrom: chrX
+    structure: "(GCC)*"
+    components:
+      - {id: AFF2, start: 148500632, end: 148500691, motif: GCC}
+    classify: AFF2
+    gene_motif: CCG
+    count_offset: -5
+    count_uncertainty: 0
+    count_note: >-
+      The ranges count the uninterrupted GCC run (CCG in the sources' wording; the gene is on the plus strand).
+      GRCh38 reads GCC GCT (GCC)15 GCT GCC GCC over the tool's 20-unit region: the run is 15, the most common
+      allele in Europeans (Silva 2021: "the 15 GCC allele is the most common in the European population"; Golding
+      2021: mode 15 in the UK), and the 5 units at the two ends are taken off. Two variants turn an end GCT into
+      GCC and lengthen the run without changing the region's length: rs868914124 at chrX:148500637 (Liu 2021:
+      "effectively adds two CCG repeats at the 5'-end") and rs868949662 at chrX:148500685 (Silva 2021: "extension
+      of the repeat tract by three repeats"); on such an allele a laboratory that sequences the repeat counts 2 or
+      3 more than this count, which does not read those bases. Laboratories that size by fragment length differ by
+      about one unit (Zhong 1996, abstract: mode 16 in New York and Finnish samples, 18 in a Chinese sample). The
+      offset is an inference from the reference sequence and these descriptions; no source states the count of the
+      GRCh38 allele.
+    classes:
+      - {class: normal, max: 30, term: normal}
+      - {class: intermediate, min: 31, max: 60, term: "intermediate (grey zone)"}
+      - {class: intermediate, min: 61, max: 200, term: premutation}
+      - {class: full, min: 201, term: full mutation}
+    short_reads: >-
+      150 bp reads span alleles up to 43 units of the tool's region (38 in this count): normal alleles (most are
+      15-18) are read across, while every allele from about 39 on, which includes the upper intermediate range and
+      every premutation and full mutation, is "at least". The repeat is GC-rich, like FMR1's, and the tool's own
+      catalogue lists no off-target regions for it, so the reads of a long allele can be missing: a long expansion
+      can come out short or be missed, and in a woman two alleles of one size cannot be told from one allele plus
+      an unseen long one. Methylation, which goes with the full mutation, is not read.
+    sensitive: false
+    sensitive_why: >-
+      A non-progressive intellectual disability of childhood (GeneReviews, FMR1 Disorders, differential diagnosis:
+      "Mild ID (not as severe as is typically seen in FXS)"; Gecz 2000: "50< IQ< 85"), not a neurodegeneration, and
+      no late-onset disorder of premutation carriers is described in the sources read. One case-control study linked
+      intermediate alleles to Parkinson's disease (Annesi 2004: 13 of 203 men with Parkinson's disease against 1 of
+      370 controls) and another found no difference (Costa 2011: 206 patients, 227 controls); nothing about
+      Parkinson's disease is said from this locus.
+    evidence: limited
+    notes:
+      - "No GeneReviews chapter, practice guideline or EMQN document gives FRAXE size classes (EMQN 2015 names FRAXE only as a second locus that a duplexed FMR1 PCR also detects). The classes here are those of the Wessex survey (Murray 1996), as a diagnostic laboratory uses them (Silva 2021: \"Normal individuals show alleles with 6–30 GCC repeats that are stable upon transmission. Alleles with 31–60 GCC repeats are considered intermediate or grey-zone ... 61 to 200 ... premutations ... over 200 ... full mutation\") and as Clark 2019 does; hence the grade limited."
+      - "GeneReviews' table of repeat disorders gives 4-39 as normal and more than 200 as full penetrance, with no class between: alleles of 31-39 are normal there and intermediate here."
+      - "Full mutation: more than 200 repeats with methylation of the CpG island, which silences the gene (Knight 1993; Gecz 1996); alleles of 130 can already be methylated (Silva 2021). Mild intellectual disability in boys; incidence estimated at 'at least 1/50-100,000 males' (Gecz 2000), prevalence of the full mutation in males 1 in 23,400 (Golding 2021, citing Youings 2000)."
+      - "Transmission: in 139 families no FRAXE allele of 0-30 changed and three intermediate alleles did (Murray 1997); in about 4,000 transmissions instability was rare and grew with repeat number, no allele expanded into the full-mutation range except in families ascertained through a full mutation (Murray 2000), and 'mostly the repeat number only changed by one or two repeats' (Golding 2021, on that study). Unlike FMR1, the repeat 'is equally unstable when passed through the male or female line' (Knight 1993). No source read gives the chance that a premutation becomes a full mutation; the mothers of three affected boys were premutation carriers (Nunes 2026)."
+      - "Women: no FRAXE premutation or full mutation was found among 147 women with premature ovarian failure (Murray 1998). An apparently very short allele (under 11) was in three such women a microdeletion of AFF2 next to the repeat (Murray 1999): a deletion beside the repeat is not looked for here."
+      - "Expanded alleles carry non-CCG interruptions toward the 5' end (Liu 2021, all six expanded alleles of that study); they count as units here."
+      - "AFF2 also has sequence variants and deletions: those are read from the VCF by the clinical screen, not here."
+    sources:
+      - "GeneReviews resource: Genetic Disorders Caused by Nucleotide Repeat Expansions and Contractions (Wallace SE, Bean LJH), NBK535148, created 2017-03-14, updated 2019-11-07, revised 2022-10-20; the whole table with its footnotes, from the XML archive (resources_Table2), 2026-12-09."
+      - "GeneReviews: FMR1 Disorders (Hunter JE, Berry-Kravis E, Hipp H, Todd PK), NBK1384, PMID 20301558, updated 2019-11-21 (revised 2024-05-16); the FRAXE row of the differential diagnosis, 2026-12-09."
+      - "Silva C et al. 2021, Sci Rep, PMID 34282157; full text (PMC8289994), 2026-12-09."
+      - "Clark R et al. 2019, Wellcome Open Res, PMID 32258425; full text (PMC7096154), 2026-12-09."
+      - "Golding J et al. 2021, OBM Genet, PMID 35494534; full text (PMC7612666), 2026-12-09."
+      - "EMQN best practice: Biancalana V et al. 2015, PMID 25227148; full text (PMC4666582), searched for FRAXE and AFF2, 2026-12-09."
+      - "Murray A et al. 1996, Hum Mol Genet, PMID 8776586; abstract only, 2026-12-09."
+      - "Murray A et al. 1997, Hum Mol Genet, PMID 9063737; abstract only, 2026-12-09."
+      - "Murray A et al. 2000, Eur J Hum Genet, PMID 10951520; abstract only, 2026-12-09."
+      - "Knight SJ et al. 1993, Cell, PMID 8334699; abstract only, 2026-12-09."
+      - "Gecz J et al. 1996, Nat Genet, PMID 8673085; abstract only, 2026-12-09."
+      - "Gecz J 2000 (review), Ann Hum Genet, PMID 11246464; abstract only, 2026-12-09."
+      - "Zhong N et al. 1996, Am J Med Genet, PMID 8844095; abstract only, 2026-12-09."
+      - "Liu T et al. 2021, J Mol Diagn, PMID 34111553; abstract only (the journal's page refused the request, HTTP 403), 2026-12-09."
+      - "Murray A et al. 1998, J Med Genet, PMID 9719368, and 1999, PMID 10528856; abstracts only, 2026-12-09."
+      - "Annesi G et al. 2004, Neurosci Lett, PMID 15342126, and Costa A et al. 2011, Parkinsonism Relat Disord, PMID 21257332; abstracts only, 2026-12-09."
+      - "Nunes IS et al. 2026, J Hum Genet, PMID 41087597; abstract only, 2026-12-09."
+      - "Youings SA et al. 2000, J Med Genet, PMID 10851251; abstract only (the PubMed Central copy is a scan), 2026-12-09: no ranges used from it."
+      - "Variant positions: Ensembl REST (rs868914124, rs868949662), GRCh38, 2026-12-09."
+
 # Loci that are NOT assessed: their pathogenic allele is another motif, an insertion, or needs two tracts phased
-# together, which a reference-motif short-read genotyper does not read. They get no row; the report should say
-# that they were not checked. Halman 2024 (Curr Protoc, PMID 39499075; full text, 2026-12-07) on such
+# together, which a reference-motif short-read genotyper does not read; or (the last five, loci of the tool's own
+# catalogue) the sources read give no size classes that a short-read size can be judged against. They get no row;
+# the report should say that they were not checked. Halman 2024 (Curr Protoc, PMID 39499075; full text, 2026-12-07) on such
 # "replaced/nested" repeats: "the genotyping result likely reflects a genotype for the benign (TTTTA) motif.
 # This occurs because ExpansionHunter counts all motifs with similar size and minor nucleotide differences".
 not_assessed:
@@ -911,12 +989,74 @@ not_assessed:
     sources:
       - "GeneReviews: Spinocerebellar Ataxia Type 8 (Cleary JD, Subramony SH, Ranum LPW), NBK1268, PMID 20301445, updated 2021-04-22; full chapter, 2026-12-07."
       - "EMQN: Sequeiros J et al. 2010, PMID 20179748; full text, 2026-12-07."
-  - id: AFF2_CBL_DIP2B_GIPC1_GLS_NIPA1
-    gene: AFF2, CBL, DIP2B, GIPC1, GLS, NIPA1
-    disease: FRAXE intellectual disability, and other conditions of the tool's own catalogue
+  - id: CBL
+    gene: CBL
+    disease: FRA11B fragile site (Jacobsen syndrome)
     why: >-
-      These six repeats are in ExpansionHunter v5.0.0's own GRCh38 catalogue, but no size ranges were read
-      from a source for this catalogue version, and a class is never given from memory. Adding one needs its
-      ranges, sources and sensitivity like every locus above.
+      The CGG repeat is the FRA11B fragile site, and the only condition linked to it in the source read is a
+      chromosome deletion in the next generation: "A proportion of Jacobsen (11q-) syndrome patients inherited a
+      chromosome carrying a CBL2 p(CCG)n expansion, which was truncated close to FRA11B" (Jones 1995). No source
+      read gives size classes or a risk, and GeneReviews' table of repeat disorders has no CBL row. The tool's own
+      catalogue has the locus (chr11:119206290-119206322, CGG).
     sources:
-      - "ExpansionHunter v5.0.0 variant_catalog/hg38/variant_catalog.json (repository file at the v5.0.0 tag, read 2026-12-07); no clinical source read: not verified."
+      - "Jones C et al. 1995, Nature, PMID 7603564; abstract only, 2026-12-09."
+      - "GeneReviews resource: Genetic Disorders Caused by Nucleotide Repeat Expansions and Contractions (Wallace SE, Bean LJH), NBK535148, revised 2022-10-20; whole table, 2026-12-09: no CBL row."
+  - id: DIP2B
+    gene: DIP2B
+    disease: intellectual disability with the FRA12A fragile site
+    why: >-
+      GeneReviews' table gives 6-23 as normal and more than 350 as full penetrance, with nothing between. The link
+      rests on one study, which also found expanded, methylated repeats in two people without intellectual
+      disability (Winnepenninckx 2007), and a 2026 letter is titled "No Evidence for an Association Between DIP2B
+      Repeat Expansion and Neurological Disease" (title only). A pathogenic allele (over a kilobase) is far longer
+      than a read, so this module could only report "at least N" across 24-350, a range no source describes.
+    sources:
+      - "GeneReviews resource: Genetic Disorders Caused by Nucleotide Repeat Expansions and Contractions (Wallace SE, Bean LJH), NBK535148, revised 2022-10-20; whole table, 2026-12-09."
+      - "Winnepenninckx B et al. 2007, Am J Hum Genet, PMID 17236128; abstract only, 2026-12-09."
+      - "Ko CY et al. 2026, Mov Disord, PMID 42205056; title only (the record has no abstract), 2026-12-09."
+  - id: GIPC1
+    gene: GIPC1
+    disease: oculopharyngodistal myopathy type 2
+    why: >-
+      An adult-onset autosomal dominant myopathy found in Chinese and Japanese patients. GeneReviews' table gives
+      12-32 as normal and 73-164 as pathogenic. The paper behind it measured 12-32 in 550 Chinese controls and
+      73-164 in patients, found an allele of more than 500 repeats in an unaffected carrier, and speculated that
+      such long alleles "might not to be causative" (Deng 2020); Xi 2021 gives "<30 in controls but >60 in affected
+      individuals". The pathogenic range therefore has an upper end that a lower bound ("at least N", all that
+      short reads give beyond about 40 units) cannot be judged against, 33-72 is described by no source, and the
+      count cannot be matched: the tool's GRCh38 tract (chr19:14496042-14496074) is 11 CCG units, below the
+      controls' lowest count of 12, while Deng 2020 names a 45-bp region (hg19 chr19:14,606,853-14,606,897; GRCh38
+      chr19:14496041-14496085 by Ensembl's assembly map, 11 bases beyond the tool's tract) and does not state the
+      reference allele's count.
+    sources:
+      - "GeneReviews resource: Genetic Disorders Caused by Nucleotide Repeat Expansions and Contractions (Wallace SE, Bean LJH), NBK535148, revised 2022-10-20; whole table, 2026-12-09."
+      - "Deng J et al. 2020, Am J Hum Genet, PMID 32413282; full text (PubMed Central page PMC7273532, read through a fetch tool that quoted the passages asked for: control and patient counts, ranges, counting), 2026-12-09."
+      - "Xi J et al. 2021, Brain, PMID 33374016; abstract only, 2026-12-09."
+      - "Coordinates: Ensembl REST assembly map GRCh37 to GRCh38, and this project's FASTA, 2026-12-09."
+  - id: GLS
+    gene: GLS
+    disease: glutaminase deficiency (autosomal recessive)
+    why: >-
+      Described in three unrelated patients (van Kuilenburg 2019). GeneReviews' table gives 5-38 as normal and
+      680-1,500 as pathogenic, with 39-679 undescribed. A pathogenic allele (2 to 4.5 kb) is far longer than a
+      read, and in one later family the expansion sat inside a quadruplication of the region (Fazal 2023), which a
+      repeat count does not describe.
+    sources:
+      - "GeneReviews resource: Genetic Disorders Caused by Nucleotide Repeat Expansions and Contractions (Wallace SE, Bean LJH), NBK535148, revised 2022-10-20; whole table, 2026-12-09."
+      - "van Kuilenburg ABP et al. 2019, N Engl J Med, PMID 30970188; abstract only, 2026-12-09."
+      - "Fazal S et al. 2023, Hum Mol Genet, PMID 35913761; abstract only, 2026-12-09."
+  - id: NIPA1
+    gene: NIPA1
+    disease: amyotrophic lateral sclerosis (proposed risk factor)
+    why: >-
+      Not a repeat disorder with size classes: "long" alleles of the GCG (polyalanine) repeat in exon 1 were
+      associated with ALS (Blauw 2012: odds ratio 1.71 in 2,292 patients and 2,777 controls), which later studies
+      did not confirm (Corrado 2019: no effect as a modifier in carriers of the C9orf72 expansion, also in a
+      meta-analysis, p = 0.118; Nel 2021: no association in Southern Africans). NIPA1's Mendelian disease, hereditary spastic paraplegia type 6, comes from other variants
+      (Blauw 2012), and GeneReviews' table has no NIPA1 row. A risk factor for an adult-onset neurodegeneration
+      would be sensitive here if it were ever added.
+    sources:
+      - "Blauw HM et al. 2012, Hum Mol Genet, PMID 22378146; abstract only, 2026-12-09."
+      - "Corrado L et al. 2019, Neurol Sci, PMID 31286297; abstract only, 2026-12-09."
+      - "Nel M et al. 2021, IBRO Neurosci Rep, PMID 34179866; abstract only, 2026-12-09."
+      - "GeneReviews resource: Genetic Disorders Caused by Nucleotide Repeat Expansions and Contractions (Wallace SE, Bean LJH), NBK535148, revised 2022-10-20; whole table, 2026-12-09: no NIPA1 row."

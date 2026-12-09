@@ -26,7 +26,7 @@
 | PharmCAT 3.4.0 | 用药基因分型和指南匹配 | 软件 MPL-2.0；内含 CPIC（CC0）和 PharmGKB/ClinPGx（CC BY-SA 4.0）内容 | `genomemo fetch pharmcat`（从 GitHub 发布页下载，核对 SHA-256） |
 | PGS Catalog | 多基因评分的权重文件 | **每个评分各有许可**，写在文件头的 `#license=` 或元数据里；没有单独声明的按目录的默认条款（引用原论文，遵守 EBI 使用条款） | `genomemo prs fetch`（只发送公开的 PGS 编号） |
 | GRCh38 参考序列 (NCBI) | 标准化、校验 | NCBI 不限制；请求注明 NLM | `genomemo fetch reference` |
-| GIAB 基因组分层文件 v3.6（NIST） | 短读长难以准确定位的区域：片段重复、在基因组别处有近似相同序列的片段。用来给落在这些区域里的罕见变异线索降级 | NIST 的作品在美国不受版权保护，可自由使用和再分发，改动后需注明；请求注明来源并引用 | `genomemo fetch giab_strat`（6 MB，核对过发布方的 MD5） |
+| GIAB 基因组分层文件 v3.6（NIST） | 短读长难以准确定位的区域：片段重复、在基因组别处有近似相同序列的片段。用来给落在这些区域里的罕见变异线索降级。另取一个文件：串联重复和单碱基重复的区段，用来给落在其中、不打乱读码框的插入缺失降级 | NIST 的作品在美国不受版权保护，可自由使用和再分发，改动后需注明；请求注明来源并引用 | `genomemo fetch giab_strat`（36 MB，核对过发布方的 MD5） |
 | GIAB v4.2.1 (HG005/6/7) | 仅用于测试 | "There are no restrictions on the use of this data." | `genomemo fetch giab_hg005`（另两个样本手动下载） |
 | 1000 Genomes 的 DRAGEN 重分析（Illumina，AWS 开放数据） | 仅用于测试：一份带 CRAM、X、Y 和线粒体的公开基因组 | 1000 Genomes 数据本身无 embargo；这份重分析的登记页许可一栏写的是 "TBD"（见下面的说明） | `genomemo fetch dragen_hg00465`（约 15 GB） |
 | IPD-IMGT/HLA 3.66.0 | HLA 分型用的等位基因序列 | CC BY-ND：可以使用和原样分发，要求引用；**改动后的数据不得分发**（见下面的说明） | 第一次运行 `genomemo reads hla` 时下载，核对 MD5 |

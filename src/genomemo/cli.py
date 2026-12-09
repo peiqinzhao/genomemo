@@ -88,7 +88,7 @@ def samples(as_json: JsonOpt = False) -> None:
         # what the lake holds, whether the regions came with the VCF (a BED) or were computed from the reads
         if s.id in in_lake:
             return "yes"
-        return "registered, not in the lake" if s.callable_bed or s.cram else "no"
+        return "registered, not in the lake" if s.callable_bed or s.gvcf or s.cram else "no"
 
     rows = [(s.id, s.label, s.sex, s.role, ingested.get(s.id), regions(s)) for s in load_samples().values()]
     _print_rows(["sample", "label", "sex", "role", "calls_in_lake", "callable_regions"], rows, as_json)
@@ -101,6 +101,28 @@ def ingest_sample_cmd(sample_id: str) -> None:
 
     stats = ingest_sample(get_sample(sample_id))
     print(json.dumps(stats, indent=2))
+
+
+@ingest_app.command("gvcf")
+def ingest_gvcf_cmd(
+    sample_id: str,
+    jobs: Annotated[int | None, typer.Option(help="Chromosomes read at once (default: up to 6).")] = None,
+    keep_work: Annotated[bool, typer.Option(help="Keep the per-chromosome files under data/tmp.")] = False,
+) -> None:
+    """Callable regions of one sample, read from the reference blocks of its gVCF (`gvcf` in samples.toml).
+
+    Better than computing them from the reads, when the sequencing company ships a gVCF of the same run.
+    Run it before `genomemo ingest sample`; `genomemo pipeline` does.
+    """
+    from .ingest.gvcf import DifferentRun, NotAGvcf, build_callable
+    from .reads.callable import SexMismatch
+
+    try:
+        summary = build_callable(get_sample(sample_id), jobs=jobs, keep_work=keep_work)
+    except (NotAGvcf, DifferentRun, SexMismatch, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    print(json.dumps({k: v for k, v in summary.items() if k != "per_chrom"}, ensure_ascii=False, indent=1))
 
 
 @ingest_app.command("clinvar")
@@ -137,7 +159,8 @@ def ingest_csq_all_cmd() -> None:
 
 @ingest_app.command("regions")
 def ingest_regions_cmd() -> None:
-    """Segmental duplications and low-mappability stretches (GIAB stratifications) -> `hard_to_map`."""
+    """GIAB stratifications: segmental duplications and low-mappability stretches -> `hard_to_map`; tandem
+    repeats and homopolymers -> `tandem_repeats` (after `genomemo fetch giab_strat`)."""
     from .ingest.regions import ingest_regions
 
     print(json.dumps(ingest_regions(), indent=2, default=str))
@@ -439,11 +462,7 @@ def pipeline(
     """Everything for one sample, in order: ingest, annotate, screen, then every analysis module."""
     sample = get_sample(sample_id)
     steps: list[tuple[str, list[str]]] = []
-    if sample.cram is not None and sample.callable_bed is None and "reads" in MOUNTED:
-        from .reads.callable import built_bed
-
-        if not built_bed(sample_id).exists():
-            steps.append(("callable regions from the reads", ["reads", "callable", sample_id]))
+    steps += _callable_steps(sample)
     steps.append(("ingest sample", ["ingest", "sample", sample_id]))
     if not skip_shared:
         steps += [("consequences", ["ingest", "csq"]), ("consequences, all transcripts", ["ingest", "csq-all"]),
@@ -548,6 +567,35 @@ def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
     return steps
 
 
+def _callable_steps(sample) -> list[tuple[str, list[str]]]:
+    """How the sample's callable regions are made, when no BED came with the VCF: from its gVCF when one is
+    registered, else from its reads. The reads also serve beside a gVCF: for chromosomes that gVCF holds no
+    record on (which its index tells), and, where the person has one copy, to settle the blocks that fail on
+    their lowest depth alone (a man's chrX and chrY; see `ingest/gvcf.py`)."""
+    if sample.callable_bed is not None:
+        return []
+    from .reads.callable import built_bed as reads_bed
+
+    steps: list[tuple[str, list[str]]] = []
+    from_reads = sample.cram is not None and "reads" in MOUNTED
+    if sample.gvcf is not None:
+        from .config import CHROMS
+        from .ingest import gvcf
+
+        if gvcf.built_chroms(sample.id) is None:
+            steps.append(("callable regions from the gVCF", ["ingest", "gvcf", sample.id]))
+        have = gvcf.built_chroms(sample.id)
+        if have is None and sample.gvcf.exists() and gvcf.index_of(sample.gvcf) is not None:
+            have = list(gvcf.contigs_with_records(str(sample.gvcf)))  # before the first run: what the index says
+        sex = (sample.sex or "").lower()
+        person = [c for c in CHROMS if not (c == "chrY" and sex == "female")]
+        gap = have is not None and any(c not in have for c in person)
+        from_reads = from_reads and (gap or sex == "male")
+    if from_reads and not reads_bed(sample.id).exists():
+        steps.append(("callable regions from the reads", ["reads", "callable", sample.id]))
+    return steps
+
+
 def _run_steps(steps: list[tuple[str, list[str]]]) -> None:
     """Run `genomemo <args>` for each step in its own process; stop at the first failure."""
     import subprocess
@@ -567,13 +615,13 @@ def _run_steps(steps: list[tuple[str, list[str]]]) -> None:
 
 # What a fresh clone needs before the first sample: (catalog name, rough download size).
 SETUP_SOURCES = [("reference", "0.9 GB"), ("clinvar", "0.2 GB"), ("ensembl", "0.1 GB"), ("genelists", "30 MB"),
-                 ("clingen_dosage", "1 MB"), ("gnomad_constraint", "0.1 GB"), ("giab_strat", "6 MB"), ("gnomad_mt", "5 MB"),
+                 ("clingen_dosage", "1 MB"), ("gnomad_constraint", "0.1 GB"), ("giab_strat", "36 MB"), ("gnomad_mt", "5 MB"),
                  ("pharmcat", "0.1 GB"), ("alphamissense", "0.6 GB"), ("wbbc", "2.1 GB"), ("gnomad", "19 GB")]  # fmt: skip
-# The tables every sample shares: (label, command arguments, dataset that shows the step was done).
-SETUP_TABLES = [("ClinVar", ["ingest", "clinvar"], "clinvar"), ("genes", ["ingest", "genes"], "genes"),
-                ("gene lists", ["ingest", "genelists"], "gene_disease"),
-                ("gene constraint", ["ingest", "constraint"], "gene_constraint"),
-                ("hard-to-map regions", ["ingest", "regions"], "hard_to_map")]  # fmt: skip
+# The tables every sample shares: (label, command arguments, datasets that show the step was done: all of them).
+SETUP_TABLES = [("ClinVar", ["ingest", "clinvar"], ["clinvar"]), ("genes", ["ingest", "genes"], ["genes"]),
+                ("gene lists", ["ingest", "genelists"], ["gene_disease"]),
+                ("gene constraint", ["ingest", "constraint"], ["gene_constraint"]),
+                ("hard-to-map regions and repeat stretches", ["ingest", "regions"], ["hard_to_map", "tandem_repeats"])]  # fmt: skip
 
 
 @app.command()
@@ -602,7 +650,7 @@ def setup(
             console.print("Downloads resume: run `genomemo setup` again.")
             raise typer.Exit(1)
     built = set(db.lake_datasets())
-    steps = [(label, args) for label, args, dataset in SETUP_TABLES if force or dataset not in built]
+    steps = [(label, args) for label, args, datasets in SETUP_TABLES if force or any(d not in built for d in datasets)]
     if ancestry:
         from .ancestry.run import reference_ready
 

@@ -288,6 +288,73 @@ def test_fxn_one_expanded_allele_is_carrier_two_are_not():
     assert (mixed["status"], mixed["pattern"]) == ("see_findings", "repeat_and_small_variant")
 
 
+AFF2_RANGES = ("normal <=30 (normal); intermediate 31-60 (intermediate (grey zone)); intermediate 61-200 (premutation); "
+               "full >=201 (full mutation)")
+
+
+def _aff2(**over) -> dict:
+    """An AFF2 row shaped like the real catalogue's (two intermediate ranges: grey zone, premutation); sizes made up."""
+    return _repeat("AFF2", **{"inheritance": "XL", "sensitive": False, "repeats": [15, 18], "repeat_min": [15, 18],
+                              "repeat_max": [15, 18], "ranges": AFF2_RANGES, **over})  # fmt: skip
+
+
+AFF2_PRE = {"status": "low_confidence", "finding": "intermediate", "allele_class": ["normal", "intermediate"],
+            "repeats": [15, 70], "repeat_min": [15, 70], "repeat_max": [15, 70], "class_terms": ["normal", "premutation"],
+            "possible_classes": [["normal"], ["intermediate"]], "expanded_alleles": 1,
+            "reasons": ["expansion_not_validated"]}  # fmt: skip
+AFF2_MAN = {"copies": 1, "sizing": ["exact"], "repeats": [70], "repeat_min": [70], "repeat_max": [70],
+            "allele_class": ["intermediate"], "class_terms": ["premutation"], "possible_classes": [["intermediate"]]}
+
+
+def test_aff2_reads_the_fraxe_repeat_like_fmr1_but_is_not_sensitive():
+    aff2 = g("AFF2", "XL")
+    clear = classify(aff2, module="repeats", row=_aff2(), repeat_sized=True)
+    assert (clear["status"], clear["pattern"], clear["sensitive"]) == ("none_found", "no_expansion_seen", False)
+    assert "repeat_sizing" in clear["not_seen"] and "repeat_not_assessed" not in clear["not_seen"]
+    man_clear = classify(aff2, sex="male", module="repeats", row=_aff2(copies=1, sizing=["exact"], repeats=[15],
+                                                                     repeat_min=[15], repeat_max=[15]))  # fmt: skip
+    assert man_clear["status"] == "none_found" and "one_x_copy" in man_clear["reasons"]
+    # a sized premutation (61-200): a woman's is carrier status, a man's one X copy is not
+    woman = classify(aff2, module="repeats", row=_aff2(**AFF2_PRE))
+    assert (woman["status"], woman["pattern"], woman["basis"], woman["sensitive"]) == ("carrier", "premutation", "repeats", False)
+    man = classify(aff2, sex="male", module="repeats", row=_aff2(**{**AFF2_PRE, **AFF2_MAN}))
+    assert (man["status"], man["pattern"]) == ("see_findings", "hemizygous")
+    # the grey zone (31-60) is information, never carrier status
+    grey = classify(aff2, module="repeats", row=_aff2(**{**AFF2_PRE, "repeats": [15, 35], "repeat_min": [15, 35],
+                                                          "repeat_max": [15, 35], "class_terms": ["normal", "intermediate (grey zone)"]}))  # fmt: skip
+    assert (grey["status"], grey["pattern"]) == ("none_found", "intermediate_allele")
+    # an allele longer than the reads may be anything from the grey zone up: unclear
+    unsized = _aff2(status="low_confidence", finding="uncertain_size", sizing=["exact", "at_least"],
+                    allele_class=["normal", "uncertain_size"], repeats=[15, None], repeat_min=[15, 40], repeat_max=[15, 52],
+                    class_terms=["normal", "intermediate (grey zone) or premutation or full mutation"],
+                    possible_classes=[["normal"], ["intermediate", "full"]], expanded_alleles=1)  # fmt: skip
+    assert classify(aff2, module="repeats", row=unsized)["status"] == "unclear"
+
+
+def test_aff2_small_variants_still_count_and_without_the_repeat_step_the_gene_is_never_a_negative():
+    aff2 = g("AFF2", "XL")
+    small = f(gene="AFF2", chrom="chrX", pos=148_700_000, tier="act", pattern="dominant")
+    vcf = classify(aff2, module="repeats", row=_aff2(), findings=[small], repeat_sized=True)
+    assert (vcf["status"], vcf["pattern"], vcf["basis"]) == ("carrier", "x_linked_carrier", "findings")
+    # a premutation and a pathogenic small variant on a woman's two X chromosomes or one: phase unknown
+    both = classify(aff2, module="repeats", row=_aff2(**AFF2_PRE), findings=[small])
+    assert (both["status"], both["pattern"]) == ("see_findings", "repeat_and_small_variant")
+    assert "phase_unknown" in both["reasons"]
+    # `reads repeats` not run: the repeat is not assessed and the gene is not_assessable, as for FXN ...
+    not_run = classify(aff2, module="repeats", repeat_sized=True)
+    assert (not_run["status"], not_run["pattern"]) == ("not_assessable", "module_not_run")
+    assert "repeat_expansion" in not_run["not_seen"] and not_run["confidence"] == "unknown"
+    # ... while a result from the VCF still stands
+    assert classify(aff2, module="repeats", findings=[small], repeat_sized=True)["status"] == "carrier"
+    # a `repeats` run made before AFF2 was in the catalogue: run it again, never "not run" alone
+    from genomemo.carrier_plain import gene_note
+
+    stale = classify(aff2, module="repeats", repeat_sized=True, locus_not_in_run=True)
+    assert stale["status"] == "not_assessable" and "locus_not_in_run" in stale["reasons"]
+    assert "重新运行" in gene_note(stale, "uv run genomemo carrier run F1")
+    assert "还没有运行" in gene_note(not_run, "uv run genomemo carrier run F1")
+
+
 def test_cyp21a2_has_no_caller_and_a_call_there_is_unclear():
     cyp = g("CYP21A2")
     r = classify(cyp)
@@ -302,7 +369,7 @@ def test_dmd_says_what_the_small_variant_data_cannot_see_and_what_the_sv_files_a
     assert "exon_cnv_dmd" in plain["not_seen"] and "copy_number" in plain["not_seen"]
     with_sv = classify(g("DMD", "XL"), sex="female", sv_state="ok")
     assert "copy_number_partly" in with_sv["not_seen"] and "copy_number" not in with_sv["not_seen"]
-    assert "repeat_not_assessed" in classify(g("AFF2", "XL"), repeat_skipped=True)["not_seen"]
+    assert "repeat_not_assessed" in classify(g("GENEX", "XL"), repeat_skipped=True)["not_seen"]
 
 
 # --------------------------------------------------------------------------- end to end on a small lake
@@ -328,7 +395,7 @@ vcf = "raw/N1.vcf.gz"
 """
 GENES = [("GENEA", "chr1", 1000, "AR", 1), ("GENEB", "chr2", 1000, "AR", 1), ("GENEX", "chrX", 5_000_000, "XL", 6),
          ("SMN1", "chr5", 70_951_000, "AR", 5), ("CYP21A2", "chr6", 32_039_000, "AR", 2),
-         ("FMR1", "chrX", 147_912_000, "XL", 6)]  # fmt: skip
+         ("FMR1", "chrX", 147_912_000, "XL", 6), ("AFF2", "chrX", 148_500_000, "XL", 6)]  # fmt: skip
 
 
 def _write(con, lake: Path, table: str, sql: str, per_sample: bool = False) -> None:
@@ -416,7 +483,9 @@ def test_a_run_writes_one_row_per_gene_and_records_itself(lake):
     assert set(rows) == {s for s, *_ in GENES}
     assert {k: v["status"] for k, v in rows.items()} == {
         "GENEA": "carrier", "GENEB": "none_found", "GENEX": "carrier", "SMN1": "not_assessable",
-        "CYP21A2": "not_assessable", "FMR1": "none_found"}
+        "CYP21A2": "not_assessable", "FMR1": "none_found", "AFF2": "not_assessable"}
+    # `repeats` ran for F1, but its rows hold no AFF2 locus (a run made before AFF2 was in the catalogue)
+    assert rows["AFF2"]["pattern"] == "module_not_run" and "locus_not_in_run" in rows["AFF2"]["reasons"]
     assert rows["FMR1"]["sensitive"] and not rows["GENEA"]["sensitive"]
     assert rows["GENEA"]["plp2_sites"] == 1 and rows["GENEA"]["plp2_sites_assessable"] == 1
     assert rows["GENEB"]["cds_callable_share"] == 1.0
@@ -431,6 +500,7 @@ def test_a_man_and_a_sample_without_a_registered_sex(lake):
     assert (m["GENEX"]["status"], m["GENEX"]["pattern"]) == ("see_findings", "hemizygous")
     assert m["SMN1"]["status"] == "carrier"
     assert m["FMR1"]["status"] == "not_assessable" and not m["FMR1"]["sensitive"]
+    assert m["AFF2"]["pattern"] == "module_not_run" and "locus_not_in_run" not in m["AFF2"]["reasons"]
     genes = {x["gene"]: x for x in carrier.view(db.connect(), "M1")["genes"]}
     assert genes["GENEX"]["link"]["to"] == "/findings#tier-act"  # worded there, not here
     assert genes["SMN1"]["link"] is None and genes["GENEA"]["link"] is None

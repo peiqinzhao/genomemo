@@ -570,3 +570,191 @@ def test_splice_rows_on_a_synthetic_lake_leave_the_other_rows_as_they_were(lake)
     rows = tools.call_tool("rare_candidates", {"sample": "S1"})["rows"]
     spl = next(r for r in rows if r["kind"] == "splice")
     assert spl["splice_score"] == pytest.approx(0.45) and "splice_score" not in rows[0]
+
+
+# --------------------------------------------------------------------------- in-frame length changes (kind inframe)
+
+
+def inframe_row(**over):
+    """An in-frame row as `gather_inframe` returns it: a trusted het deletion of one amino acid on the canonical
+    transcript, mid-protein, outside every repeat stretch, in the dominant, haploinsufficient gene of `row`."""
+    shown = {"transcript_id": "T1", "consequence": "inframe_deletion", "aa_change": "100QE>100Q", "dna_change": None,
+             "exon_rank": 4, "n_exons": 10, "protein_pos": 100, "protein_length": 500, "is_main": True}
+    shown.update(over.pop("shown", {}))
+    return row(**{"is_inframe": True, "pos": 1600, "ref": "CAGG", "alt": "C", "vtype": "del", "any_lof": False,
+                  "lof_on_canonical": None, "n_tx_lof": None, "lof_transcripts": None, "lof_or_mis": None,
+                  "consequence_canonical": "inframe_deletion", "inframe_row": shown, "inframe_on_canonical": True,
+                  "n_tx_inframe": 2, "in_tandem_repeat": False, **over})  # fmt: skip
+
+
+def test_an_inframe_change_alone_never_reaches_lead():
+    c = classify(inframe_row(), [])
+    assert (c["kind"], c["tier"], c["pattern"]) == ("inframe", "look", "dominant")  # HI 3 would make a LoF a lead
+    assert [r for r in c["reasons"] if r != "not_in_population_databases"] == ["inframe_change:deletion:1"]
+    # (the LoF mechanism rule is not read for this kind)
+    assert (c["inframe_change"], c["inframe_aa"], c["in_tandem_repeat"]) == ("deletion", 1, False)
+    assert (c["consequence"], c["transcript_id"], c["aa_change"], c["protein_pos"]) == ("inframe_deletion", "T1",
+                                                                                       "100QE>100Q", 100)
+    assert c["on_canonical_transcript"] is True and c["nmd_escape"] is None and c["splice_score"] is None
+    # the other kinds carry no in-frame fields
+    assert {k: classify(row(), [])[k] for k in candidates.INFRAME_FIELDS} == dict.fromkeys(candidates.INFRAME_FIELDS)
+
+
+@pytest.mark.parametrize("over, reason", [
+    ({"in_tandem_repeat": True}, "inframe_repeat"),
+    ({"in_tandem_repeat": None}, "inframe_repeat_unknown"),  # no `tandem_repeats` table: a repeat is not ruled out
+    ({"shown": {"exon_rank": 10}}, "inframe_terminal:last_exon"),
+    ({"shown": {"protein_pos": 20}}, "inframe_terminal:start:4%"),
+    ({"ref": "C", "alt": "CAGG", "vtype": "ins"}, "inframe_insertion"),
+    ({"inframe_on_canonical": False, "n_tx_inframe": 1, "n_coding_tx_spanning": 3}, "inframe_non_canonical_only:1/3"),
+])  # fmt: skip
+def test_each_inframe_demotion_takes_one_level(over, reason):
+    c = classify(inframe_row(**over), [])
+    assert c["tier"] == "weak" and reason in c["reasons"]
+    assert sum(r.split(":")[0].startswith("inframe_") and r.split(":")[0] != "inframe_change" for r in c["reasons"]) == 1
+
+
+def test_inframe_demotions_add_up_but_never_below_weak():
+    c = classify(inframe_row(ref="C", alt="CAGG", vtype="ins", in_tandem_repeat=True, shown={"exon_rank": 10}), [])
+    assert c["tier"] == "weak" and c["inframe_change"] == "insertion"
+    assert {"inframe_repeat", "inframe_insertion", "inframe_terminal:last_exon"} <= set(c["reasons"])
+
+
+def test_the_position_rule_reads_the_shown_transcript():
+    assert tier(**inframe_row(shown={"exon_rank": 1, "n_exons": 1})) == ("look", "dominant")  # one exon: no last-exon rule
+    assert tier(**inframe_row(shown={"protein_pos": 50})) == ("look", "dominant")  # 10% is not "the first 10%"
+    assert tier(**inframe_row(shown={"protein_pos": 495})) == ("look", "dominant")  # the far end was measured: no rule
+
+
+def test_a_stop_loss_takes_neither_the_repeat_nor_the_position_rule():
+    stop = {"ref": "A", "alt": "G", "vtype": "snv", "in_tandem_repeat": True,
+            "shown": {"consequence": "stop_lost", "aa_change": "501*>501W", "exon_rank": 10, "protein_pos": 501}}
+    c = classify(inframe_row(**stop), [])
+    assert (c["tier"], c["inframe_change"], c["inframe_aa"]) == ("look", "stop_lost", None)
+    assert [r for r in c["reasons"] if r != "not_in_population_databases"] == ["inframe_change:stop_lost"]
+    # an insertion or deletion that also loses the stop codon does take the repeat rule
+    assert "inframe_repeat" in classify(inframe_row(**{**stop, "ref": "ATAA", "alt": "A", "vtype": "del"}), [])["reasons"]
+    assert tier(**inframe_row(**stop, inframe_on_canonical=False)) == ("weak", "dominant")
+
+
+def test_an_inframe_row_follows_the_other_rules():
+    assert tier(**inframe_row(moi_set=["AR"])) == ("carrier", "carrier")
+    assert tier(**inframe_row(moi_set=["AR"], in_tandem_repeat=True)) == ("weak", "carrier")  # a carrier with a caveat
+    assert tier(**inframe_row(moi_set=["AR"], zygosity="hom", gt="1/1", vaf=1.0)) == ("look", "biallelic")
+    assert tier(**inframe_row(hi_score=None, loeuf=0.9)) == ("look", "dominant")  # mechanism not read: like missense
+    assert tier(**inframe_row(hard_to_map=["segdup"])) == ("weak", "dominant")
+    assert tier(**inframe_row(af_gnomad=0.001)) is None  # too common for a dominant reading
+    assert tier(**inframe_row(gq=5))[0] == "check"
+    assert exclusion(inframe_row(clinvar_sig="B", clinvar_stars=2)) == "clinvar_benign"
+
+
+def test_inframe_changes_and_reasons_by_allele():
+    assert candidates.inframe_change(inframe_row(ref="CAGGAGG", alt="C")) == ("deletion", 2)
+    assert candidates.inframe_change(inframe_row(ref="C", alt="CAGG")) == ("insertion", 1)
+    assert candidates.inframe_change(inframe_row(ref="CA", alt="C")) == ("other", None)
+    assert candidates.inframe_reasons(inframe_row(ref="C", alt="CAGGAGG")) == ["inframe_change:insertion:2"]
+
+
+def test_earlier_kinds_never_take_an_inframe_row_as_second_hit():
+    lof = row(moi_set=["AR"], gene="GR")
+    sp = splice_row(moi_set=["AR"], gene="GR", pos=3000)
+    inf = inframe_row(moi_set=["AR"], gene="GR", pos=4000)
+    splice_excluded: dict[str, int] = {}
+    inframe_excluded: dict[str, int] = {}
+    out, excluded = evaluate([lof, sp, inf, inframe_row(gene="GX", pos=5000, moi_set=[])], [], splice_excluded,
+                             inframe_excluded)  # fmt: skip
+    by_kind = {c["kind"]: c for c in out}
+    assert (by_kind["lof"]["pattern"], by_kind["lof"]["n_hits_in_gene"]) == ("carrier", 1)
+    assert (by_kind["splice"]["pattern"], by_kind["splice"]["n_hits_in_gene"]) == ("two_hits_phase_unknown", 2)
+    assert (by_kind["inframe"]["pattern"], by_kind["inframe"]["n_hits_in_gene"]) == ("two_hits_phase_unknown", 3)
+    assert excluded == {} and splice_excluded == {} and inframe_excluded == {"no_disease_gene": 1}
+    # two in-frame rows of one recessive gene see each other
+    pair, _ = evaluate([inframe_row(moi_set=["AR"], gene="GQ", pos=10), inframe_row(moi_set=["AR"], gene="GQ", pos=20)], [])
+    assert [c["pattern"] for c in pair] == ["two_hits_phase_unknown"] * 2
+    same_tier, _ = evaluate([inframe_row(gene="G0", pos=5), splice_row(gene="G1", pos=10), row(gene="G3", pos=30, hi_score=2)], [])
+    assert [(c["tier"], c["kind"]) for c in same_tier] == [("look", "lof"), ("look", "splice"), ("look", "inframe")]
+
+
+def _add_calls_and_csq(lk, calls_sql: str, csq_sql: str) -> None:
+    con = duckdb.connect()
+    con.execute(f"""CREATE TABLE allc AS SELECT * EXCLUDE (sample), sample
+                    FROM read_parquet('{lk}/calls/*/*.parquet', hive_partitioning=true)
+                    UNION ALL BY NAME SELECT * FROM ({calls_sql})""")
+    con.execute(f"CREATE TABLE allq AS SELECT * FROM read_parquet('{lk}/csq_all/*.parquet') UNION ALL BY NAME {csq_sql}")
+    shutil.rmtree(lk / "calls")
+    shutil.rmtree(lk / "csq_all")
+    con.execute(f"COPY (SELECT * FROM allc) TO '{lk / 'calls'}' (FORMAT parquet, PARTITION_BY (sample))")
+    _copy(con, lk, "csq_all", "SELECT * FROM allq")
+    con.close()
+
+
+INFRAME_CALLS = """
+    SELECT * FROM (VALUES
+      ('chr1', 610, 'CAGG', 'C', 'del', '0/1', 'het', 1::TINYINT, false, NULL::BIGINT, 50.0::FLOAT, 'PASS', 30, 99, 15, 15, 0.5::FLOAT, NULL, true, 'S1'),
+      ('chr1', 620, 'C', 'CAAA', 'ins', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1'),
+      ('chr1', 630, 'A', 'G', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1')
+    ) t(chrom, pos, ref, alt, vtype, gt, zygosity, dosage, phased, ps, qual, filter, dp, gq, ad_ref, ad_alt, vaf, vcf_id, in_callable, sample)
+"""  # fmt: skip
+# GENEH (dominant, HI 3): a deletion of one amino acid, a stop loss, and the stop-gain at chr1:600, which is also a stop
+# loss on a minor transcript (it stays a LoF row; its row keeps the fixture's count of coding transcripts, so that
+# only what the in-frame rule does can change the LoF row); GENEA (recessive): an insertion, next to the screen's P/LP
+# het.
+INFRAME_CSQ = """
+    SELECT * FROM (VALUES
+      ('chr1', 610, 'CAGG', 'C', 'GENEH', 'ENSGH', 'TH1', 'protein_coding', '+', 'inframe_deletion', 'MODERATE', '204QE>204Q', NULL,
+       true, true, false, true, false, 1::TINYINT, 3, 10, NULL, 204, 500, 2),
+      ('chr1', 620, 'C', 'CAAA', 'GENEA', 'ENSGSYN1', 'ENSTSYN1', 'protein_coding', '+', 'inframe_insertion', 'MODERATE', '150E>150EK', NULL,
+       true, true, false, true, false, 1, 2, 4, NULL, 150, 300, 1),
+      ('chr1', 630, 'A', 'G', 'GENEH', 'ENSGH', 'TH1', 'protein_coding', '+', 'stop_lost', 'HIGH', '501*>501W', NULL,
+       true, true, false, true, false, 1, 10, 10, NULL, 501, 500, 2),
+      ('chr1', 600, 'C', 'T', 'GENEH', 'ENSGH', 'TH2', 'protein_coding', '+', 'stop_lost', 'HIGH', '400*>400W', NULL,
+       false, false, false, true, false, 2, 8, 8, NULL, 400, 399, 1)
+    ) t(chrom, pos, ref, alt, gene, gene_id, transcript_id, biotype, strand, consequence, impact, aa_change, dna_change,
+        is_canonical, is_mane_select, is_mane_plus_clinical, is_basic, is_readthrough, tsl, exon_rank, n_exons,
+        nmd_escape, protein_pos, protein_length, n_coding_tx_spanning)
+"""  # fmt: skip
+INFRAME_COLS = "inframe_change, inframe_aa, in_tandem_repeat"
+
+
+def test_inframe_rows_on_a_synthetic_lake_leave_the_other_rows_as_they_were(lake):
+    lk = lake / "lake"
+    con = duckdb.connect()
+    base = candidates.run_candidates("S1")
+    before = con.execute(f"SELECT * FROM read_parquet('{lk}/candidates/*/*.parquet') ORDER BY pos").fetchall()
+    assert base["inframe"]["n_alleles"] == 0 and base["inframe"]["tandem_repeats_present"] is False
+    _add_calls_and_csq(lk, INFRAME_CALLS, INFRAME_CSQ)
+
+    out = candidates.run_candidates("S1")  # no `tandem_repeats` table: every indel loses a level
+    q = f"SELECT pos, gene, tier, pattern, reasons, {INFRAME_COLS} FROM read_parquet('{lk}/candidates/*/*.parquet')"
+    after = con.execute(f"SELECT * FROM read_parquet('{lk}/candidates/*/*.parquet') WHERE kind <> 'inframe' ORDER BY pos").fetchall()
+    for x, y in zip(before, after):
+        assert x == y, [(i, a, b) for i, (a, b) in enumerate(zip(x, y)) if a != b]
+    assert len(after) == len(before) and out["excluded"] == base["excluded"] and out["splice"] == base["splice"]
+    got = {r[0]: r[1:] for r in con.execute(q + " WHERE kind = 'inframe'").fetchall()}
+    assert set(got) == {610, 620, 630}  # 600 stays the stop-gain (LoF) row it was
+    assert got[610][1:3] == ("weak", "dominant") and "inframe_repeat_unknown" in got[610][3]
+    assert got[630][1:3] == ("look", "dominant") and got[630][4:] == ("stop_lost", None, None)  # one base: no repeat rule
+    assert got[620][1:3] == ("weak", "two_hits_phase_unknown") and "second_hit_is_clinvar_plp" in got[620][3]
+    assert {"inframe_insertion", "inframe_repeat_unknown"} <= set(got[620][3])
+    inf = out["inframe"]
+    assert inf["assessed"] is True and inf["tandem_repeats_present"] is False and out["inputs_present"]["tandem_repeats"] is False
+    assert (inf["n_alleles"], inf["n_left_to_other_kind"], inf["excluded"]) == (4, 1, {})
+    assert inf["by_tier"] == {"lead": 0, "look": 1, "carrier": 0, "check": 0, "weak": 2}
+    assert inf["n_delins_not_assessed"] is None  # no gene models in this lake: not counted
+    assert inf["max_tier"] == "look" and out["rules"]["inframe_start_fraction"] == 0.1
+
+    # with the table: a stretch that ends on the base after the deletion (614) holds it, one that starts after does not
+    for interval, tier_ in (((900, 950), "look"), ((613, 619), "weak"), ((615, 619), "look")):
+        _copy(con, lk, "tandem_repeats", f"SELECT 'chr1' AS chrom, {interval[0]} AS start_pos, {interval[1]} AS end_pos "
+                                         "UNION ALL SELECT 'chr2', 600, 700")  # fmt: skip
+        out = candidates.run_candidates("S1")
+        t, reasons, rep = con.execute(f"SELECT tier, reasons, in_tandem_repeat FROM read_parquet('{lk}/candidates/*/*.parquet') "
+                                      "WHERE pos = 610").fetchone()  # fmt: skip
+        assert (t, rep, "inframe_repeat" in reasons) == (tier_, tier_ == "weak", tier_ == "weak")
+        assert "inframe_repeat_unknown" not in reasons and out["inframe"]["tandem_repeats_present"] is True
+
+    from genomemo import tools
+
+    rows = tools.call_tool("rare_candidates", {"sample": "S1"})["rows"]
+    assert [(r["gene"], r["kind"]) for r in rows if r["tier"] == "look"][-1] == ("GENEH", "inframe")
+    assert all("inframe_change" not in r for r in rows if r["kind"] != "inframe")

@@ -164,7 +164,7 @@ def candidates(sample: str, tier: str | None = None) -> dict[str, Any]:
     where = "AND tier = $tier" if tier else ""
     rows = _rows(con, f"""
         SELECT * FROM candidates WHERE sample = $sample {where}
-        ORDER BY list_position({TIER_ORDER}, tier), list_position(['lof', 'missense', 'splice'], kind), af_max, gene,
+        ORDER BY list_position({TIER_ORDER}, tier), list_position(['lof', 'missense', 'splice', 'inframe'], kind), af_max, gene,
                  pos""",
         {"sample": sample, **({"tier": tier} if tier else {})})  # fmt: skip
     details = json.loads(meta[2]) if isinstance(meta[2], str) else (meta[2] or {})

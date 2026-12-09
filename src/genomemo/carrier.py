@@ -13,15 +13,17 @@ same helpers the report uses, so the two never disagree.
 status (one per gene)
   carrier          one copy of a P/LP allele that the screen accepts (a trusted call of tier carrier, or a
                    heterozygous X-linked allele in a woman), or a read module's carrier result (SMN1 one copy,
-                   an alpha-globin deletion, a GBA1 variant, one expanded FXN or FMR1 allele). No expected effect on
+                   an alpha-globin deletion, a GBA1 variant, one expanded FXN allele, or in a woman an FMR1 or AFF2
+                   premutation). No expected effect on
                    the person's own health (a woman with an X-linked allele may have symptoms); it matters for
                    children when the partner carries a variant in the same gene (X-linked: for sons).
   see_findings     not a carrier result: a pattern that may affect the person, worded on the clinical pages and
                    not re-worded here. Both copies (biallelic, two variants in trans), two variants whose phase is
                    unknown, a man's only copy of an X-linked gene, a variant the screen reads as dominant (its
                    own condition is dominant, or the gene has both modes), a read module's affected pattern (no
-                   SMN1, the HbH genotype, two GBA1 alleles, two expanded repeat alleles), or a repeat expansion
-                   next to a small variant in FXN (phase unknown).
+                   SMN1, the HbH genotype, two GBA1 alleles, two expanded repeat alleles, an expanded FMR1 or AFF2
+                   allele on a man's one X), or a repeat expansion next to a small variant in FXN or AFF2 (phase
+                   unknown).
   unclear          something was seen that can be read neither as carrier nor as nothing: a P/LP call of low
                    quality (screen tier check), a P/LP call in sequence nearly identical to another copy that no
                    module reads (CYP21A2, SMN1 small variants, GBA1 exons 9-11 without `gba1`), an X-linked P/LP call
@@ -32,8 +34,10 @@ status (one per gene)
                    is given.
   not_assessable   the gene cannot be read from this data: no callable regions, no data on its chromosome, less
                    than MIN_ASSESSABLE of its coding bases callable, a gene whose answer belongs to a read module
-                   that did not run or gave no call (SMN1 `smn`; HBA1, HBA2 `hba`; GBA1 `gba1`; FMR1, FXN
-                   `repeats`), or a gene with no caller at all (CYP21A2). Never worded as a negative.
+                   that did not run or gave no call (SMN1 `smn`; HBA1, HBA2 `hba`; GBA1 `gba1`; FMR1, FXN, AFF2
+                   `repeats`; a `repeats` run made before AFF2 was in the catalogue has no AFF2 row and counts as not
+                   run, reason locus_not_in_run), or a gene with no caller at all (CYP21A2). Never worded as a
+                   negative.
 
 Rules
   evidence      a `findings` row counts when its sig is P/LP or conflicting with a P/LP submitter (risk,
@@ -58,7 +62,12 @@ Rules
                 two see_findings, one expanded allele plus a P/LP small variant see_findings (phase unknown). GBA1:
                 a module carrier result and a VCF carrier call may be the same variant: carrier, with that said.
                 FMR1: sized only by `repeats`; its row is `sensitive` (the locus is, in panels/repeats.yaml) and
-                stays out of every count.
+                stays out of every count. AFF2 (added 2026-12-09): the FRAXE repeat from `repeats` and small
+                variants from the VCF, read like FXN with the X-linked rules of FMR1: the repeat's premutation class
+                (61-200) in a woman is carrier, a full mutation or any expanded allele on a man's one X see_findings,
+                an expanded repeat plus a P/LP small variant see_findings (phase unknown). Like FXN, the gene is
+                not_assessable without `repeats` unless the VCF alone gives a result: its main cause is the repeat.
+                Not sensitive.
   coverage      per gene, on the canonical transcript: coding bases inside the callable regions
                 (`cds_callable_share`) and inside a `hard_to_map` stretch; ClinVar P/LP sites in the gene (all,
                 and >= 2 stars) and how many have a known genotype through `genotype_sites_from` (status other
@@ -69,7 +78,7 @@ Rules
                 tiers) in a list gene are notes, always 仅是线索; they never make a gene carrier.
   not_seen      what the method cannot see for the gene (NOT_SEEN): copy-number changes (partly, as leads, when
                 the provider's SV files were imported and read; DMD carries a sentence of its own), repeat
-                expansions (FMR1, FXN from `repeats` only; AFF2's FRAXE repeat is not assessed), a near-identical
+                expansions (FMR1, FXN, AFF2 from `repeats` only), a near-identical
                 copy (`genotype.PARALOG_REGIONS`, `candidates.BLIND_SPOT_GENES`), hard-to-map coding sequence,
                 deep intronic and regulatory variants, variants ClinVar does not classify, rearrangements.
   confidence    carrier and see_findings take the report's level for the same evidence (a direct call with
@@ -126,11 +135,12 @@ STATUS_MEANING = {
 }  # fmt: skip
 
 # Genes whose answer belongs to a read-based module, and the command that writes it.
-MODULE_OF = {"SMN1": "smn", "HBA1": "hba", "HBA2": "hba", "GBA1": "gba1", "FMR1": "repeats", "FXN": "repeats"}
+MODULE_OF = {"SMN1": "smn", "HBA1": "hba", "HBA2": "hba", "GBA1": "gba1", "FMR1": "repeats", "FXN": "repeats",
+             "AFF2": "repeats"}
 MODULE_COMMAND = {"smn": "genomemo reads smn", "hba": "genomemo reads hba", "gba1": "genomemo reads gba1",
                   "repeats": "genomemo reads repeats"}  # fmt: skip
 # The read module reads the copy number or the repeat; the VCF still sees small variants in these genes.
-VCF_ALSO_COUNTS = {"HBA1", "HBA2", "GBA1", "FXN"}
+VCF_ALSO_COUNTS = {"HBA1", "HBA2", "GBA1", "FXN", "AFF2"}
 # Small-variant calls that rest on reads which may belong to a near-identical copy, beyond PARALOG_REGIONS.
 VCF_UNRELIABLE_GENES = {"SMN1": "SMN2"}
 # A near-identical copy over the whole gene and no read-based caller in this project.
@@ -157,8 +167,8 @@ NOT_SEEN = {
                         "reads repeats) sizes it",
     "repeat_sizing": "a long expansion cannot be sized from short reads (an allele longer than a read is 'at "
                      "least N'), and one can be missed outright",
-    "repeat_not_assessed": "the repeat expansion behind this condition (FRAXE) is not assessed: no size ranges were "
-                           "read from a source (panels/repeats.yaml)",
+    "repeat_not_assessed": "the repeat expansion behind this condition is not assessed: no size ranges were read "
+                           "from a source (panels/repeats.yaml)",
     "near_identical_copy": "part of the gene is nearly identical to another copy (pseudogene): short reads cannot "
                            "always tell them apart",
     "hard_to_map": "part of the coding sequence lies where short reads cannot be placed with certainty",
@@ -472,8 +482,8 @@ def module_reading(module: str, row: dict[str, Any] | None, gene: Gene, sex: str
         expanded = row.get("expanded_alleles") or 0
         one_copy = row.get("copies") == 1 or (gene.inheritance == "XL" and sex == "male")
         terms = [str(t) for t in row.get("class_terms") or []]
-        # FMR1's premutation is its "intermediate" class (panels/repeats.yaml): a sized one is what carrier screening
-        # for FMR1 looks for; an unsized allele that may be one cannot be read either way.
+        # FMR1's and AFF2's premutation is an "intermediate" class (panels/repeats.yaml): a sized one is what carrier
+        # screening for the gene looks for; an unsized allele that may be one cannot be read either way.
         if state == "info" and "premutation" in terms:
             state, kind = ("finding", "premutation")
         elif state == "info" and any("premutation" in t for t in terms):
@@ -511,10 +521,11 @@ def module_reading(module: str, row: dict[str, Any] | None, gene: Gene, sex: str
 def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]], module: str | None,
                   module_row: dict[str, Any] | None, cov: dict[str, Any], leads: list[dict[str, Any]],
                   sv_state: str = "no_files", repeat_sized: bool = False, repeat_skipped: bool = False,
-                  findings_ran: bool = True) -> dict[str, Any]:
+                  findings_ran: bool = True, locus_not_in_run: bool = False) -> dict[str, Any]:
     """One gene's row (rules: module docstring). `findings`: the `findings` rows of the gene (for HBA1 / HBA2, of
     the cluster), each with the report's confidence in `_confidence`; `module_row`: the module's row or None;
-    `cov`: `coverage()` of the gene; `leads`: note rows from `candidates` and `sv_leads`."""
+    `cov`: `coverage()` of the gene; `leads`: note rows from `candidates` and `sv_leads`; `locus_not_in_run`: the
+    module ran for the sample but has no row for the gene's locus (a `repeats` run made before the locus was added)."""
     reasons: list[str] = []
     evidence: list[dict[str, Any]] = []
     roles: list[tuple[str, str, str, str]] = []  # (role, pattern, source, confidence)
@@ -553,7 +564,7 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
         sources = {r[2] for r in carriers}
         status, pattern, basis, confidence = "carrier", carriers[0][1], carriers[0][2], carriers[0][3]
         if module in sources and "findings" in sources:
-            if gene.symbol == "FXN":
+            if module == "repeats":  # FXN, AFF2: a repeat and a small variant, phase unknown
                 status, pattern = "see_findings", "repeat_and_small_variant"
                 reasons.append("phase_unknown")
             elif gene.symbol == "GBA1":
@@ -569,6 +580,8 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
         if reading is None:
             status, pattern = "not_assessable", "module_not_run"
             reasons.append(f"module_not_run:{module}")
+            if locus_not_in_run:
+                reasons.append("locus_not_in_run")
         elif reading["role"] == "unknown":
             status, pattern = "not_assessable", "module_no_call"
             reasons.append(f"module_no_call:{module}")
@@ -736,15 +749,18 @@ def evaluate(con, sample: str, panel: Panel, sex: str | None) -> tuple[list[dict
     rows = []
     for g in panel.genes:
         module = MODULE_OF.get(g.symbol)
+        stale = False
         if module == "repeats":
             locus = sized.get(g.symbol)
             mrow = (modules.get("repeats") or {}).get(locus) if locus else None
+            stale = mrow is None and modules.get("repeats") is not None
         else:
             mrow = modules.get(module) if module else None
         rows.append(classify_gene(
             g, sex=sex, findings=by_gene.get(GROUP.get(g.symbol, g.symbol), []), module=module, module_row=mrow,
             cov=cov.get(g.symbol, {}), leads=leads.get(g.symbol, []), sv_state=sv,
-            repeat_sized=g.symbol in sized, repeat_skipped=g.symbol in skipped, findings_ran=findings_ran))  # fmt: skip
+            repeat_sized=g.symbol in sized, repeat_skipped=g.symbol in skipped, findings_ran=findings_ran,
+            locus_not_in_run=stale))  # fmt: skip
     inputs = {"findings": findings_ran, "candidates": _source_ran(con, f"candidates_{sample}"), "sv": sv,
               **{m: modules.get(m) is not None for m in ("smn", "hba", "gba1", "repeats")},
               "callable": any(c.get("has_callable") for c in cov.values()), "hard_to_map": has_table(con, "hard_to_map")}  # fmt: skip

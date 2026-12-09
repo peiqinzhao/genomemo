@@ -1476,6 +1476,15 @@ def test_an_intermediate_allele_is_information_with_no_action():
     assert "本人一般不因此发病" in item["title"] and "正常范围 ≤34；中间范围 35 到 49；致病范围 ≥50" in item["what"]
 
 
+def test_aff2_names_its_grey_zone_and_premutation_and_says_why_confirming_matters():
+    ranges = ("normal <=30 (normal); intermediate 31-60 (intermediate (grey zone)); intermediate 61-200 (premutation); "
+              "full >=201 (full mutation)")
+    item = report._repeat_item(expanded("AFF2", inheritance="XL", ranges=ranges))
+    assert "FRAXE" in item["title"] and not item["sensitive"] and item["confidence"] == "hint"
+    assert "正常范围 ≤30；灰区 31 到 60；前突变 61 到 200；全突变 ≥201" in item["what"]
+    assert "PCR" in item["todo"] and "生育" in item["todo"]
+
+
 def test_one_expanded_allele_of_a_recessive_locus_is_possible_carrier_status_and_stays_out_of_the_top_list():
     item = report._repeat_item(expanded("FXN", inheritance="AR"))
     assert "可能是携带者" in item["title"] and "只有一个变长是携带者" in item["what"]
@@ -1711,6 +1720,80 @@ def test_without_splice_predictions_the_page_says_splicing_was_not_assessed(con,
     assert "剪接预测没有运行" in r["blind_spots"][-1]["text"]
 
 
+# --- in-frame leads (candidates kind inframe) ----------------------------------------------------------
+
+
+def _leads_run_details(con, details: dict) -> None:
+    _table(con, "sources", [{"name": f"candidates_{S}", "kind": "analysis", "version": "v1",
+                             "details": json.dumps(details)}])  # fmt: skip
+
+
+INFRAME_RUN = {"splice": {"assessed": True, "min_score": 0.2, "max_tier": "look"},
+               "inframe": {"assessed": True, "max_tier": "look", "tandem_repeats_present": True}}
+
+
+def test_an_inframe_lead_says_what_changes_and_never_calls_it_harmful(con):
+    _table(con, "candidates", [
+        cand(tier="look", kind="inframe", consequence="inframe_deletion", ref="CAGGAGG", alt="C", inframe_change="deletion",
+             inframe_aa=2, in_tandem_repeat=False, reasons=["inframe_change:deletion:2"]),
+        cand(tier="look", pos=200, gene="GZ", kind="inframe", consequence="stop_lost", inframe_change="stop_lost",
+             inframe_aa=None, in_tandem_repeat=None, reasons=["inframe_change:stop_lost"]),
+    ])  # fmt: skip
+    _leads_run_details(con, INFRAME_RUN)
+    r = build_report(con, S)
+    dele, stop = r["leads"]["items"]
+    assert {i["confidence"] for i in r["leads"]["items"]} == {"hint"} and r["summary"]["top"] == []  # look: no top list
+    assert "改变蛋白质长度" in dele["title"] and "少掉 2 个氨基酸" in dele["what"] and "不移码" in dele["what"]
+    assert "是否有害没有定论" in dele["what"] and "“有害”只是预测" not in dele["what"]  # nothing predicted it harmful
+    assert "ACMG" in dele["what"] and "一到几个" in dele["what"] and "没有可靠的预测" in dele["sure"]
+    assert "蛋白质功能实验" in dele["todo"] and "RNA" not in dele["todo"]
+    assert dele["facts"]["inframe_change"] == "deletion" and dele["facts"]["inframe_aa"] == 2
+    assert "终止密码子" in stop["what"]
+    scope, spot = r["leads"]["scope"], r["blind_spots"][-1]["text"]
+    assert "改变蛋白质长度、但不打乱读码的插入缺失" in scope and "复杂插入缺失没有评估" in scope
+    assert "不改变读码的插入缺失" not in scope and "值得留意的线索" in scope
+    assert "改变蛋白质长度、但不打乱读码的插入缺失也列了出来" in spot and r["leads"]["inframe"]["assessed"] is True
+    used = {m.group(1) for m in TERM_RE.finditer(_all_text(r["leads"]))}
+    assert used <= set(glossary())
+    with i18n.use_lang("en"):
+        en = build_report(con, S)
+    d_en = en["leads"]["items"][0]
+    assert "would remove 2 amino acids" in d_en["what"] and "whether it is harmful is not settled" in d_en["what"]
+    assert "changes the protein's length" in d_en["title"] and "laboratory test of the protein's function" in d_en["todo"]
+    assert "were looked at too" in en["leads"]["scope"] and "listed too" in en["blind_spots"][-1]["text"]
+    assert [(pth, t[:60]) for pth, t in _strings(en["leads"]) if i18n.has_cjk(t) and tuple(pth) not in DATA_FIELDS] == []
+
+
+def test_the_inframe_caveats_name_each_demotion():
+    item = report._lead_item(cand(tier="weak", kind="inframe", consequence="inframe_insertion", ref="C", alt="CAGG",
+                                  inframe_change="insertion", inframe_aa=1, in_tandem_repeat=True,
+                                  reasons=["inframe_change:insertion:1", "inframe_repeat", "inframe_terminal:last_exon",
+                                           "inframe_insertion", "inframe_non_canonical_only:1/3"]))  # fmt: skip
+    caveats = " ".join(item["caveats"])
+    assert "十个里有九个被判为良性" in caveats and "最后一个[[exon|外显子]]" in caveats
+    assert "插入被判为良性的比例比缺失高" in caveats and "次要版本" in caveats
+    assert "多加 1 个氨基酸" in item["what"]
+    unknown = report._lead_item(cand(tier="weak", kind="inframe", inframe_change="deletion", inframe_aa=1,
+                                     reasons=["inframe_repeat_unknown"]))  # fmt: skip
+    assert any("没有重复序列的数据" in c for c in unknown["caveats"])
+    with i18n.use_lang("en"):
+        en = report._lead_item(cand(tier="weak", kind="inframe", inframe_change="deletion", inframe_aa=1,
+                                    reasons=["inframe_repeat"]))  # fmt: skip
+    assert "nine in ten of those in repeated sequence" in en["caveats"][0] and "1 amino acid " in en["what"]
+
+
+def test_a_leads_run_from_before_the_inframe_rule_says_inframe_changes_were_not_assessed(con):
+    _table(con, "candidates", [cand(tier="look")])
+    _leads_run_details(con, {"splice": INFRAME_RUN["splice"]})
+    r = build_report(con, S)
+    assert "不改变读码的插入缺失和大片段变化都不在其中" in r["leads"]["scope"]
+    assert r["leads"]["inframe"] is None and "不改变读码的插入缺失没有评估" in r["blind_spots"][-1]["text"]
+    with i18n.use_lang("en"):
+        en = build_report(con, S)
+    assert "insertions and deletions that keep the reading frame" in en["leads"]["scope"]
+    assert "keep the reading frame were not assessed" in en["blind_spots"][-1]["text"]
+
+
 # --------------------------------------------------------------------------- two languages (Chinese and English)
 
 
@@ -1940,7 +2023,7 @@ def test_the_english_report_keeps_what_each_answer_must_say(con):
     pd = next(i for i in r["health"]["items"] if i["id"] == "reads:gba1_pd")
     assert pd["sensitive"] and "never get Parkinson's disease" in pd["what"] and "needs nothing from you" in pd["todo"]
     cnbp = next(i for i in r["repeats"]["items"] if i["facts"]["locus"] == "CNBP")
-    assert "at least 60 repeats" in cnbp["what"] and "90" not in cnbp["what"].replace("9,327", "")
+    assert "at least 60 repeats" in cnbp["what"] and "90" not in cnbp["what"].replace("9,652", "")
     assert "clinical laboratory" in cnbp["todo"]
     assert "compound heterozygous" not in text.lower()
     assert "province" not in json.dumps(r["ancestry"]).lower()  # the ancestry wording names no province

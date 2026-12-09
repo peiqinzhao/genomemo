@@ -73,9 +73,9 @@ NOT_SEEN_ZH = {
     "repeat_sizing": ("很长的[[repeat|重复序列]]从短读长数据量不准（比读段还长的只能说“至少多少次”），也可能整个漏掉",
                       ("A very long [[repeat|repeat sequence]] cannot be measured accurately from short-read data (one "
                       "longer than a read can only be given as \"at least so many\" repeats), and it can be missed entirely")),
-    "repeat_not_assessed": ("与这种病有关的[[repeat|重复序列]]（FRAXE）没有评估：本项目没有整理它的正常和致病长度范围",
-                            ("The [[repeat|repeat sequence]] linked to this condition (FRAXE) was not assessed: this project "
-                            "has not compiled its normal and disease-causing length ranges")),
+    "repeat_not_assessed": ("与这种病有关的[[repeat|重复序列]]没有评估：本项目没有整理它的正常和致病长度范围",
+                            ("The [[repeat|repeat sequence]] linked to this condition was not assessed: this project has "
+                            "not compiled its normal and disease-causing length ranges")),
     "near_identical_copy": ("基因的一部分与另一个几乎相同的拷贝（[[pseudogene|假基因]]）很像，短读长测序不一定分得开",
                             ("Part of the gene closely resembles another, almost identical copy (a [[pseudogene|pseudogene]]), "
                             "and short-read sequencing cannot always tell them apart")),
@@ -136,6 +136,15 @@ FMR1_PREMUTATION = (  # panels/repeats.yaml, FMR1 notes and sources
      "into a full mutation, and the longer it is, the more likely that is: for an allele of more than 100 repeats, the "
      "chance that it becomes a full mutation when passed on is over 98% (EMQN 2015, PMID 25227148). A premutation passed "
      "on by a father does not become a full mutation (GeneReviews, PMID 20301558)."),
+)
+AFF2_PREMUTATION = (  # panels/repeats.yaml, AFF2 notes and sources
+    ("FRAXE 型智力障碍与全突变（超过 200 次并且甲基化）有关；读过的来源没有描述前突变携带者本人会因此得什么病。"
+     "它传给孩子时可能变长也可能变短，母亲和父亲传下去都一样不稳定（Knight 1993，PMID 8334699），这一点与 FMR1 不同；"
+     "前突变变成全突变的可能有多大，读过的来源都没有给出数字。"),
+    ("FRAXE intellectual disability goes with the full mutation (more than 200 repeats, methylated); the sources "
+     "read describe no condition that a premutation causes in the person who carries it. When it is passed on to a "
+     "child it may grow or shrink, and it is as unstable from a father as from a mother (Knight 1993, PMID 8334699), "
+     "unlike FMR1; none of the sources read gives a number for the chance that a premutation becomes a full mutation."),
 )
 REPORT_LINE = ("按 ACMG 推荐的 {n} 个基因逐个看过：{parts}。逐个基因的结果、覆盖程度和看不到的变异类型在“临床发现”页的携带者筛查一节。",
                ("Each of the {n} genes that ACMG recommends was looked at in turn: {parts}. The result for each gene, how "
@@ -275,7 +284,7 @@ def gene_note(r: dict[str, Any], command: str) -> str:
         elif level == "partial" and pattern == "nothing_found":
             base += T("但这个基因只有一部分测得到，所以把握较低。",
                       " But only part of this gene could be measured, so the confidence is lower.")
-        elif level == "partial" and r["gene"] in ("HBA1", "HBA2", "GBA1", "FXN"):
+        elif level == "partial" and r["gene"] in _vcf_also_counts():
             base += T("基因内的小变异只有一部分测得到。", " Small variants inside the gene could be measured over only part of it.")
         if "sex_unknown" in reasons:
             base += T("没有登记性别，X 连锁基因的结果只能当作线索。",
@@ -284,6 +293,10 @@ def gene_note(r: dict[str, Any], command: str) -> str:
     # not_assessable
     if pattern == "module_not_run":
         cmd = _module_command(module, command)
+        if "locus_not_in_run" in reasons:
+            return T(f"这个基因的重复序列要从原始测序读段量（{cmd}），这一步运行时它还不在重复序列目录里：重新运行这一步。不是“没有”。",
+                     f"This gene's repeat has to be measured from the raw sequencing reads ({cmd}); when that step ran, "
+                     "the repeat was not yet in its catalogue: run the step again. This does not mean \"none\".")  # fmt: skip
         return T(f"这个基因要从原始测序读段判断（{cmd}），这一步还没有运行，需要原始测序读段（CRAM）。不是“没有”。",
                  f"This gene has to be read from the raw sequencing reads ({cmd}); that step has not been run yet and "
                  "needs the raw sequencing reads (CRAM). This does not mean \"none\".")  # fmt: skip
@@ -311,6 +324,12 @@ def gene_note(r: dict[str, Any], command: str) -> str:
         return T("临床筛查（genomemo screen）还没有为这个样本运行。",
                  "The clinical screen (genomemo screen) has not been run for this sample yet.")
     return T("无法评估。不是“没有”。", "Could not be assessed. This does not mean \"none\".")
+
+
+def _vcf_also_counts() -> set[str]:
+    from .carrier import VCF_ALSO_COUNTS
+
+    return VCF_ALSO_COUNTS
 
 
 def _module_command(module: str | None, command: str) -> str:
@@ -436,7 +455,12 @@ def cards(con, sample: str, rows: list[dict[str, Any]], command: str) -> list[di
                 continue
             item = {**item, "id": f"carrier:{key}", "sensitive": bool(item.get("sensitive") or r.get("sensitive")),
                     "caveats": list(item.get("caveats") or [])}  # fmt: skip
-            if e.get("pattern") == "premutation":  # FMR1, a woman, an allele sized in 55-200 (panels/repeats.yaml)
+            if e.get("pattern") == "premutation" and r["gene"] == "AFF2":  # a woman, an allele sized in 61-200
+                item["title"] = T("AFF2：一个等位基因的重复次数在前突变范围：FRAXE 型智力障碍的[[carrier|携带者]]，需要确认",
+                                  "AFF2: one allele's repeat count is in the premutation range: [[carrier|carrier]] of "
+                                  "FRAXE intellectual disability, to be confirmed")  # fmt: skip
+                item["caveats"].insert(0, T(*AFF2_PREMUTATION))
+            elif e.get("pattern") == "premutation":  # FMR1, a woman, an allele sized in 55-200 (panels/repeats.yaml)
                 item["title"] = T("FMR1：一个等位基因的重复次数在前突变范围：脆性 X 综合征的[[carrier|携带者]]，需要确认",
                                   "FMR1: one allele's repeat count is in the premutation range: [[carrier|carrier]] of "
                                   "fragile X syndrome, to be confirmed")  # fmt: skip

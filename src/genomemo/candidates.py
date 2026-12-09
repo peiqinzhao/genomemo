@@ -15,11 +15,13 @@ Rules (each row records why it landed where it did, as codes in `reasons[]`)
                GENCODE-basic, non-readthrough transcript (`csq_all`); or missense that
                AlphaMissense classes likely_pathogenic (score > 0.564), on the transcript it
                scored where Ensembl still has it; or (kind 'splice') a SpliceAI prediction near an
-               exon junction, see "splice" below. Inframe indels, regulatory variants, and
-               splicing beyond what "splice" reads (deep intronic, exonic outside the coding
-               sequence, single-exon genes; all of it when `splice_pred` is missing) are not
-               assessed. `kind` is 'lof' unless the LoF is only on a minor transcript while the
-               canonical one carries an AlphaMissense-pathogenic missense.
+               exon junction, see "splice" below; or (kind 'inframe') a change of the protein's length
+               that keeps the reading frame, see "inframe" below. In-frame changes that replace bases
+               and change the length at once ("delins": bcftools csq does not name them in-frame),
+               regulatory variants, and splicing beyond what "splice" reads (deep intronic, exonic
+               outside the coding sequence, single-exon genes; all of it when `splice_pred` is
+               missing) are not assessed. `kind` is 'lof' unless the LoF is only on a minor
+               transcript while the canonical one carries an AlphaMissense-pathogenic missense.
   chrM         left out: the frequency table holds no mitochondrial allele (every one would look
                "never seen"), and a chrM call is a share of reads, not one of two copies. Mitochondrial
                variants are read by `genomemo mito run`.
@@ -85,10 +87,12 @@ tier (levels: lead 3, look 2, weak 1)
                    quality rule cannot see these: the call passes it. Measured below
                  ClinVar benign / likely benign with 0 stars
                  kind splice: an insertion or deletion (splice_indel); see "splice" below
+                 kind inframe: a repeat stretch, the ends of the protein, an insertion, a minor
+                   transcript only; see "inframe" below
   lead      worth bringing to a clinical geneticist: biallelic LoF in a recessive gene, or a
             single LoF in a gene where loss of one copy is an established cause, no caveat
-  look      plausible but weaker: missense, splice prediction (never higher), phase unknown,
-            mechanism only supported, one caveat
+  look      plausible but weaker: missense, splice prediction (never higher), in-frame change
+            (never higher), phase unknown, mechanism only supported, one caveat
   carrier   one copy in a recessive gene: no expected effect on the carrier's own health
   check     the call itself is low quality; confirm before reading anything into it
   weak      kept for completeness; the evidence argues against or is thin. Hidden by default.
@@ -167,6 +171,76 @@ data/results/splice_validation/)
     scope, all scored, 13 minutes with two processes; then `candidates run`): 6 to 11 splice rows per person, every
     count inside the ranges above, none above tier look, and no row of another kind changed in any column.
   No genome here has an RNA test: whether any flagged allele changes splicing in these people is not known.
+
+inframe (kind 'inframe'; ACMG/AMP 2015, Richards et al., PMID 25741868: PM4, a length change in a non-repeat region or a
+stop loss, moderate evidence; BP3, an in-frame change in a repeat without known function, supporting benign)
+  gathered  a carried allele that bcftools csq calls inframe_deletion, inframe_insertion, inframe_altering or stop_lost
+            (INFRAME_TERMS) on a protein-coding, GENCODE-basic, non-readthrough transcript (`csq_all`). An allele that is
+            already a LoF, missense or splice row of the same gene keeps that kind (`details.inframe.n_left_to_other_kind`:
+            mostly an allele that is in-frame on one transcript and a frameshift, a start loss or a splice-site change on
+            another). The row shows the canonical transcript when the change is in-frame there.
+  rules     every rule above, unchanged: ClinVar, frequency, pattern, quality, the general demotions. The base level is the
+            missense one (2 for every pattern but carrier): no predictor of an in-frame change's effect is used, and
+            the length change is moderate evidence at best.
+  cap       level 2 at most (look). Under PM4 alone an in-frame change is one moderate criterion; in the Bayesian
+            reading of the ACMG rules (Tavtigian et al. 2018, PMID 29300386) that is odds of pathogenicity of about
+            4.3, below the strong (18.7) that a LoF reading carries. Nothing measured here supports lead.
+  demotions one level each (INFRAME demotions, on top of the general ones):
+              inframe_repeat            an insertion or deletion whose stretch (the anchor base to the base after the
+                                        change) touches GIAB's tandem repeats and homopolymers (table `tandem_repeats`);
+                                        inframe_repeat_unknown when that table is missing (nothing can be ruled out)
+              inframe_terminal          the last exon of a multi-exon transcript (:last_exon) or the first 10% of the
+                                        protein (:start:<share>); not for a stop loss, which is at the end by definition
+              inframe_insertion         an insertion (amino acids added) rather than a deletion
+              inframe_non_canonical_only:k/n  in-frame on minor transcripts only
+            A stop loss by a changed base takes neither the repeat nor the position rule. So tier look needs a deletion
+            (or a stop loss) outside every repeat stretch, away from the last exon and the first tenth of the protein, on
+            the canonical transcript, rare enough for its pattern (<= 1e-4 for a dominant reading), and none of the
+            general demotions; the rest is weak, and one copy in a recessive gene is carrier (weak with any demotion).
+            Gene constraint (LOEUF, missense Z, ClinGen HI) is not read: it did not separate the classes (below).
+  not assessed  in-frame "delins" (REF and ALT both longer than one base, counted in `details.inframe.n_delins_not_
+            assessed` for rare alleles over a disease gene's canonical coding sequence; none in the four registered
+            genomes), in-frame changes in genes without a GenCC disease, chrM. `details.inframe` counts each sample's
+            in-frame alleles (all, rare in a disease gene), what was left to another kind and why the rest was set aside.
+  Wording: every in-frame row is 仅是线索; no row says the change is harmful, only that it changes the protein's length.
+
+Why these rules (ClinVar in the lake; scripts and tables under data/results/inframe_validation/)
+  * Set: ClinVar P / LP / P/LP against B / LB / B/LB, two stars and up, in-frame by bcftools csq on such a transcript
+    (the same annotation run as `csq_all`, on every ClinVar allele with an in-frame length change), with no LoF term on
+    any transcript of the gene; one row per allele. 924 P/LP and 1,486 B/LB; at <= 1% (the recessive cut-off) 923 and
+    1,105, in 465 genes each side. clinvar_metrics.tsv / .json, analyze_clinvar.py; one star and up in *_stars1.*.
+  * Repeat (rare, <= 1%): inside GIAB's tandem repeats and homopolymers 76 of 923 P/LP (8.2%) against 833 of 1,105 B/LB
+    (75.4%), likelihood ratio 0.11 (0.12 with at most three alleles per gene and class). Counting copies of the
+    repeating unit in the FASTA separates less well (4 copies or more: 0.08 but only 30 P/LP; 3 or more: 0.27), so
+    the GIAB file is read, not the FASTA.
+  * Outside the repeats, canonical transcript, rare (844 P/LP, 243 B/LB): last exon or first 10% of the protein 140
+    (16.6%) against 106 (43.6%), ratio 0.38; insertion 83 (9.8%) against 58 (23.9%), 0.41; at <= 1e-4 (798 / 55): 0.37
+    and 0.39. The last 10% of the protein did not separate (0.58 rare, 0.66 very rare; adjusted odds ratio 1.08, 95%
+    interval 0.50-2.33) and is not used. In-frame on minor transcripts only: 3 P/LP against 67 B/LB (0.05).
+    Adjusted odds ratios (logistic, the same 1,087 alleles): insertion 0.37 (0.19-0.73), last exon 0.24 (0.12-0.48),
+    first 10% 0.31 (0.14-0.65).
+  * Not used, measured: length (3 bases 1.6, 6-12 bases 0.5, 15 or more 0.8 over all rare; 1.8 outside repeats, a
+    possible promotion left out on 19 benign alleles), ClinGen HI 3 (0.96), LOEUF < 0.45 (0.53: reversed, an effect
+    of which genes ClinVar's benign in-frame alleles come from), missense Z >= 3.09 (0.88).
+  * The rule as a whole, rare indels: no in-frame demotion for 635 of 923 P/LP (69%) and 112 of 1,105 B/LB (10%),
+    ratio 6.8 kept and 0.35 demoted; at <= 1e-4, 602 of 873 against 22 of 216. Stop losses by one base: 52 of 53 P/LP
+    kept against 17 of 30 B/LB rare, 51 of 52 against 0 of 6 at <= 1e-4 (3 P/LP and no B/LB lie in a repeat stretch,
+    which is why the repeat rule leaves them alone).
+  * Bias: ClinVar's benign in-frame alleles are mostly common repeat-length changes, and submitters use BS1, BP3 and PM4
+    themselves, so the repeat and frequency ratios are partly circular and larger than in an unselected genome; the
+    shares are ClinVar's mix, not a chance that a given allele is pathogenic. Outside the repeats only 243 rare benign
+    alleles remain, so those ratios carry wide intervals. What the measurement does support: an in-frame change in a
+    repeat stretch, near the ends of the protein or adding amino acids is, in ClinVar, mostly benign.
+  * Burden: six genomes (the four registered samples and two public parents of one). Through these rules 1 to 6
+    in-frame rows per person (median 2): lead 0, look 0, carrier 0 to 1, check 0 to 3, weak 0 to 3. For the four
+    registered samples `run_candidates` itself, with the rows of the other kinds compared with the previous rules:
+    none missing, none with a changed tier, the same exclusion and splice counts (one row of one sample once showed a
+    different consequence text, a tie in the transcript order of `gather` that is not new). For the parents the
+    gather functions and `evaluate` with the same precedence, without callable regions or read-backed phase.
+    burden_rule_tiers.tsv, burden_rule.json, before_after.json, burden_rule.py. Then the real run for the four registered
+    samples (`candidates run` with the table `tandem_repeats`): the same in-frame rows by tier as the emulation (none at
+    look or lead), and no in-frame "delins" in any of them.
+  No genome here has a functional test or family data for any in-frame allele: whether any of them matters is not known.
 """
 
 from __future__ import annotations
@@ -212,9 +286,16 @@ TIER_MEANING = {
 }  # fmt: skip
 LEVEL_TIER = {3: "lead", 2: "look", 1: "weak"}
 RECESSIVE_PATTERNS = ("biallelic", "two_hits_phase_unknown", "carrier")
-KIND_ORDER = ["lof", "missense", "splice"]
+KIND_ORDER = ["lof", "missense", "splice", "inframe"]
 SPLICE_MIN = 0.2  # SpliceAI raw delta score that makes a splice row (see "splice" in the docstring)
 SPLICE_MAX_LEVEL = 2  # a splice prediction alone never reaches tier lead
+# In-frame changes of the protein's length (see "inframe" in the docstring): bcftools csq's names on csq_all.
+INFRAME_TERMS = ["inframe_insertion", "inframe_deletion", "inframe_altering", "stop_lost"]
+INFRAME_MAX_LEVEL = 2  # no predictor for this kind: never above tier look
+INFRAME_START_FRACTION = 0.10  # an in-frame change in the first 10% of the protein loses a level (measured)
+INFRAME_FIELDS = ["inframe_change", "inframe_aa", "in_tandem_repeat"]
+# A row takes as second hits only the rows of kinds read before its own, so adding a kind never changes another row.
+SOURCE_RANK = {"candidate": 0, "clinvar_plp": 0, "splice": 1, "inframe": 2}
 
 
 # --------------------------------------------------------------------------- gathering
@@ -393,6 +474,80 @@ def gather_splice(con, sample: str) -> list[dict[str, Any]]:
     )
 
 
+def gather_inframe(con, sample: str) -> list[dict[str, Any]]:
+    """Carried alleles that change the protein's length without shifting the reading frame (INFRAME_TERMS on a
+    protein-coding, GENCODE-basic, non-readthrough transcript of `csq_all`), per gene, with the same context columns as
+    `gather`, the transcript row to show (`inframe_row`: canonical first) and `in_tandem_repeat` (True | False, None
+    when the table `tandem_repeats` is missing). The caller drops alleles that are already a row of another kind."""
+    terms = "[" + ", ".join(f"'{t}'" for t in INFRAME_TERMS) + "]"
+    dosage = _optional(con, "gene_dosage", "gene VARCHAR, hi_score INTEGER, ts_score INTEGER")
+    constraint = _optional(con, "gene_constraint", "gene_id VARCHAR, loeuf DOUBLE, pli DOUBLE, mis_z DOUBLE")
+    hard = _optional(con, "hard_to_map", "chrom VARCHAR, start_pos INTEGER, end_pos INTEGER, kind VARCHAR")
+    # the anchor base through the base after the change: an insertion sits between pos and pos + 1
+    repeat = ("(SELECT count(*) > 0 FROM tandem_repeats t WHERE t.chrom = p.chrom AND t.start_pos <= p.pos + length(p.ref) "
+              "AND t.end_pos >= p.pos)") if has_table(con, "tandem_repeats") else "NULL::BOOLEAN"  # fmt: skip
+    have = {t: {r[0] for r in con.execute(f'DESCRIBE "{t}"').fetchall()} for t in ("freq", "clinvar")}
+
+    def col(alias: str, table: str, name: str, typ: str, as_: str) -> str:
+        return f"{alias}.{name} AS {as_}" if name in have[table] else f"NULL::{typ} AS {as_}"
+
+    optional_cols = ", ".join([
+        col("f", "freq", "nhomalt", "DOUBLE", "nhomalt_gnomad"),
+        col("f", "freq", "filter_exomes", "VARCHAR", "gnomad_filter_exomes"),
+        col("f", "freq", "filter_genomes", "VARCHAR", "gnomad_filter_genomes"),
+        col("v", "clinvar", "review_status", "VARCHAR", "clinvar_review_status"),
+        col("v", "clinvar", "clnsigconf", "VARCHAR", "clinvar_clnsigconf"),
+        col("v", "clinvar", "conflicting_with_plp", "BOOLEAN", "clinvar_conflicting_with_plp"),
+    ])
+    return _rows(
+        con,
+        f"""
+        WITH mine AS (SELECT * FROM calls WHERE sample = $sample AND chrom <> 'chrM'),
+        q AS (
+          SELECT q.*, q.is_canonical OR q.is_mane_select AS is_main,
+                 list_has_any(string_split(q.consequence, '&'), {terms}) AS is_inframe_tx
+          FROM csq_all q SEMI JOIN mine m USING (chrom, pos, ref, alt)
+          WHERE q.biotype = 'protein_coding' AND q.is_basic AND NOT q.is_readthrough
+        ),
+        p AS (
+          SELECT chrom, pos, ref, alt, gene, any_value(gene_id) AS gene_id,
+                 bool_or(is_inframe_tx AND is_main) AS inframe_on_canonical,
+                 count(DISTINCT transcript_id) FILTER (WHERE is_inframe_tx) AS n_tx_inframe,
+                 max(n_coding_tx_spanning) AS n_coding_tx_spanning,
+                 first(struct_pack(transcript_id, consequence, aa_change, dna_change, exon_rank, n_exons, protein_pos,
+                                   protein_length, is_main)
+                       ORDER BY is_inframe_tx DESC, is_main DESC, is_mane_plus_clinical DESC, coalesce(tsl, 9),
+                                transcript_id, consequence, aa_change) AS inframe_row,
+                 first(consequence ORDER BY transcript_id, consequence) FILTER (WHERE is_main) AS consequence_canonical
+          FROM q GROUP BY chrom, pos, ref, alt, gene
+          HAVING bool_or(is_inframe_tx)
+        )
+        SELECT p.*, true AS is_inframe, {repeat} AS in_tandem_repeat,
+               c.vtype, c.zygosity, c.gt, c.phased, c.ps, c.dp, c.gq, c.vaf, c.filter, c.in_callable,
+               f.af AS af_gnomad, CASE WHEN f.an_eas >= {MIN_AN_EAS} THEN f.af_eas END AS af_gnomad_eas,
+               f.an_eas AS an_gnomad_eas, f.af_wbbc, {optional_cols},
+               v.sig AS clinvar_sig, v.stars AS clinvar_stars,
+               v.variation_id AS clinvar_variation_id, v.rsid, v.conditions AS clinvar_conditions,
+               coalesce(v.is_plp, false) AS clinvar_is_plp,
+               m.moi_set, coalesce(m.in_acmg_sf, false) AS in_acmg_sf,
+               d.hi_score, d.ts_score, k.loeuf, k.pli, k.mis_z,
+               (SELECT list(DISTINCT h.kind ORDER BY h.kind) FROM {hard} h
+                WHERE h.chrom = p.chrom AND h.start_pos <= p.pos + length(p.ref) - 1 AND h.end_pos >= p.pos) AS hard_to_map,
+               (SELECT list(DISTINCT g.disease ORDER BY g.disease) FROM gene_disease g
+                WHERE g.gene = p.gene AND g.classification IN ('Definitive', 'Strong', 'Moderate')) AS diseases
+        FROM p
+        JOIN mine c USING (chrom, pos, ref, alt)
+        LEFT JOIN freq f USING (chrom, pos, ref, alt)
+        LEFT JOIN clinvar v USING (chrom, pos, ref, alt)
+        LEFT JOIN gene_moi m ON m.gene = p.gene
+        LEFT JOIN {dosage} d ON d.gene = p.gene
+        LEFT JOIN {constraint} k ON k.gene_id = p.gene_id
+        ORDER BY chrom_rank(chrom), pos, ref, alt, gene
+        """,
+        {"sample": sample},
+    )
+
+
 def _screen_plp_hits(con, sample: str) -> list[dict[str, Any]]:
     """ClinVar P/LP alleles the screen found for this sample (not common), as possible second hits."""
     if not has_table(con, "findings"):
@@ -493,6 +648,57 @@ def splice_demotions(row: dict[str, Any]) -> tuple[int, list[str]]:
     return 0, []
 
 
+def inframe_change(row: dict[str, Any]) -> tuple[str, int | None]:
+    """What an in-frame row does to the protein: ('deletion' | 'insertion', amino acids removed / added), ('stop_lost',
+    None: the stop codon is gone and the protein runs on into the next one), or ('other', None)."""
+    terms = set(((row.get("inframe_row") or {}).get("consequence") or "").split("&"))
+    ref, alt = row.get("ref") or "", row.get("alt") or ""
+    if "stop_lost" in terms:
+        return "stop_lost", None
+    if len(ref) > len(alt) and (len(ref) - len(alt)) % 3 == 0:
+        return "deletion", (len(ref) - len(alt)) // 3
+    if len(alt) > len(ref) and (len(alt) - len(ref)) % 3 == 0:
+        return "insertion", (len(alt) - len(ref)) // 3
+    return "other", None
+
+
+def inframe_reasons(row: dict[str, Any]) -> list[str]:
+    """What the change does, as a reason code (inframe_change:deletion:2, inframe_change:insertion:1,
+    inframe_change:stop_lost)."""
+    change, n = inframe_change(row)
+    return [f"inframe_change:{change}" + (f":{n}" if n is not None else "")]
+
+
+def inframe_demotions(row: dict[str, Any]) -> tuple[int, list[str]]:
+    """Levels taken off an in-frame row for what the ClinVar measurement showed to lean benign (see "inframe" in the
+    docstring), one each: an insertion or deletion in a tandem repeat or homopolymer stretch (or no `tandem_repeats`
+    table, so one cannot be ruled out), the last exon of a multi-exon transcript or the first 10% of the protein, an
+    insertion, an in-frame change on non-canonical transcripts only. The repeat rule reads insertions and deletions
+    only (a stop loss by a changed base keeps its level there), and a stop loss, at the end of the protein by
+    definition, does not take the position rule."""
+    n, why = 0, []
+    shown = row.get("inframe_row") or {}
+    change, _ = inframe_change(row)
+    indel = len(row.get("ref") or "") != len(row.get("alt") or "")
+    if indel and row.get("in_tandem_repeat") is None:
+        n, why = n + 1, [*why, "inframe_repeat_unknown"]
+    elif indel and row.get("in_tandem_repeat"):
+        n, why = n + 1, [*why, "inframe_repeat"]
+    if change != "stop_lost":
+        n_exons, rank = shown.get("n_exons"), shown.get("exon_rank")
+        pos, length = shown.get("protein_pos"), shown.get("protein_length")
+        frac = pos / length if pos and length else None
+        if n_exons and n_exons > 1 and rank == n_exons:
+            n, why = n + 1, [*why, "inframe_terminal:last_exon"]
+        elif frac is not None and frac < INFRAME_START_FRACTION:
+            n, why = n + 1, [*why, f"inframe_terminal:start:{frac:.0%}"]
+    if change == "insertion":
+        n, why = n + 1, [*why, "inframe_insertion"]
+    if not row.get("inframe_on_canonical"):
+        n, why = n + 1, [*why, f"inframe_non_canonical_only:{row.get('n_tx_inframe') or 0}/{row.get('n_coding_tx_spanning') or 0}"]
+    return n, why
+
+
 def lof_mechanism(hi: int | None, loeuf: float | None) -> tuple[int, list[str]]:
     """The `mechanism` rule of the docstring: how well losing one copy of the gene is known to cause disease, as
     (level 3 established | 2 some evidence or constrained | 1 otherwise, reason codes). Shared with sv_leads, which
@@ -532,6 +738,8 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
     am_lp = am is not None and am > AM_LIKELY_PATHOGENIC
     if row.get("is_splice"):
         kind = "splice"  # gathered by gather_splice: neither a LoF nor an AlphaMissense-pathogenic missense in this gene
+    elif row.get("is_inframe"):
+        kind = "inframe"  # gathered by gather_inframe: no row of another kind in this gene
     else:
         kind = "lof" if row.get("any_lof") and (lof_main or not am_lp) else "missense"
     on_x = row.get("chrom") == "chrX"
@@ -606,6 +814,9 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
     if kind == "splice":
         level = min(level, SPLICE_MAX_LEVEL)
         reasons += splice_reasons(row)
+    if kind == "inframe":
+        level = min(level, INFRAME_MAX_LEVEL)
+        reasons += inframe_reasons(row)
     if kind == "missense":
         if row.get("mis_z") is not None and row["mis_z"] >= MIS_Z_CONSTRAINED:
             reasons.append(f"missense_constrained_gene:mis_z={row['mis_z']:.1f}")
@@ -650,6 +861,10 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         n, why = splice_demotions(row)
         demote += n
         reasons += why
+    if kind == "inframe":
+        n, why = inframe_demotions(row)
+        demote += n
+        reasons += why
     if row.get("clinvar_sig") in BENIGN:
         demote += 1
         reasons.append("clinvar_benign_no_criteria")
@@ -674,8 +889,11 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
     elif kind == "splice":
         shown = {"transcript_id": row.get("splice_transcript"), "consequence": row.get("consequence_canonical"),
                  "aa_change": row.get("splice_aa_change"), "is_main": True}
+    elif kind == "inframe":
+        shown = row.get("inframe_row") or {}
     else:
         shown = chosen
+    change, n_aa = inframe_change(row) if kind == "inframe" else (None, None)
     return {
         **{k: row.get(k) for k in (
             "chrom", "pos", "ref", "alt", "vtype", "gene", "gene_id", "rsid", "zygosity", "gt", "phased", "dp", "gq",
@@ -709,22 +927,37 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         "tier": tier,
         "reasons": reasons,
         **{k: row.get(k) if kind == "splice" else None for k in SPLICE_FIELDS},
+        "inframe_change": change, "inframe_aa": n_aa,
+        "in_tandem_repeat": row.get("in_tandem_repeat") if kind == "inframe" else None,
     }  # fmt: skip
 
 
+def _source(r: dict[str, Any]) -> str:
+    return "splice" if r.get("is_splice") else "inframe" if r.get("is_inframe") else "candidate"
+
+
 def evaluate(rows: list[dict[str, Any]], screen_hits: list[dict[str, Any]],
-             splice_excluded: dict[str, int] | None = None) -> tuple[list[dict], dict[str, int]]:
-    """Apply the rules to gathered rows. Returns (candidates, excluded counts by reason). Splice rows (`is_splice`)
-    count their exclusions in `splice_excluded` when it is given, so the counts of the other kinds stay as they were.
-    A splice row takes the other hits of its gene as second hits; a LoF or missense row never takes a splice row
-    (a prediction of this kind is not allowed to change another row)."""
+             splice_excluded: dict[str, int] | None = None,
+             inframe_excluded: dict[str, int] | None = None) -> tuple[list[dict], dict[str, int]]:
+    """Apply the rules to gathered rows. Returns (candidates, excluded counts by reason). Splice rows (`is_splice`) and
+    in-frame rows (`is_inframe`) count their exclusions in `splice_excluded` / `inframe_excluded` when given, so the
+    counts of the other kinds stay as they were. A row takes as second hits the other hits of its gene of the kinds
+    read before its own (SOURCE_RANK: LoF and missense rows and the screen's P/LP alleles, then splice, then
+    in-frame): a LoF or missense row never takes a splice or in-frame row, a splice row never an in-frame row (a
+    prediction of a later kind is not allowed to change an earlier row)."""
     excluded: dict[str, int] = {}
+    buckets = {"splice": splice_excluded, "inframe": inframe_excluded}
+
+    def count(r: dict[str, Any], why: str) -> None:
+        bucket = buckets.get(_source(r))
+        bucket = excluded if bucket is None else bucket
+        bucket[why] = bucket.get(why, 0) + 1
+
     kept = []
     for r in rows:
         why = exclusion(r)
         if why:
-            bucket = splice_excluded if r.get("is_splice") and splice_excluded is not None else excluded
-            bucket[why] = bucket.get(why, 0) + 1
+            count(r, why)
         else:
             kept.append(r)
     # Hits that can pair up in a recessive gene: candidates rare enough for a recessive reading,
@@ -732,15 +965,16 @@ def evaluate(rows: list[dict[str, Any]], screen_hits: list[dict[str, Any]],
     by_gene: dict[str, list[dict[str, Any]]] = {}
     for r in kept:
         if af_max(r) <= RARE_RECESSIVE:
-            by_gene.setdefault(r["gene"], []).append({**r, "source": "splice" if r.get("is_splice") else "candidate"})
+            by_gene.setdefault(r["gene"], []).append({**r, "source": _source(r)})
     for h in screen_hits:
         by_gene.setdefault(h["gene"], []).append({**h, "source": "clinvar_plp"})
     out = []
     for r in kept:
         key = (r["chrom"], r["pos"], r["ref"], r["alt"])
         seen, others = {key}, []
+        rank = SOURCE_RANK[_source(r)]
         for o in by_gene.get(r["gene"], []):
-            if o["source"] == "splice" and not r.get("is_splice"):
+            if SOURCE_RANK[o["source"]] > rank:
                 continue
             k = (o["chrom"], o["pos"], o["ref"], o["alt"])
             if k not in seen:
@@ -748,8 +982,7 @@ def evaluate(rows: list[dict[str, Any]], screen_hits: list[dict[str, Any]],
                 others.append(o)
         c = classify(r, others)
         if c is None:
-            bucket = splice_excluded if r.get("is_splice") and splice_excluded is not None else excluded
-            bucket["too_common"] = bucket.get("too_common", 0) + 1
+            count(r, "too_common")
             continue
         out.append(c)
     out.sort(key=lambda c: (TIER_ORDER.index(c["tier"]), KIND_ORDER.index(c["kind"]), c["af_max"], c["gene"] or "",
@@ -812,6 +1045,45 @@ def splice_coverage(con, sample: str) -> dict[str, Any]:
             "not_assessed_by_region": scope["not_assessed_by_region"] if scope else dict.fromkeys(NOT_SCORED_REGIONS),
             "n_scored": n_scored, "n_not_scored": len(got) - n_scored, "not_scored_by_reason": not_scored,
             "n_not_in_table": None if want is None else len(want - {tuple(g[:4]) for g in got})}  # fmt: skip
+
+
+def inframe_coverage(con, sample: str, gathered: list[dict[str, Any]], kept: list[dict[str, Any]],
+                     cands: list[dict[str, Any]], excluded: dict[str, int]) -> dict[str, Any]:
+    """How much of this sample's in-frame question was assessed: the alleles `gather_inframe` found (any gene, any
+    frequency), how many of them are rare (<= 1%) in a disease gene, how many were left to a row of another kind, why
+    the rest were set aside, the rows by tier, and how many rare alleles in the coding sequence of a disease gene's
+    canonical transcript change both REF and ALT with an in-frame net change (an in-frame "delins": bcftools csq does not
+    name them in-frame, so they are not assessed; None when the gene models are missing)."""
+    def key(r: dict[str, Any]) -> tuple:
+        return (r["chrom"], r["pos"], r["ref"], r["alt"])
+
+    rare = {key(r) for r in gathered if af_max(r) <= RARE_RECESSIVE and moi_class(set(r.get("moi_set") or []))}
+    delins = None
+    if has_table(con, "cds") and {"symbol", "start_pos", "end_pos"} <= {r[0] for r in con.execute('DESCRIBE "cds"').fetchall()}:
+        delins = con.execute(
+            f"""
+            WITH d AS (
+              SELECT c.chrom, c.pos, c.ref, c.alt FROM calls c
+              WHERE c.sample = ? AND c.chrom <> 'chrM' AND length(c.ref) > 1 AND length(c.alt) > 1
+                AND length(c.ref) <> length(c.alt) AND (length(c.ref) - length(c.alt)) % 3 = 0
+            )
+            SELECT count(DISTINCT (d.chrom, d.pos, d.ref, d.alt)) FROM d
+            JOIN cds x ON x.chrom = d.chrom AND x.start_pos <= d.pos + length(d.ref) - 1 AND x.end_pos >= d.pos
+            JOIN gene_moi m ON m.gene = x.symbol AND len(m.moi_set) > 0
+            LEFT JOIN freq f ON f.chrom = d.chrom AND f.pos = d.pos AND f.ref = d.ref AND f.alt = d.alt
+            WHERE greatest(coalesce(f.af, 0), coalesce(CASE WHEN f.an_eas >= {MIN_AN_EAS} THEN f.af_eas END, 0),
+                           coalesce(f.af_wbbc, 0)) <= {RARE_RECESSIVE}
+            """,
+            [sample],
+        ).fetchone()[0]
+    rows = [c for c in cands if c["kind"] == "inframe"]
+    return {"assessed": True, "terms": INFRAME_TERMS, "max_tier": LEVEL_TIER[INFRAME_MAX_LEVEL],
+            "tandem_repeats_present": has_table(con, "tandem_repeats"),
+            "n_alleles": len({key(r) for r in gathered}), "n_rare_alleles_in_disease_genes": len(rare),
+            "n_left_to_other_kind": len(gathered) - len(kept), "excluded": excluded,
+            "by_tier": {t: sum(c["tier"] == t for c in rows) for t in TIER_ORDER},
+            "n_rows_in_tandem_repeat": sum(1 for c in rows if c.get("in_tandem_repeat")),
+            "n_delins_not_assessed": delins}  # fmt: skip
 
 
 def gene_set_coverage(con, sample: str) -> dict[str, Any] | None:
@@ -878,6 +1150,7 @@ SCHEMA_HINT = {
     "splice_score_masked": pa.float64(), "splice_region": pa.string(), "splice_junction_distance": pa.int32(),
     "splice_junction_side": pa.string(), "splice_tool": pa.string(), "splice_ds_ag": pa.float64(),
     "splice_ds_al": pa.float64(), "splice_ds_dg": pa.float64(), "splice_ds_dl": pa.float64(),
+    "inframe_change": pa.string(), "inframe_aa": pa.int32(), "in_tandem_repeat": pa.bool_(),
 }  # fmt: skip
 
 
@@ -908,22 +1181,31 @@ def run_candidates(sample: str) -> dict[str, Any]:
     splice_rows = [r for r in splice_all if (r["chrom"], r["pos"], r["ref"], r["alt"], r["gene"]) not in taken]
     for r in splice_rows:
         r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
+    # In-frame rows: alleles that change the protein's length without a frameshift and are not already a row of
+    # another kind of the same gene (see "inframe" in the docstring).
+    taken |= {(r["chrom"], r["pos"], r["ref"], r["alt"], r["gene"]) for r in splice_rows}
+    inframe_all = gather_inframe(con, sample)
+    inframe_rows = [r for r in inframe_all if (r["chrom"], r["pos"], r["ref"], r["alt"], r["gene"]) not in taken]
+    for r in inframe_rows:
+        r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
     screen_hits = _screen_plp_hits(con, sample)
-    phasing.attach(con, sample, rows + splice_rows)
+    phasing.attach(con, sample, rows + splice_rows + inframe_rows)
     phasing.attach(con, sample, screen_hits)
     splice_excluded: dict[str, int] = {}
-    cands, excluded = evaluate(rows + splice_rows, screen_hits, splice_excluded)
+    inframe_excluded: dict[str, int] = {}
+    cands, excluded = evaluate(rows + splice_rows + inframe_rows, screen_hits, splice_excluded, inframe_excluded)
     _write(sample, cands)
     by_tier = {t: sum(c["tier"] == t for c in cands) for t in TIER_ORDER}
     n_lof_alleles = len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows if r["any_lof"]})
     n_lof_canonical = len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows if r["lof_on_canonical"]})
     coverage = gene_set_coverage(con, sample)
     inputs = {t: has_table(con, t) for t in ("alphamissense", "gene_dosage", "gene_constraint", "findings", "hard_to_map",
-                                             "splice_pred")}  # fmt: skip
+                                             "splice_pred", "tandem_repeats")}  # fmt: skip
     versions = dict(con.execute(
         "SELECT name, version FROM sources WHERE name IN ('csq_all', 'freq', 'clinvar', 'gencc', 'alphamissense', "
-        "'clingen_dosage', 'gnomad_constraint', 'giab_strat', 'splice_pred')").fetchall()) if has_table(con, "sources") else {}  # fmt: skip
+        "'clingen_dosage', 'gnomad_constraint', 'giab_strat', 'splice_pred', 'tandem_repeats')").fetchall()) if has_table(con, "sources") else {}  # fmt: skip
     splice = splice_coverage(con, sample)
+    inframe = inframe_coverage(con, sample, inframe_all, inframe_rows, cands, inframe_excluded)
     con.close()
     splice.update({
         "min_score": SPLICE_MIN, "max_tier": LEVEL_TIER[SPLICE_MAX_LEVEL],
@@ -935,9 +1217,10 @@ def run_candidates(sample: str) -> dict[str, Any]:
         "by_tier": by_tier, "excluded": excluded, "n_alleles_predicted_damaging": len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows}),
         "n_lof_alleles_any_transcript": n_lof_alleles, "n_lof_alleles_canonical": n_lof_canonical,
         "gene_set_coverage": coverage, "inputs_present": inputs, "input_versions": versions, "splice": splice,
+        "inframe": inframe,
         "rules": {"rare_dominant": RARE_DOMINANT, "rare_recessive": RARE_RECESSIVE, "min_gq": MIN_GQ, "min_dp": MIN_DP,
                   "loeuf_constrained": LOEUF_CONSTRAINED, "am_likely_pathogenic": AM_LIKELY_PATHOGENIC,
-                  "splice_min_score": SPLICE_MIN},
+                  "splice_min_score": SPLICE_MIN, "inframe_start_fraction": INFRAME_START_FRACTION},
     }  # fmt: skip
     db.record_source(f"candidates_{sample}", "analysis", version="candidates v1", source=None, n_rows=len(cands),
                      details=details)  # fmt: skip

@@ -30,7 +30,8 @@ const HARD_GENES: Record<string, string> = {
 // Genes where a disease comes from a repeat that grows (the loci of panels/repeats.yaml). The note is the same for
 // every sample and says nothing about this one's result: most of these loci are sensitive and hidden by default.
 const REPEAT_GENES = new Set(["HTT", "FMR1", "DMPK", "CNBP", "C9orf72", "FXN", "AR", "ATXN1", "ATXN2", "ATXN3", "CACNA1A",
-  "ATXN7", "TBP", "PPP2R2B", "ATXN10", "ATN1", "JPH3", "NOP56", "NOTCH2NLC", "PABPN1", "PHOX2B", "CSTB", "TCF4"]);
+  "ATXN7", "TBP", "PPP2R2B", "ATXN10", "ATN1", "JPH3", "NOP56", "NOTCH2NLC", "PABPN1", "PHOX2B", "CSTB", "TCF4",
+  "AFF2"]);
 
 const PLP = new Set(["P", "LP", "P/LP"]);
 const CLASS_RANK = ["Definitive", "Strong", "Moderate", "Supportive", "Limited"];

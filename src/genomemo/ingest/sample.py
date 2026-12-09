@@ -170,41 +170,90 @@ def ingest_calls(sample: Sample) -> dict:
     return stats
 
 
-def callable_source(sample: Sample) -> tuple[Path, str] | None:
-    """The BED of callable regions to load, and where it comes from: the one named in
-    samples.toml, else the one `genomemo reads callable` computed from the reads."""
-    if sample.callable_bed is not None:
-        return sample.callable_bed, "bed given in samples.toml"
-    from ..reads.callable import built_bed
+READS_ORIGIN = "depth from reads (genomemo reads callable)"
 
-    built = built_bed(sample.id)
-    if built.exists():
-        return built, "depth from reads (genomemo reads callable)"
-    return None
+
+def callable_sources(sample: Sample) -> list[tuple[Path, str, list[str] | None]]:
+    """The BEDs of callable regions to load: (file, where it comes from, the chromosomes taken from it or
+    None for all it holds). In order of preference:
+
+      1. the BED named in samples.toml (it came with the VCF);
+      2. the one `genomemo ingest gvcf` read from the sample's gVCF, when a gVCF is registered;
+      3. the one `genomemo reads callable` computed from the reads: alone, or beside a gVCF for the
+         chromosomes that gVCF has no record on (some pipelines leave chrM out of it).
+
+    Beside a gVCF the reads have a second use, which `ingest_callable` adds: where the person has one copy
+    they settle the blocks that fail on their lowest depth alone (`gvcf.refine_with_reads`).
+
+    A registered gVCF whose regions were never built is an error, not a quiet fall back to the reads:
+    the better source was named, and the reader should know it was not used.
+    """
+    if sample.callable_bed is not None:
+        return [(sample.callable_bed, "bed given in samples.toml", None)]
+    from ..reads.callable import built_bed as reads_bed
+
+    out: list[tuple[Path, str, list[str] | None]] = []
+    missing: list[str] | None = None
+    if sample.gvcf is not None:
+        from . import gvcf
+
+        have = gvcf.built_chroms(sample.id)
+        if have is None:
+            raise RuntimeError(
+                f"samples.toml names a gVCF for {sample.id}, but its callable regions have not been read from it yet: "
+                f"run `genomemo ingest gvcf {sample.id}` first (`genomemo pipeline {sample.id}` does)."
+            )
+        out.append((gvcf.built_bed(sample.id), gvcf.ORIGIN, have))
+        missing = [c for c in CHROMS if c not in have]
+        if not missing:
+            return out
+    if reads_bed(sample.id).exists():
+        origin = READS_ORIGIN if missing is None else f"{READS_ORIGIN}, for the chromosomes the gVCF has no record on"
+        out.append((reads_bed(sample.id), origin, missing))
+    return out
 
 
 def ingest_callable(sample: Sample) -> dict | None:
     """BED (0-based, half-open) -> closed 1-based intervals [start_pos, end_pos]."""
     target = LAKE / "callable" / f"sample={sample.id}"
-    found = callable_source(sample)
-    if found is None:
+    found = callable_sources(sample)
+    if not found:
         staging.clear(target)  # regions of an earlier run must not stand for a sample that has none now
         return None
-    bed, origin = found
-    if not bed.exists():
-        raise FileNotFoundError(bed)
+    for bed, _, _ in found:
+        if not bed.exists():
+            raise FileNotFoundError(bed)
+    refined: Path | None = None
+    added: dict[str, int] = {}
+    if sample.gvcf is not None and sample.callable_bed is None:
+        from ..reads.callable import built_bed as reads_bed
+        from . import gvcf
+
+        TMP.mkdir(parents=True, exist_ok=True)
+        refined = TMP / f"{sample.id}.callable_one_copy.bed"
+        added = gvcf.refine_with_reads(sample.id, reads_bed(sample.id), refined)
+        if added:
+            found = [(bed, origin, [c for c in (chroms or CHROMS) if c not in added] if origin == gvcf.ORIGIN else chroms)
+                     for bed, origin, chroms in found] + [(refined, gvcf.REFINED_ORIGIN, list(added))]  # fmt: skip
+            found = [f for f in found if f[2] != []]
     out_dir = staging.stage(target)
     out = out_dir / "callable.parquet"
     con = db.scratch()
     chrom_list = "[" + ", ".join(f"'{c}'" for c in CHROMS) + "]"
-    con.execute(
-        f"""
-        COPY (
+
+    def one(bed: Path, chroms: list[str] | None) -> str:
+        only = chrom_list if chroms is None else "[" + ", ".join(f"'{c}'" for c in chroms) + "]"
+        return f"""
           SELECT CASE WHEN starts_with(c, 'chr') THEN c WHEN c IN ('MT', 'M') THEN 'chrM' ELSE 'chr' || c END AS chrom,
                  (s + 1)::INTEGER AS start_pos, e::INTEGER AS end_pos
           FROM read_csv('{bed}', delim='\t', header=false, auto_detect=false,
                         columns={{'c':'VARCHAR','s':'BIGINT','e':'BIGINT'}}, ignore_errors=true)
-          WHERE list_contains({chrom_list}, chrom)
+          WHERE list_contains({only}, chrom)"""
+
+    con.execute(
+        f"""
+        COPY (
+          SELECT * FROM ({" UNION ALL ".join(one(bed, chroms) for bed, _, chroms in found)})
           ORDER BY list_position({chrom_list}, chrom), start_pos
         ) TO '{out}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 50000)
         """
@@ -214,7 +263,15 @@ def ingest_callable(sample: Sample) -> dict | None:
     ).fetchone()
     con.close()
     staging.publish(out_dir)
-    return {"n_intervals": n, "callable_bp": bp, "source": origin}
+    if refined is not None:
+        refined.unlink(missing_ok=True)
+    origins = [origin for _, origin, _ in found]
+    if added:  # the settled chromosomes say where the rest comes from as well
+        origins = [o for o in origins if o != gvcf.ORIGIN]
+    stats = {"n_intervals": n, "callable_bp": bp, "source": "; ".join(origins)}
+    if added:
+        stats["one_copy_bp_settled_by_reads"] = added
+    return stats
 
 
 def tag_callable(sample: Sample) -> dict | None:
@@ -269,6 +326,7 @@ def ingest_sample(sample: Sample) -> dict:
             "sex": sample.sex,
             "role": sample.role,
             "callable_bed": str(sample.callable_bed) if sample.callable_bed else None,
+            "gvcf": str(sample.gvcf) if sample.gvcf else None,
             "reference": Path(REF_FASTA).name,
             **stats,
         },

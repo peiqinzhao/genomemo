@@ -66,6 +66,17 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                exon bases) and that deep intronic, non-coding exonic and single-exon alleles were
                not assessed; when the leads did not read them, that splicing beyond the two
                canonical bases was not assessed. A low score is "no predicted effect".
+               An in-frame item (`kind` inframe, after splice within a tier) says how many amino
+               acids the change removes or adds, or that the stop codon is lost, and never calls it
+               harmful: whether it is harmful is "not settled"; that no predictor is reliable for it
+               and that ACMG gives a length change moderate weight only; that a healthy person
+               carries one to a few (1 to 6 in the six genomes measured, docstring of
+               candidates.py); and that family testing or a functional test of the protein is what
+               settles such a variant. Its caveats name the in-frame demotions (repeat, the ends of
+               the protein, insertion, minor transcript). The scope line and the blind spot say
+               whether the run read in-frame changes (`details.inframe.assessed`) and that in-frame
+               "delins" were not assessed; a run from before the rule says in-frame changes were not
+               assessed.
   sv_leads     rows of `sv_leads` (`genomemo candidates sv`): the provider's deletions, duplications and insertions
                read against disease genes and ClinGen regions; a block of its own, `report["sv_leads"]`. Always
                仅是线索, whatever the tier: the call comes from short reads and its effect is inferred by rule. At
@@ -1856,6 +1867,26 @@ LEAD_CAVEATS = (  # (reason code prefix, plain wording); one line per prefix fou
     ("clingen_hi_little_or_no_evidence", ("ClinGen 评估过这个基因：少一份正常拷贝就致病的证据很少或没有。",
                                           ("ClinGen has assessed this gene: there is little or no evidence that missing "
                                           "one normal copy causes disease."))),
+    # kind inframe (candidates.py, "inframe"): the shares are those of ClinVar's rare in-frame insertions and deletions
+    # with two stars or more, measured there; never a chance for this variant
+    ("inframe_repeat", (("它落在一段重复序列里。在 [[clinvar|ClinVar]] 有明确结论的罕见同类变异中，落在重复序列里的"
+                        "十个里有九个被判为良性；这种位置的插入缺失也更容易测错。"),
+                        ("It lies in a stretch of repeated sequence. Among the rare variants of this kind that "
+                        "[[clinvar|ClinVar]] has a clear conclusion on, nine in ten of those in repeated sequence were "
+                        "classified as benign, and insertions and deletions at such positions are also more often "
+                        "miscalled."))),
+    ("inframe_repeat_unknown", ("没有重复序列的数据，无法排除它落在重复序列里（在 ClinVar 中，那里的这类变异大多被判为良性）。",
+                                ("There are no data on repeated sequence, so it cannot be ruled out that it lies in one "
+                                "(in ClinVar, variants of this kind there are mostly classified as benign)."))),
+    ("inframe_terminal", ("它在蛋白质的最前端或基因的最后一个[[exon|外显子]]里；在 ClinVar 中，这些位置的同类变异被判为良性的比例明显更高。",
+                          ("It is at the very start of the protein or in the gene's last [[exon|exon]]; in ClinVar, "
+                          "variants of this kind at these positions are classified as benign clearly more often."))),
+    ("inframe_insertion", ("它多出几个氨基酸而不是少了几个；在 ClinVar 中，插入被判为良性的比例比缺失高。",
+                           ("It adds amino acids rather than removing them; in ClinVar, insertions are classified as "
+                           "benign more often than deletions."))),
+    ("inframe_non_canonical_only", ("它只改变这个基因的次要版本（转录本），主要版本不受影响。",
+                                    ("It changes only a minor version (transcript) of this gene; the main version is not "
+                                    "affected."))),
 )  # fmt: skip
 
 
@@ -1893,6 +1924,36 @@ def _splice_effect(c: dict[str, Any]) -> str:
              "once splicing is disrupted, this copy of the gene usually cannot make a normal protein")
 
 
+# kind inframe (candidates.py, "inframe"): the numbers are that docstring's (six genomes: 1 to 6 such rows per person)
+INFRAME_CAVEAT = (("改变蛋白质长度、但不打乱其后遗传密码的变异，是否致病很难预测：没有像 AlphaMissense 那样可靠的预测工具，"
+                   "按国际通行的解读标准（ACMG）这样的长度改变本身只算中等强度的证据。健康人通常也带有一到几个这样的变异。"),
+                  ("Whether a variant that changes the protein's length without scrambling the genetic code after it "
+                  "causes disease is hard to predict: there is no prediction tool as reliable as AlphaMissense, and "
+                  "under the widely used interpretation standard (ACMG) such a length change counts only as moderate "
+                  "evidence on its own. A healthy person usually carries one to a few such variants too."))
+INFRAME_CONFIRM = ("这类变异是否致病，通常要靠家人的检测结果（看它是否随疾病在家族中出现）或蛋白质功能实验来判断，单凭测序看不出来。",
+                   ("Whether a variant of this kind causes disease usually takes family members' test results (whether it "
+                   "travels with the disease in the family) or a laboratory test of the protein's function; sequencing "
+                   "alone cannot tell."))
+
+
+def _inframe_effect(c: dict[str, Any]) -> str:
+    change, n = c.get("inframe_change"), c.get("inframe_aa")
+    if change == "stop_lost":
+        return T("破坏了蛋白质的终止密码子，蛋白质会多出一段，直到遇到下一个终止信号",
+                 "damages the protein's stop codon, so the protein runs on until it reaches the next stop signal")
+    if change in ("deletion", "insertion") and isinstance(n, int):
+        if change == "deletion":
+            return T(f"会让蛋白质少掉 {n} 个氨基酸，但其后的遗传密码不受影响（不移码）",
+                     f"would remove {plural(n, 'amino acid', 'amino acids')} from the protein, while the genetic code "
+                     "after it stays in step (no frameshift)")
+        return T(f"会在蛋白质中多加 {n} 个氨基酸，但其后的遗传密码不受影响（不移码）",
+                 f"would add {plural(n, 'amino acid', 'amino acids')} to the protein, while the genetic code after it "
+                 "stays in step (no frameshift)")
+    return T("会改变蛋白质的长度，但其后的遗传密码不受影响（不移码）",
+             "would change the length of the protein, while the genetic code after it stays in step (no frameshift)")
+
+
 def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
     gene_id = c.get("gene") or keep("未注明基因")  # the item's id, the same in both languages
     gene = c.get("gene") or T("未注明基因", "Gene not given")
@@ -1900,6 +1961,7 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
     terms = set((c.get("consequence") or "").split("&"))
     lof = c.get("kind") == "lof"
     splice = c.get("kind") == "splice"
+    inframe = c.get("kind") == "inframe"
     if lof:
         # a named consequence is said, then what it does; with none, only what it does
         named = next((LOF_EFFECT[t] for t in LOF_EFFECT if t in terms), None)
@@ -1909,6 +1971,10 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
     elif splice:
         effect = _splice_effect(c)
         short, shorts = T("可能影响剪接", "may affect splicing"), T("可能影响剪接", "may affect splicing")
+    elif inframe:
+        effect = _inframe_effect(c)
+        short = T("改变蛋白质长度", "changes the protein's length")
+        shorts = T("改变蛋白质长度", "change the protein's length")
     else:
         score = c.get("am_score")
         scored = isinstance(score, (int, float))
@@ -1972,21 +2038,29 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
             mean = [T("有一些证据表明这个基因少一份正常拷贝可能致病，但还没有定论。",
                       "There is some evidence that missing one normal copy of this gene may cause disease, but it is "
                       "not settled.")]
+        elif inframe:
+            mean = [T("只有当这样的长度改变真的损害了蛋白质的功能，它才可能致病，而这一点目前无法可靠地预测。",
+                      "It can cause disease only if such a length change really damages the protein's function, and "
+                      "that cannot be reliably predicted at present.")]
         else:
             mean = [T("单个氨基酸的改变是否致病，计算机预测的准确度有限。",
                       "Computer predictions of whether a single amino-acid change causes disease have limited "
                       "accuracy.")]
     if splice:
         mean.append(T(*SPLICE_CAVEAT))
+    if inframe:
+        mean.append(T(*INFRAME_CAVEAT))
     means = _sentences(*mean)
     moi_zh = f"（{moi_text}）" if moi_text else ""
     moi_en = f" ({moi_text})" if moi_text else ""
     carry = (T(f"你携带{copies} {gene} 基因中的一个罕见变异，它{effect}。",
                f"You carry {copies} of a rare variant in {gene}, which {effect}.") if copies else
              T(f"你携带 {gene} 基因中的一个罕见变异，它{effect}。", f"You carry a rare variant in {gene}, which {effect}."))
-    what = T(f"{carry}{gene} 与{_sp(dis_text)}有关" + moi_zh + f"。{cv}，所以“有害”只是预测，"
+    verdict = (T("所以它是否有害没有定论", "so whether it is harmful is not settled") if inframe else
+               T("所以“有害”只是预测", "so \"harmful\" is only a prediction"))
+    what = T(f"{carry}{gene} 与{_sp(dis_text)}有关" + moi_zh + f"。{cv}，{verdict}，"
              f"没有实验室或专家给它下过结论。{means}如果你和家人都没有相关的症状，这条线索的实际意义通常很小。",
-             f"{carry} {gene} is linked to {dis_text}" + moi_en + f". {cv}, so \"harmful\" is only a prediction: no "
+             f"{carry} {gene} is linked to {dis_text}" + moi_en + f". {cv}, {verdict}: no "
              f"laboratory or expert has reached a conclusion on it. {means} If neither you nor your family have "
              "related symptoms, this lead usually means little in practice.")
     trusted = c.get("trusted_call") is not False
@@ -2013,16 +2087,21 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
                    f"{gk}; but whether it affects splicing is only a computer prediction that only an RNA test or a "
                    f"clinical laboratory test can confirm, so it counts only as [[confidence_hint|a hint]]. {freq}")
                  if splice else
+                 T(f"{gk}；但蛋白质少了或多了一段会不会影响它的功能，没有可靠的预测，所以只算[[confidence_hint|线索]]。{freq}",
+                   f"{gk}; but whether a protein that is shorter or longer by a stretch still works cannot be reliably "
+                   f"predicted, so it counts only as [[confidence_hint|a hint]]. {freq}")
+                 if inframe else
                  T(f"{gk}；但它是否有害只是计算机预测，所以只算[[confidence_hint|线索]]。{freq}",
                    f"{gk}; but whether it is harmful is only a computer prediction, so it counts only as "
                    f"[[confidence_hint|a hint]]. {freq}")),
         "confidence": "hint",
-        "todo": _sentences(T(*LEAD_TODO), T(*SPLICE_CONFIRM) if splice else ""),
+        "todo": _sentences(T(*LEAD_TODO), T(*SPLICE_CONFIRM) if splice else T(*INFRAME_CONFIRM) if inframe else ""),
         "caveats": caveats,
         "sensitive": False,
         "facts": {"gene": c.get("gene"), "condition": dis, "variant": variant, "rsid": c.get("rsid"),
                   "consequence": c.get("consequence"), "copies": copies or None, "clinvar_sig": sig,
-                  **({"splice_score": c.get("splice_score"), "splice_region": c.get("splice_region")} if splice else {})},
+                  **({"splice_score": c.get("splice_score"), "splice_region": c.get("splice_region")} if splice else {}),
+                  **({"inframe_change": c.get("inframe_change"), "inframe_aa": c.get("inframe_aa")} if inframe else {})},
         "links": [_link("/leads", T("罕见变异线索页", "Rare-variant leads page")),
                   *([_link(f"/gene/{c['gene']}", T(f"{c['gene']} 基因页", f"{c['gene']} gene page"))] if c.get("gene") else []),
                   _link(q, T("位点详情", "Site details"))],
@@ -2042,18 +2121,77 @@ def _splice_state(con, sample: str) -> dict[str, Any] | None:
     return sp if sp.get("assessed") else None
 
 
+def _inframe_state(con, sample: str) -> dict[str, Any] | None:
+    """The in-frame part of the sample's leads run (`details.inframe` of `candidates_<id>`), or None for a run from
+    before the in-frame rule (in-frame insertions and deletions were then not assessed)."""
+    if not has_table(con, "sources") or "details" not in {r[0] for r in con.execute("DESCRIBE sources").fetchall()}:
+        return None
+    row = con.execute("SELECT details FROM sources WHERE name = ?", [f"candidates_{sample}"]).fetchone()
+    if not row or not row[0]:
+        return None
+    details = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+    inf = (details or {}).get("inframe") or {}
+    return inf if inf.get("assessed") else None
+
+
+def _leads_scope(splice: dict[str, Any] | None, inframe: dict[str, Any] | None) -> str:
+    """What the leads looked at and what they did not: the splice predictions and the in-frame rule each by whether
+    the run read them."""
+    if splice:
+        min_score = f"{splice['min_score']:.1f}"
+        looked = T("只看了[[callable|可评估区域]]内的小变异：“使基因失效”的变异、AlphaMissense 认为有害的错义变异，"
+                   "以及 [[spliceai|SpliceAI]]（在本机运行）预测会影响[[splicing|剪接]]的罕见变异"
+                   f"（打分 {min_score} 以上）。剪接预测只看外显子边界附近：内含子里离边界 50 个碱基以内的，"
+                   "和外显子中编码蛋白质的部分；内含子深处、外显子中不编码蛋白质的部分和只有一个外显子的基因没有评估。",
+                   "Only small variants within the [[callable|callable regions]] were looked at: variants that "
+                   "\"disable the gene\", missense variants that AlphaMissense considers harmful, and rare variants that "
+                   "[[spliceai|SpliceAI]] (run on this computer) predicts to affect [[splicing|splicing]] (score "
+                   f"{min_score} or above). The splicing prediction looks only near exon boundaries: in an intron within "
+                   "50 bases of the boundary, and in the protein-coding part of an exon; variants deep inside an intron, "
+                   "in the parts of an exon that do not code for protein, and in genes with only one exon were not "
+                   "assessed.")
+    else:
+        looked = T("只看了[[callable|可评估区域]]内的小变异：“使基因失效”的变异和 AlphaMissense 认为有害的错义变异；"
+                   "外显子两端各两个碱基以外可能影响[[splicing|剪接]]的变异没有评估（剪接预测没有运行）。",
+                   "Only small variants within the [[callable|callable regions]] were looked at: variants that "
+                   "\"disable the gene\" and missense variants that AlphaMissense considers harmful; variants beyond "
+                   "the two bases at each end of an exon that may affect [[splicing|splicing]] were not assessed (the "
+                   "splicing prediction was not run).")
+    if inframe:
+        length = T("改变蛋白质长度、但不打乱读码的插入缺失（以及使终止密码子失效的变异）也看了，但没有可靠的预测工具，"
+                   "最多只列为“值得留意的线索”；落在重复序列里或靠近蛋白质两端的，在 ClinVar 中大多是良性的，会再降级。"
+                   "同时替换碱基又改变长度的复杂插入缺失没有评估。",
+                   "Insertions and deletions that change the protein's length without shifting the reading frame (and "
+                   "variants that remove the stop codon) were looked at too, but with no reliable prediction tool they "
+                   "go no higher than \"A lead worth a look\"; those in repeated sequence or near the ends of the "
+                   "protein, mostly benign in ClinVar, go lower. Complex insertion-deletions that replace bases and "
+                   "change the length at once were not assessed.")
+        rest = T("影响基因调控的变异和大片段变化都不在其中。",
+                 "Variants that affect gene regulation and large changes are not included.")
+    else:
+        length = ""
+        rest = T("影响基因调控的变异、不改变读码的插入缺失和大片段变化都不在其中。",
+                 "Variants that affect gene regulation, insertions and deletions that keep the reading frame, and "
+                 "large changes are not included.")
+    low = (T("剪接预测打分低只说明“没有预测到影响”，不等于剪接一定正常。",
+             "A low splicing score only means \"no effect predicted\", not that splicing is certainly normal.")
+           if splice else "")
+    return _sentences(looked, length, rest, low)
+
+
 def _leads_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
     if not module["ran"]:
         return {"status": "not_run", "text": T(*NOT_RUN), "command": f"uv run genomemo candidates run {sample}"}
     rows = _rows(con, "SELECT * FROM candidates WHERE sample = ?", [sample]) if module["n_rows"] else []
     rows = _with_allele_numbers(con, rows)
     order = ["lead", "look", "carrier", "check", "weak"]
-    kinds = ["lof", "missense", "splice"]
+    kinds = ["lof", "missense", "splice", "inframe"]
     rows.sort(key=lambda r: (order.index(r["tier"]) if r.get("tier") in order else 99,
                              kinds.index(r["kind"]) if r.get("kind") in kinds else 9,
                              r.get("af_max") or 0, r.get("gene") or "", r.get("pos") or 0))  # fmt: skip
     counts = {t: sum(r.get("tier") == t for r in rows) for t in order}
     splice = _splice_state(con, sample)
+    inframe = _inframe_state(con, sample)
     shown = [r for r in rows if r.get("tier") in ("lead", "look")]
     items = [_lead_item(r) for r in shown[:LEADS_TOP_N]]
     parts = []
@@ -2073,7 +2211,6 @@ def _leads_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
     listed = _join(parts, "，", "; ")
     rest = (T("此外还有 " + listed + "，见罕见变异线索页。",
               "In addition: " + listed + ". See the Rare-variant leads page.") if parts else "")
-    min_score = f"{splice['min_score']:.1f}" if splice else ""
     return {
         "status": "ok", "items": items, "counts": counts, "total": len(rows), "rest": rest,
         "intro": T("[[clinvar|ClinVar]] 只收录已经被报道过的变异。这一节按计算机预测，补充列出 ClinVar 没有判定为致病、"
@@ -2083,31 +2220,9 @@ def _leads_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
                    "predictions, this section adds rare variants that ClinVar has not classified as disease-causing but "
                    "that may stop a protein from working, and it looks only at genes known to be linked to disease. "
                    "They are leads, not a diagnosis: healthy people usually carry a few such variants too."),
-        "scope": (T("只看了[[callable|可评估区域]]内的小变异，三类：“使基因失效”的变异、AlphaMissense 认为有害的错义变异，"
-                    "以及 [[spliceai|SpliceAI]]（在本机运行）预测会影响[[splicing|剪接]]的罕见变异"
-                    f"（打分 {min_score} 以上）。剪接预测只看外显子边界附近：内含子里离边界 50 个碱基以内的，"
-                    "和外显子中编码蛋白质的部分；内含子深处、外显子中不编码蛋白质的部分和只有一个外显子的基因没有评估。"
-                    "影响基因调控、不改变读码的插入缺失和大片段变化都不在其中。"
-                    "剪接预测打分低只说明“没有预测到影响”，不等于剪接一定正常。",
-                    "Only small variants within the [[callable|callable regions]] were looked at, of three kinds: "
-                    "variants that \"disable the gene\", missense variants that AlphaMissense considers harmful, and "
-                    "rare variants that [[spliceai|SpliceAI]] (run on this computer) predicts to affect "
-                    f"[[splicing|splicing]] (score {min_score} or above). The splicing prediction looks only near "
-                    "exon boundaries: in an intron within 50 bases of the boundary, and in the protein-coding part of an "
-                    "exon; variants deep inside an intron, in the parts of an exon that do not code for protein, and in "
-                    "genes with only one exon were not assessed. Variants that affect gene regulation, "
-                    "insertions and deletions that keep the reading frame, and large changes are not included. A low "
-                    "splicing score only means \"no effect predicted\", not that splicing is certainly normal.")
-                  if splice else
-                  T("只看了[[callable|可评估区域]]内的小变异，以及“使基因失效”和 AlphaMissense 认为有害的错义变异两类；"
-                    "外显子两端各两个碱基以外可能影响[[splicing|剪接]]的变异没有评估（剪接预测没有运行），"
-                    "影响基因调控、不改变读码的插入缺失和大片段变化也不在其中。",
-                    "Only small variants within the [[callable|callable regions]] were looked at, and only two kinds: "
-                    "variants that \"disable the gene\" and missense variants that AlphaMissense considers harmful; "
-                    "variants beyond the two bases at each end of an exon that may affect [[splicing|splicing]] were not "
-                    "assessed (the splicing prediction was not run), and variants that affect gene regulation, "
-                    "insertions and deletions that keep the reading frame, and large changes are not included either.")),
+        "scope": _leads_scope(splice, inframe),
         "splice": splice,
+        "inframe": inframe,
         "empty": T("在能评估的范围内，没有找到值得留意的这类线索。这不等于没有风险。",
                    "Nothing found in what could be assessed: no lead of this kind that is worth a look. This does not "
                    "mean there is no risk."),
@@ -3856,6 +3971,12 @@ REPEAT_NAMES = {  # locus -> ((the condition), (what it is in one plain clause))
              ("中老年出现的角膜疾病；这个位点是风险因素，带有它的人多数不发病",
               ("a disease of the cornea that appears in middle or older age; this locus is a risk factor, and most "
               "people who carry it never develop the disease"))),
+    "AFF2": (("FRAXE 型智力障碍", "FRAXE intellectual disability"),
+             (("X 染色体上的基因；很长的扩增（全突变，超过 200 次）会关闭这个基因，男孩会有轻度的智力障碍；"
+              "较短的“前突变”传给孩子时可能变长或变短"),
+              ("a gene on the X chromosome; a very long expansion (a full mutation, more than 200 repeats) switches the "
+              "gene off and gives boys a mild intellectual disability; a shorter \"premutation\" may grow or shrink when "
+              "it is passed on to children"))),
     "HTT": (("亨廷顿病", "Huntington's disease"), _NEURO_ADULT),
     "FMR1": (("脆性 X 综合征及相关疾病", "Fragile X syndrome and related conditions"),
              (("很长的扩增（全突变）导致脆性 X 综合征；较短的“前突变”本人不会得脆性 X 综合征，但与中老年的震颤和共济失调、"
@@ -3901,11 +4022,16 @@ REPEAT_CARE = {  # why confirming matters, for the loci that are not sensitive (
     "PABPN1": ("有眼睑下垂或吞咽困难时，带着这条结果去神经内科。",
                "If you have drooping eyelids or difficulty swallowing, take this result to a neurology clinic."),
     "TCF4": ("眼科检查可以看角膜是否已有改变。", "An eye examination can show whether the cornea has already changed."),
+    "AFF2": ("确认之后，这关系到生育：变长的重复传给孩子时可能变长也可能变短，父亲和母亲传下去都一样；值得和遗传咨询门诊谈。",
+             ("Once it is confirmed, it matters for having children: a lengthened repeat may grow or shrink when it is "
+             "passed on, from a father as from a mother; it is worth discussing with a genetic counselling clinic.")),
 }
 REPEAT_CLASS_ZH = {"normal": ("正常范围", "normal range"), "intermediate": ("中间范围", "intermediate range"),
                    "reduced_penetrance": ("外显不全范围", "reduced-penetrance range"),
                    "full": ("致病范围", "disease-causing range")}  # fmt: skip
 REPEAT_TERMS_FMR1 = {"45-54": ("灰区", "grey zone"), "55-200": ("前突变", "premutation"), ">=201": ("全突变", "full mutation")}
+REPEAT_TERMS = {"FMR1": REPEAT_TERMS_FMR1,  # loci with two ranges of one class name: the range's own word
+                "AFF2": {"31-60": ("灰区", "grey zone"), "61-200": ("前突变", "premutation"), ">=201": ("全突变", "full mutation")}}
 REPEAT_MEANS = {
     "intermediate": ("中间范围的长度本人一般不会因此发病；在部分位点，这样的长度传给下一代时可能变得更长。",
                      ("A length in the intermediate range does not usually cause the disease in the person who has it; at "
@@ -3968,17 +4094,17 @@ REPEAT_CLEAR_NOTE = (
     "allele was not seen. If you have related symptoms or a family history, a clinical test is what counts.")
 )
 REPEAT_COMMON = (
-    ("这类结果并不少见：检验这个方法用的 465 位公开样本里（23 个位点合计，这批人不是随机抽样，只能说明量级），"
-    "有 94 处结果超出或可能超出正常范围，没有一处被确切地量在致病范围。"),
-    ("Results like this are not rare: among the 465 public samples used to check this method (23 loci in all; these "
-    "people are not a random sample, so this shows only the order of magnitude), 94 results were or might have been "
+    ("这类结果并不少见：检验这个方法用的 465 位公开样本里（24 个位点合计，这批人不是随机抽样，只能说明量级），"
+    "有 96 处结果超出或可能超出正常范围，没有一处被确切地量在致病范围。"),
+    ("Results like this are not rare: among the 465 public samples used to check this method (24 loci in all; these "
+    "people are not a random sample, so this shows only the order of magnitude), 96 results were or might have been "
     "outside the normal range, and not one was measured with certainty in the disease-causing range.")
 )
 REPEAT_VALIDATED = (
-    ("读段完整跨过的等位基因，在 223 位有长读长组装序列可以对照的公开样本上，9,327 个里有 9,254 个次数完全一致，"
+    ("读段完整跨过的等位基因，在 223 位有长读长组装序列可以对照的公开样本上，9,652 个里有 9,571 个次数完全一致，"
     "其余相差一到几次，落在哪个范围没有判错。"),
     ("For alleles that reads crossed completely, on 223 public samples with long-read assemblies to compare against, "
-    "9,254 of 9,327 counts agreed exactly; the rest differed by one to a few repeats, and none was put in the wrong range.")
+    "9,571 of 9,652 counts agreed exactly; the rest differed by one to a few repeats, and none was put in the wrong range.")
 )
 REPEAT_NO_TRUTH = ("没有任何一例经实验室确认的扩增可以用来检验这个方法，所以超出正常范围的结果都只算线索。",
                    ("Not a single laboratory-confirmed expansion was available to test this method, so every result "
@@ -4014,7 +4140,7 @@ def _repeat_ranges(row: dict[str, Any]) -> str:
     classified with): 正常范围 ≤26；中间范围 27 到 35；..."""
     parts = []
     for name, span in _REPEAT_RANGE.findall(row.get("ranges") or ""):
-        term = REPEAT_TERMS_FMR1.get(span) if row.get("locus") == "FMR1" else None
+        term = REPEAT_TERMS.get(row.get("locus") or "", {}).get(span)
         label = T(*(term or REPEAT_CLASS_ZH[name]))
         if span.startswith(">="):
             shown = "≥" + span[2:]
@@ -4234,13 +4360,15 @@ def _phase_spot(phase: str, sample: str) -> dict[str, str]:
 
 def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset(),
                  mito: str = "not_run", sample: str = "<sample>", phase: str = "not_run",
-                 repeats: int = 0, sv: str = "no_files", splice: bool = False) -> list[dict[str, str]]:
+                 repeats: int = 0, sv: str = "no_files", splice: bool = False,
+                 inframe: bool = False) -> list[dict[str, str]]:
     """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1, HBA, GBA1,
     GENE_COPIES for the four whole-gene deletions). `mito`: the
     mitochondrial module's state for it (not_run | ok | no_data | no_callable | no_chrm_calls). `phase`: the
     read-backed phasing's state (`_phase_state`). `repeats`: how many repeat loci were sized from the reads
     (0: the step never ran). `sv`: the structural-variant leads' state (`_sv_state`: no_files | not_imported |
-    not_run | ok). `splice`: whether the leads read SpliceAI predictions (table `splice_pred`) for this sample."""
+    not_run | ok). `splice`: whether the leads read SpliceAI predictions (table `splice_pred`) for this sample.
+    `inframe`: whether the leads ran with the in-frame rule (kind inframe) for this sample."""
     if mito == "ok":
         mito_spot = {"kind": "method", "title": T("[[mito|线粒体 DNA]] 的低比例变异和大片段缺失",
                                                   "Low-level variants and large deletions in [[mito|mitochondrial DNA]]"),
@@ -4397,23 +4525,26 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                  T("临床筛查只解读 [[clinvar|ClinVar]] 已经收录的变异。“罕见变异线索”一节按计算机预测补充了其中一部分"
                    + ("（可能使基因失效的变异、AlphaMissense 认为有害的错义变异，和 SpliceAI 预测会影响[[splicing|剪接]]的变异），"
                       "但预测不能代替证据；剪接预测有漏报也有误报，而且只看外显子边界附近，内含子深处影响剪接的变异没有评估；"
-                      "影响基因调控等其他类型的新变异，这里仍然看不到。"
                       if splice else
                       "（可能使基因失效的变异，和 AlphaMissense 认为有害的错义变异），但预测不能代替证据；"
-                      "外显子两端各两个碱基以外影响[[splicing|剪接]]的变异没有评估（剪接预测没有运行），"
-                      "影响基因调控等其他类型的新变异，这里仍然看不到。"),
+                      "外显子两端各两个碱基以外影响[[splicing|剪接]]的变异没有评估（剪接预测没有运行）；")
+                   + ("改变蛋白质长度、但不打乱读码的插入缺失也列了出来，但没有可靠的预测，最多只算“值得留意的线索”；"
+                      if inframe else "不改变读码的插入缺失没有评估；")
+                   + "影响基因调控等其他类型的新变异，这里仍然看不到。",
                    "The clinical screen interprets only variants that [[clinvar|ClinVar]] already lists. The "
                    "\"Rare-variant leads\" section adds some of the others from computer predictions"
                    + (" (variants that may disable a gene, missense variants that AlphaMissense considers harmful, and "
                       "variants that SpliceAI predicts will affect [[splicing|splicing]]), but predictions cannot replace "
                       "evidence; splicing predictions both miss some and wrongly flag some, and they look only near "
                       "exon boundaries, so variants that affect splicing from deep inside an intron were not assessed; "
-                      "new variants of other kinds, such as those affecting gene regulation, still cannot be seen here."
                       if splice else
                       " (variants that may disable a gene, and missense variants that AlphaMissense considers harmful), "
                       "but predictions cannot replace evidence; variants that affect [[splicing|splicing]] beyond the two "
-                      "bases at each end of an exon were not assessed (splicing prediction was not run), and new variants "
-                      "of other kinds, such as those affecting gene regulation, still cannot be seen here."))},
+                      "bases at each end of an exon were not assessed (splicing prediction was not run); ")
+                   + ("insertions and deletions that change the protein's length without shifting the reading frame are "
+                      "listed too, but with no reliable prediction they go no higher than \"A lead worth a look\"; "
+                      if inframe else "insertions and deletions that keep the reading frame were not assessed; ")
+                   + "new variants of other kinds, such as those affecting gene regulation, still cannot be seen here.")},
     ]  # fmt: skip
     return out
 
@@ -4599,7 +4730,7 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         "blind_spots": _blind_spots(cov, modules["candidates"]["ran"], frozenset(
             [*(drugs.get("from_reads") or []), *(c["check"] for c in checks if c["state"] != "unknown"), *copies_read]),
             mito=mito_state, sample=sample, phase=phase_state, repeats=repeats.get("n_loci") or 0, sv=sv_state,
-            splice=bool(leads.get("splice"))),
+            splice=bool(leads.get("splice")), inframe=bool(leads.get("inframe"))),
         "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample,
                                   frozenset([*(c["check"] for c in checks),
                                              *(["GENE_COPIES"] if gene_copies["status"] == "ok" else []),

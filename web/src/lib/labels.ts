@@ -1106,8 +1106,8 @@ export const LEAD_TIERS: LeadTierInfo[] = [
     label: t("值得留意的线索", "A lead worth a look"),
     short: t("一般线索", "Ordinary lead"),
     intro: t(
-      "证据更弱的一类：AlphaMissense 预测有害的错义变异、SpliceAI 预测会影响剪接的变异（剪接预测单独最多到这一级）、同一隐性基因中两个变异但不知道是否分处两份拷贝、或者有一项减弱可信度的因素。了解即可，不宜单凭它做任何决定。",
-      "The kind with weaker evidence: missense variants that AlphaMissense predicts to be harmful, variants that SpliceAI predicts to affect splicing (a splice prediction on its own goes no higher than this level), two variants in the same recessive gene where it is not known whether they are one on each copy, or one factor that lowers confidence. Good to know, but do not base any decision on it alone.",
+      "证据更弱的一类：AlphaMissense 预测有害的错义变异、SpliceAI 预测会影响剪接的变异（剪接预测单独最多到这一级）、改变蛋白质长度但不打乱读码的变异（同样最多到这一级）、同一隐性基因中两个变异但不知道是否分处两份拷贝、或者有一项减弱可信度的因素。了解即可，不宜单凭它做任何决定。",
+      "The kind with weaker evidence: missense variants that AlphaMissense predicts to be harmful, variants that SpliceAI predicts to affect splicing (a splice prediction on its own goes no higher than this level), variants that change the protein's length without shifting the reading frame (no higher than this level either), two variants in the same recessive gene where it is not known whether they are one on each copy, or one factor that lowers confidence. Good to know, but do not base any decision on it alone.",
     ),
     collapsed: false,
   },
@@ -1173,6 +1173,7 @@ export const LEAD_KIND: Record<string, string> = {
   lof: t("可能使基因失效", "May disable the gene"),
   missense: t("预测有害的错义变异", "Missense predicted harmful"),
   splice: t("预测影响剪接", "Predicted to affect splicing"),
+  inframe: t("改变蛋白质长度", "Changes the protein's length"),
 };
 
 /** `splice_pred.ds_max_kind` / `candidates.splice_change`: which of SpliceAI's four predicted changes is largest. */
@@ -1235,6 +1236,54 @@ export function leadReasonText(r: string): string {
       );
     case "splice_change":
       return t(`预测的改变：${SPLICE_CHANGE[arg] ?? arg}`, `Predicted change: ${SPLICE_CHANGE[arg] ?? arg}`);
+    case "inframe_change": {
+      // deletion:<n> | insertion:<n> | stop_lost (candidates.inframe_reasons)
+      const [change, n = ""] = arg.split(":");
+      const k = Number(n);
+      const cap = t(
+        "；这类变异没有可靠的预测工具，单独最多到“值得留意的线索”一级",
+        "; there is no reliable prediction tool for this kind, and on its own it goes no higher than the “A lead worth a look” level",
+      );
+      if (change === "stop_lost")
+        return t(`终止密码子丢失，蛋白质会延长${cap}`, `The stop codon is lost, so the protein runs on${cap}`);
+      if (change === "deletion")
+        return t(`蛋白质少了 ${n} 个氨基酸，读码不变${cap}`, `The protein loses ${plural(k, "amino acid", "amino acids")}, the reading frame is kept${cap}`);
+      if (change === "insertion")
+        return t(`蛋白质多了 ${n} 个氨基酸，读码不变${cap}`, `The protein gains ${plural(k, "amino acid", "amino acids")}, the reading frame is kept${cap}`);
+      return t(`蛋白质长度改变，读码不变${cap}`, `The protein's length changes, the reading frame is kept${cap}`);
+    }
+    case "inframe_repeat":
+      return t(
+        "位于重复序列里（GIAB 串联重复与单碱基重复）：在 ClinVar 有明确结论的罕见同类变异中，这样的十个里有九个是良性的，而且这里的插入缺失更容易测错；降一级",
+        "In repeated sequence (GIAB tandem repeats and homopolymers): among the rare variants of this kind that ClinVar has a clear conclusion on, nine in ten such ones are benign, and insertions and deletions here are more often miscalled; one level lower",
+      );
+    case "inframe_repeat_unknown":
+      return t(
+        "没有重复序列表，无法排除它落在重复序列里；降一级",
+        "There is no repeat table, so it cannot be ruled out that it lies in repeated sequence; one level lower",
+      );
+    case "inframe_terminal":
+      return arg === "last_exon"
+        ? t(
+            "在最后一个外显子里：在 ClinVar 中，这里的同类变异被判为良性的比例明显更高；降一级",
+            "In the last exon: in ClinVar, variants of this kind here are classified as benign clearly more often; one level lower",
+          )
+        : t(
+            `在蛋白质最前端（第 ${arg.replace("start:", "")} 处，前 10% 以内）：在 ClinVar 中，这里的同类变异被判为良性的比例明显更高；降一级`,
+            `At the very start of the protein (at ${arg.replace("start:", "")} of its length, within the first 10%): in ClinVar, variants of this kind here are classified as benign clearly more often; one level lower`,
+          );
+    case "inframe_insertion":
+      return t(
+        "插入（多出氨基酸）：在 ClinVar 中，插入被判为良性的比例比缺失高；降一级",
+        "An insertion (amino acids added): in ClinVar, insertions are classified as benign more often than deletions; one level lower",
+      );
+    case "inframe_non_canonical_only": {
+      const [k, n] = arg.split("/");
+      return t(
+        `只在次要转录本上改变长度（${k} 个；该处共有 ${n} 个编码转录本），主要转录本不受影响；降一级`,
+        `Changes the length of minor transcripts only (${k} of the ${n} coding transcripts at this position); the main transcript is not affected; one level lower`,
+      );
+    }
     case "splice_region":
       return t(`变异${SPLICE_REGION[arg] ?? arg}`, `The variant is ${SPLICE_REGION[arg] ?? arg}`);
     case "lof_mechanism_some_evidence":

@@ -118,9 +118,28 @@ def test_the_real_catalogue_loads_and_every_locus_is_documented():
     # adult-onset neurodegeneration without treatment is hidden by default; care-changing loci are not
     for lid in ("HTT", "C9orf72", "ATXN1", "ATXN2", "ATXN3", "ATN1"):
         assert by_id[lid].sensitive, lid
-    for lid in ("DMPK", "FXN", "PABPN1", "PHOX2B"):
+    for lid in ("DMPK", "FXN", "PABPN1", "PHOX2B", "AFF2"):
         assert not by_id[lid].sensitive, lid
     assert {"RFC1", "FGF14"} <= {x["id"] for x in p.not_assessed}
+    # the tool's own catalogue loci without usable ranges stay out, each with its own reason and sources
+    skipped = {x["id"]: x for x in p.not_assessed}
+    for lid in ("CBL", "DIP2B", "GIPC1", "GLS", "NIPA1"):
+        assert skipped[lid]["gene"] == lid and lid not in by_id, lid
+    assert all("AFF2" not in str(x.get("gene")) for x in p.not_assessed)  # AFF2 is assessed
+
+
+def test_aff2_counts_the_pure_gcc_run_of_the_sources():
+    """GRCh38 reads GCC GCT (GCC)15 GCT GCC GCC over the tool's 20-unit region; the sources count the run (15)."""
+    aff2 = locus(m.load_panel(), "AFF2")
+    assert (aff2.chrom, aff2.target.start, aff2.target.end, aff2.target.motif) == ("chrX", 148500632, 148500691, "GCC")
+    assert aff2.count_offset == -5 and aff2.count_note
+    assert (aff2.size_class(30).name, aff2.size_class(31).term, aff2.size_class(61).term, aff2.size_class(201).name) == (
+        "normal", "intermediate (grey zone)", "premutation", "full")
+    # a tool count of 20 (the reference) is 15; an allele longer than 150-bp reads is never exact
+    a = m.size_allele(aff2, 20, 20, 20, [(20, 12)], 150)
+    assert (a.estimate, a.sizing, a.size_class) == (15, "exact", "normal")
+    long_ = m.size_allele(aff2, 44, 40, 60, [], 150)
+    assert long_.sizing == "at_least" and long_.size_class == "uncertain_size"
 
 
 def test_the_catalogue_holds_no_sample_and_no_allele_size_of_a_person():

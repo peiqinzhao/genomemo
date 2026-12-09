@@ -54,7 +54,7 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 |---|---|
 | 报告（首页） | 给没有遗传学背景的人看的概览。每条先说对你意味着什么，再说有多确定（确定 / 比较确定 / 仅是线索；无法判断的单列）。由固定规则生成，不用 AI，可以打印带给医生 |
 | 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级。另有「携带者筛查」一节：按 ACMG 推荐的 113 个基因逐个回答是不是携带者，并写明每个基因测到了多少、哪些变异类型看不到。线粒体 DNA 单独一节：那里看的是带有某个变异的拷贝占多大比例 |
-| 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异；装了 SpliceAI 时，还包括外显子边界附近、预测会改变剪接的罕见变异。全部只是线索，不是诊断；落在读段难以准确定位的区域（片段重复等）里的自动降一级 |
+| 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异，以及不打乱读码框、只让蛋白多出或少掉几个氨基酸的罕见插入缺失；装了 SpliceAI 时，还包括外显子边界附近、预测会改变剪接的罕见变异。全部只是线索，不是诊断；落在读段难以准确定位的区域（片段重复等）里的自动降一级 |
 | 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它；数据里有线粒体时，MT-RNR1（氨基糖苷类抗生素致聋）也一并交给它 |
 | 性状 | 56 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、ABO 血型（由基因推断，不能代替血型鉴定）、血脂和血糖相关位点、几种常见遗传病位点等，每条带证据等级 |
 | 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份。可选的「更广的参考人群」：在 78 个公开参考人群里最接近哪一组，只报分不开的一组人群，不报单个人群。另有母系（线粒体 DNA）和父系（Y 染色体）单倍群：各代表一条祖先线 |
@@ -130,9 +130,10 @@ uv run genomemo serve   # http://127.0.0.1:8765
 ## 加入你自己的基因组
 
 1. 把 VCF（GRCh38）放到 `data/raw/<样本名>/`；有 CRAM 的话连同索引（`.crai`）一起放进去。
-2. 在 `data/samples.toml` 里登记 `vcf`、`sex`，再加下面两项之一：
+2. 在 `data/samples.toml` 里登记 `vcf`、`sex`，再加下面三项里至少一项：
    - `callable_bed`：测序公司给的「哪些区域测得到」的 BED 文件；
-   - `cram`：原始读段。程序会从它算出可评估区域，并做下面「需要读段的分析」。
+   - `gvcf`：测序公司给的 gVCF，要和 VCF 出自同一次检测。程序直接从它读出可评估区域，比从读段推算更准、更快；
+   - `cram`：原始读段。没有前两项时，程序从它算出可评估区域；下面「需要读段的分析」也都用它。gVCF 和 CRAM 都有时，两个都登记。
 3. 可选：测序公司另给了结构变异（SV）和拷贝数（CNV）的 VCF 时，登记为 `sv_vcf` 和 `cnv_vcf`。程序会导入它们，并挑出值得留意的线索（见下）。
 4. `uv run genomemo pipeline <样本名>`。
 
@@ -142,6 +143,7 @@ label = "my genome"
 sex = "male"
 vcf = "raw/me/me.vcf.gz"
 cram = "raw/me/me.cram"
+# gvcf = "raw/me/me.g.vcf.gz"   # 有 gVCF 的话
 ```
 
 结构变异和拷贝数文件：`genomemo ingest sv <样本名>` 把两个文件读成表（`sv`、`sv_genes` 等），标出每个事件碰到哪些基因、
@@ -153,8 +155,12 @@ cram = "raw/me/me.cram"
 在 91 个公开基因组上试过，没有一人得到最高一级的线索。
 短读长只找得到一半左右的真实结构变异，所以表里没有记录不说明没有。规则和检验数字见 [ROADMAP.md](ROADMAP.md)。
 
-为什么需要这两项之一：VCF 只列出和参考序列不同的地方。没有可评估区域，程序无法区分「和参考序列一样」和「没测到」，
+为什么需要其中一项：VCF 只列出和参考序列不同的地方。没有可评估区域，程序无法区分「和参考序列一样」和「没测到」，
 所有「未携带」都会变成「无法判断」。目前只支持 GRCh38，CRAM 必须是按这份参考序列比对的（程序会核对校验和）。
+
+gVCF 由 `genomemo ingest gvcf <样本名>` 读取（`pipeline` 会自动运行；30x 基因组实测 4.5 到 12 分钟，内存 0.35 GB）。
+它必须和 VCF 来自同一个人的同一次检测，程序会核对，对不上就拒绝。男性的 X、Y 染色体只有一份拷贝，只读 gVCF 时那里的可评估范围
+会少约六分之一；同时登记了 CRAM 时由读段补回。只在 DRAGEN 的 gVCF 上实测过，规则和检验数字见 [ROADMAP.md](ROADMAP.md)。
 
 ### 剪接预测（可选）
 
@@ -184,7 +190,7 @@ uv pip install --python data/tools/spliceai/venv/bin/python spliceai==1.3.1 tens
 | `genomemo reads hba <id>` | α-地中海贫血的基因缺失：-α3.7、-α4.2、--SEA 等 | 只需要 samtools | 1 秒 |
 | `genomemo reads gba1 <id>` | GBA1（戈谢病）：被假基因 GBAP1 遮住、VCF 常常漏掉的致病变异（L444P、重组型等） | Gauchian | 约 1 分钟 |
 | `genomemo reads genedel <id>` | 东亚人里常见的四个整基因缺失：CYP2A6（\*4）、GSTM1、GSTT1、UGT2B17 各有几份 | 只需要 samtools | 2 秒 |
-| `genomemo reads repeats <id>` | 重复序列扩增：亨廷顿病、脆性 X 综合征、强直性肌营养不良等 23 个位点的重复次数 | ExpansionHunter | 13 秒 |
+| `genomemo reads repeats <id>` | 重复序列扩增：亨廷顿病、脆性 X 综合征、强直性肌营养不良等 24 个位点的重复次数 | ExpansionHunter | 13 秒 |
 | `genomemo reads phase <id>` | 读段定相：挨得很近的两个杂合变异是在同一份拷贝上，还是两份拷贝上各一个 | WhatsHap | 全基因组约 1 小时（三条染色体同时算） |
 
 `genomemo pipeline` 在样本有 `cram` 时会自动跑这几步；哪个工具没装就跳过并提示，对应的结果保持「没能判定」。
@@ -196,14 +202,14 @@ SMN1、α-地中海贫血和 GBA1 的结果出现在报告的「携带者状态�
 其中只有 UGT2B17 两份都缺失这一种情况，有一条写给医生的提示（抗肿瘤药 belzutifan，来自 FDA 的表和美国说明书）。
 重复序列扩增的结果在报告「与健康相关的发现」一节的末尾：读段完整跨过的等位基因给出次数，更长的只说「至少多少次」；
 超出正常范围的一律只算线索（没有经实验室确认的扩增可以用来检验这个方法），「没有看到变长」也写明它排除不了什么。
-23 个位点里有 16 个对应目前没有办法阻止病程的成年发病神经系统疾病（如亨廷顿病），这些位点无论结果如何都默认隐藏，由读报告的人决定看不看。
+24 个位点里有 16 个对应目前没有办法阻止病程的成年发病神经系统疾病（如亨廷顿病），这些位点无论结果如何都默认隐藏，由读报告的人决定看不看。
 读段定相的结果由临床筛查、罕见变异线索和性状面板使用：同一个隐性遗传基因里有两个致病变异时，能分清「在同一份拷贝上，只是携带者」
 和「两份拷贝上各一个，符合发病条件」。它只在可靠的范围内下结论（相距不到 500 个碱基的两个单碱基变异）；
 含插入缺失或相距更远的只给一句提示，判定仍是「相位未知」。同一个基因里的两个变异通常相距更远，所以多数时候答案还是未知。
 
 这些结果是从读段推断的，不是临床检测：报告里最多标「比较确定」，涉及用药决定前需要由临床实验室确认。
-准确度是在公开样本上测的，写在各模块文件开头（`src/genomemo/reads/*.py`）：可评估区域对 SNV 接近测序公司自己的 gVCF，
-对插入缺失差一些；CYP2D6 和 HLA 各自对照了公开的参考分型；SMN1 对照了公开样本的实验室结果（MLPA）；
+准确度是在公开样本上测的，写在各模块文件开头（`src/genomemo/reads/*.py`）：从读段算出的可评估区域对 SNV 接近直接读 gVCF 的结果，
+对插入缺失差一些（所以有 gVCF 时优先用它）；CYP2D6 和 HLA 各自对照了公开的参考分型；SMN1 对照了公开样本的实验室结果（MLPA）；
 α-地中海贫血的缺失对照了同一批人的长读长测序；GBA1 对照了公开样本的完整组装序列和一篇论文里经长读长确认的结果；
 整基因缺失对照了公开样本的完整组装序列和 GeT-RM 的实验室分型。
 重复序列的次数对照了公开样本的长读长组装序列和三口之家。
@@ -431,7 +437,7 @@ uv run genomemo mcp                        # MCP 服务
 uv run pytest                              # 测试（只用合成数据）
 ```
 
-单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|phase`、`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`、`genomemo screen`、
+单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|phase`、`genomemo ingest sample|gvcf|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`、`genomemo screen`、
 `genomemo candidates run|sv`、`genomemo carrier run|validate`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|build-groups|groups|haplogroups`、`genomemo prs fetch|validate|build|run`。
 
 可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、

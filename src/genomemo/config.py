@@ -94,6 +94,7 @@ class Sample:
     father: str | None
     notes: str | None
     cram: Path | None = None  # aligned reads (CRAM or BAM): callable regions are computed from them
+    gvcf: Path | None = None  # the provider's gVCF of the same run: callable regions are read from its reference blocks
     sv_vcf: Path | None = None  # the provider's structural-variant VCF, from a breakpoint caller (DRAGEN *.sv.vcf.gz)
     cnv_vcf: Path | None = None  # the provider's copy-number VCF, from a depth caller (DRAGEN *.cnv.vcf.gz)
 
@@ -116,6 +117,7 @@ def load_samples() -> dict[str, Sample]:
             father=cfg.get("father"),
             notes=cfg.get("notes"),
             cram=(DATA / cfg["cram"]) if cfg.get("cram") else None,
+            gvcf=(DATA / cfg["gvcf"]) if cfg.get("gvcf") else None,
             sv_vcf=(DATA / cfg["sv_vcf"]) if cfg.get("sv_vcf") else None,
             cnv_vcf=(DATA / cfg["cnv_vcf"]) if cfg.get("cnv_vcf") else None,
         )

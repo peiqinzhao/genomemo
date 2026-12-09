@@ -36,14 +36,17 @@ must carry it, so a child site with no record that these regions call callable i
 "reference":
                               sites checked   depth alone   these rules   the caller's own gVCF
   SNV, both parents homozygous      972,172            76             3                       0
-  SNV, one parent homozygous      1,228,116         3,435         1,184                   1,012
+  SNV, one parent homozygous      1,228,116         3,435         1,184                     899
   indel, both parents homozygous    161,541             9             6                       1
-  indel, one parent homozygous      278,811           985           669                     192
+  indel, one parent homozygous      278,811           985           669                     179
 ("One parent" also counts real biology, a parent with one copy deleted, which is why the gVCF
-does not reach zero either.) Callable: 2,810.7 Mb; 99.3% of it lies inside the gVCF's confident
-regions and it covers 98.9% of them. The second rule costs 0.6 Mb. So: close to a gVCF for SNVs,
-clearly behind it for indels, whose reads often carry no gap the pileup can see. When a gVCF
-exists it is the better source; reading one is not implemented yet (ROADMAP.md).
+does not reach zero either. The last column is the gVCF as `genomemo ingest gvcf` reads it; rules
+and more measurements in `ingest/gvcf.py`.) Callable: 2,810.7 Mb; 99.2% of it lies inside the
+regions that step reads from the gVCF (with these regions settling its one-copy blocks), and it
+covers 99.3% of them. The second rule costs 0.6 Mb. So: close to a gVCF for SNVs, clearly behind it
+for indels, whose reads often carry no gap the pileup can see. When a gVCF exists it is the better
+source: register it as `gvcf` in samples.toml and `genomemo ingest sample` takes the regions from it;
+these regions then serve only for chromosomes the gVCF lacks and for a man's chrX and chrY.
 
 What the result cannot promise: a callable position had enough well-mapped reads and no sign of
 an unreported allele. That is the evidence a caller needs, not the caller's own confidence.

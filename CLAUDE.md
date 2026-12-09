@@ -75,9 +75,9 @@ data/lake/<table>/   Parquet, the source of truth; each directory is a DuckDB vi
 data/lake/_meta/     one JSON per dataset: version, source, row count (view: `sources`)
 data/lake/_<name>/   files a module needs that are not a table (a folder starting with `_` is no view);
                      `_staging/` is where the next version of a table is written before it is swapped in
-data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions, CYP2D6, HLA, SMN, HBA, GBA1, genedel, repeats, phase, haplogroups, mito)
+data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions from the reads and `callable_gvcf` from a gVCF, CYP2D6, HLA, SMN, HBA, GBA1, genedel, repeats, phase, haplogroups, mito)
 data/tools/<name>/   outside tools the user installed (Cyrius, PyPGx, T1K, SMNCopyNumberCaller, Gauchian, ExpansionHunter, WhatsHap, Haplogrep 3, Yleaf): never bundled or committed
-data/samples.toml    sample registry (`vcf`, `sex`, and `callable_bed` or `cram`; optional `sv_vcf`, `cnv_vcf`)
+data/samples.toml    sample registry (`vcf`, `sex`, and at least one of `callable_bed`, `gvcf`, `cram`; optional `sv_vcf`, `cnv_vcf`)
 data/notebook/       one Markdown file per question answered (see below)
 data/chats/          conversations of the web chat page, one JSON file each
 ```
@@ -109,14 +109,17 @@ uv run genomemo setup [--ancestry]           fresh clone: fetch every public sou
 uv run genomemo fetch [name] [--update]      download one public source (catalog in fetch.py: reference, clinvar,
                                              pharmcat, gnomad, gnomad_mt, wbbc, ...; `giab_hg005` is a public test genome,
                                              `dragen_hg00465` one with reads, chrX, chrY and chrM, 15 GB)
-uv run genomemo reads callable <id>          callable regions from the sample's CRAM (when no BED came with the VCF)
+uv run genomemo ingest gvcf <id>             callable regions read from the sample's gVCF (`gvcf` in samples.toml; before
+                                             `ingest sample`; refuses a gVCF that is not the VCF's own run)
+uv run genomemo reads callable <id>          callable regions from the sample's CRAM (when no BED or gVCF came with the VCF;
+                                             with a gVCF, still run for a man: the reads settle chrX and chrY)
 uv run genomemo reads cyp2d6 <id>            CYP2D6 with copy number and hybrids, from the CRAM (Cyrius) -> cyp2d6
 uv run genomemo reads hla <id>               HLA class I and II, from the CRAM (T1K) -> hla_types; run both before `pgx run`
 uv run genomemo reads smn <id>               SMN1 / SMN2 copy number, from the CRAM (SMNCopyNumberCaller) -> smn
 uv run genomemo reads hba <id>               alpha-thalassaemia deletions in HBA1/HBA2, from the CRAM (samtools only) -> hba
 uv run genomemo reads gba1 <id>              GBA1 variants that the pseudogene GBAP1 hides, from the CRAM (Gauchian) -> gba1
 uv run genomemo reads genedel <id>           copy number of CYP2A6, GSTM1, GSTT1, UGT2B17 (whole-gene deletions), from the CRAM (samtools only) -> gene_copies
-uv run genomemo reads repeats <id>           repeat expansions (HTT, FMR1, DMPK and 20 more loci of panels/repeats.yaml), from the CRAM
+uv run genomemo reads repeats <id>           repeat expansions (HTT, FMR1, DMPK and 21 more loci of panels/repeats.yaml), from the CRAM
                                              (ExpansionHunter) -> repeats; prints counts only, most loci are sensitive
 uv run genomemo reads phase <id>             which heterozygous variants share a copy of the chromosome, from the CRAM (WhatsHap)
                                              -> phase, phase_summary; before `screen`, `candidates run` and `traits run`
@@ -172,10 +175,22 @@ Run `uv run genomemo tables` for the live list. Core tables:
   targeted callers), the record that passed its filters is kept.
 - `callable` (per sample): `sample, chrom, start_pos, end_pos`. Macro
   `is_callable(sample, chrom, pos)` returns NULL when a sample has no callable data.
-  It comes from the BED shipped with the VCF or from `genomemo reads callable`: enough well-mapped reads
-  (10, 5 where there is one copy, 100 on chrM), not far too many, and no allele in the reads that the VCF
-  leaves unreported. Rules, measured error rates against a gVCF and a trio, and cost are in the docstring of
-  `reads/callable.py`: close to a gVCF for SNVs, behind it for indels. Quote the numbers from there.
+  It comes from one of three sources, in this order (`ingest.sample.callable_sources`): the BED shipped with the
+  VCF; the sample's gVCF (`genomemo ingest gvcf`); the reads (`genomemo reads callable`).
+  - From the reads: enough well-mapped reads (10, 5 where there is one copy, 100 on chrM), not far too many, and no
+    allele in the reads that the VCF leaves unreported. Close to a gVCF for SNVs, behind it for indels.
+  - From a gVCF: the caller's own confident reference blocks (FILTER passed, GQ 20 or more, the block's lowest depth
+    at the same floors, not above twice the expected depth), plus the passing variant records the VCF also holds;
+    everything else a variant-shaped record spans is out. The gVCF must be the VCF's own run (95% of its passing
+    records at a VCF position, 98% of those with the same genotype), or the step refuses and writes nothing; sex and
+    reference are checked too.
+  - One copy (a man's chrX outside the PARs, chrY): a block's lowest depth throws out about a sixth of chrX, so the
+    blocks that fail on that alone are settled base by base by the read-based regions when both exist (done by
+    `ingest sample`; `sources` details `one_copy_bp_settled_by_reads`). Without the reads they stay not callable.
+    Never done where there are two copies. The pipeline runs both steps for a man with a gVCF and a CRAM.
+  - Rules, error rates measured on a trio and cost are in the docstrings of `reads/callable.py` and `ingest/gvcf.py`:
+    quote the numbers from there. The gVCF route was measured on one DRAGEN 4.2.7 genome; GATK and DeepVariant
+    layouts are covered by synthetic tests only. Its table has about 12 times as many intervals.
 - `clinvar`: `chrom, pos, ref, alt, variation_id, allele_id, rsid, gene, genes[], sig
   (P|LP|P/LP|VUS|LB|B|B/LB|conflicting|drug_response|risk|protective|other|none), is_plp,
   conflicting_with_plp, low_penetrance, stars (0-4), clnsig, clnsigconf, review_status,
@@ -299,7 +314,7 @@ Run `uv run genomemo tables` for the live list. Core tables:
     cited paper; say which. Rules and validation (assemblies, GeT-RM, two aligners, trios) are in the docstring of
     `reads/genedel.py`: quote the numbers from there. An inferred copy number, never a clinical result.
 - `repeats` (one row per sample and locus, `genomemo reads repeats <id>`): disease-causing repeat expansions sized from
-  the reads with ExpansionHunter, for the 23 loci of `panels/repeats.yaml` (HTT, FMR1, DMPK, CNBP, C9orf72, FXN, AR, the
+  the reads with ExpansionHunter, for the 24 loci of `panels/repeats.yaml` (HTT, FMR1, AFF2, DMPK, CNBP, C9orf72, FXN, AR, the
   spinocerebellar ataxia genes, ATN1, JPH3, NOTCH2NLC, PABPN1, PHOX2B, CSTB, TCF4).
   - `status` called (every allele read across and normal) | low_confidence (with `reasons[]`) | no_call (no size at
     all, never "normal"). Per allele: `sizing` exact | weak | at_least; `repeats` holds a number only for exact;
@@ -315,14 +330,20 @@ Run `uv run genomemo tables` for the live list. Core tables:
     docstring); an intermediate allele is information, not a finding.
   - A called normal row is "no expansion seen", 比较确定 at most, never "no expansion": a long expansion can be
     missed outright, and two alleles of one size cannot be told from one allele plus an unseen long one.
-  - `sensitive` loci (16 of 23: adult-onset neurodegeneration without a treatment that changes its course) are not
+  - `sensitive` loci (16 of 24: adult-onset neurodegeneration without a treatment that changes its course) are not
     shown or said unprompted, whatever the result: the command prints counts only, the report hides them by default
     and keeps them out of its counts. FMR1 is among them and also matters for children; the page says so without
     giving the result away.
   - The catalogue's ranges carry their sources and how each was read; never add a range from memory. After a panel
     edit the loader's checks must pass (`tests/test_reads_repeats.py`) and the coordinates be re-checked against
-    the FASTA. Not assessed, with reasons in the file: RFC1, FGF14, SCA31, SCA37, FAME, PRNP, ATXN8OS, and six loci
-    of the tool's own catalogue whose ranges were not researched.
+    the FASTA. Not assessed, with reasons in the file: RFC1, FGF14, SCA31, SCA37, FAME, PRNP, ATXN8OS, and five loci
+    of the tool's own catalogue (CBL, DIP2B, GIPC1, GLS, NIPA1) whose sources give no boundary a short-read count
+    can be held against.
+  - AFF2 (FRAXE, X-linked intellectual disability; not sensitive) has no professional guideline: its classes are the
+    Wessex survey's (normal to 30, grey zone 31-60, premutation 61-200, full above 200), evidence limited, and its
+    count is the tool's stretch less 5 units, which is an inference from the reference sequence. An allele above
+    about 38 repeats is longer than a 150-base read: a premutation or full mutation shows as "at least N". No
+    premutation or full mutation was in any data.
   - Rules, validation (long-read assemblies, trios, two aligners, long alleles against long reads) and cost are in
     the docstring of `reads/repeats.py`: quote the numbers from there. An inferred size, never a clinical result.
 - `phase` (one row per phased heterozygous allele) and `phase_summary` (one row per sample), from
@@ -397,6 +418,11 @@ Run `uv run genomemo tables` for the live list. Core tables:
   windows that match another place with up to 2 mismatches and 1 indel), `nonunique_250` (250-base windows that
   match exactly). It describes GRCh38, not a person's own copy number. Only the leads use it (next bullet); the
   per-site rule for genes with a near-identical copy stays `genotype.PARALOG_REGIONS`.
+- `tandem_repeats` (same command and release; GIAB's AllTandemRepeatsandHomopolymers_slop5): `chrom, start_pos,
+  end_pos`, 252 Mb of tandem repeats and homopolymers with 5 bases either side. A separate table, not a kind of
+  `hard_to_map`: it says what an insertion or deletion inside it is likely to be, not whether reads can be placed.
+  Only the in-frame leads read it. An install made before 2026-12-09 gets it from `genomemo fetch giab_strat`
+  (only the missing file is downloaded) and `genomemo ingest regions`; `genomemo setup` does both.
 - `sv` (per sample; `genomemo ingest sv <id>`), with `cnv_ref_segments`, `sv_genes`, `sv_regions` and the reference tables
   `clingen_regions` and `sv_popfreq` (`genomemo ingest sv-reference`): structural variants and copy-number changes as the
   provider's own files report them (a breakpoint caller from 50 bases, a depth caller from 10 kb). Import and
@@ -445,16 +471,28 @@ Run `uv run genomemo tables` for the live list. Core tables:
     in the docstring of `sv_leads.py`: quote the numbers from there.
 - `candidates` (per sample): output of `genomemo candidates run <id>`; run after `genomemo screen`. Rare,
   predicted-damaging alleles (loss of function, or missense that AlphaMissense calls likely
-  pathogenic) in a GenCC disease gene that ClinVar does not already settle. `tier` is lead | look |
+  pathogenic), and rare changes of the protein's length that keep the reading frame (`kind` inframe, below), in a
+  GenCC disease gene that ClinVar does not already settle. `tier` is lead | look |
   carrier | check | weak; `kind`, `pattern`, `mechanism`, `reasons[]` say why. Nothing here is an
   ACMG classification: every row is a lead, and the report words it as 仅是线索. Rules (frequency
   cut-offs, mechanism by ClinGen dosage then LOEUF, demotions for NMD escape, late truncation,
   minor transcripts, and an allele inside a `hard_to_map` stretch: reason `hard_to_map:<kinds>`, one level off,
   measured in the docstring: about two in three rare trusted alleles there are artefacts of read placement, which
   neither the quality rule nor a trio catches) live in the docstring of `candidates.py`; change them there with a test in
-  `tests/test_candidates.py`. Not assessed: inframe indels, deep intronic and regulatory variants,
+  `tests/test_candidates.py`. Not assessed: in-frame changes that replace bases and change the length at once
+  ("delins", counted in `details.inframe`), deep intronic and regulatory variants,
   splicing beyond what `splice_pred` reads (next bullet; all of it beyond the two bases at each exon end when that
   table is missing), and chrM (no frequency data; see `mito`).
+  - `kind` inframe: an in-frame deletion or insertion, or a stop loss, on any coding transcript (`csq_all`); an allele
+    that is already a loss-of-function, missense or splice row keeps that kind. No predictor is used, so the row is
+    capped at tier look and loses a level for each of: inside a `tandem_repeats` stretch (`inframe_repeat`;
+    `inframe_repeat_unknown` when the table is missing), the last exon or the first 10% of the protein
+    (`inframe_terminal`), an insertion (`inframe_insertion`), minor transcripts only. A stop loss takes neither the
+    repeat nor the position rule. Rows carry `inframe_change`, `inframe_aa`, `in_tandem_repeat`.
+  - The demotions were measured on ClinVar's two-star in-frame records (in a repeat stretch, at the ends of the protein
+    or adding amino acids: mostly benign there), which are biased towards common repeat-length changes; the docstring
+    says so. Six genomes gave 1 to 6 in-frame rows a person, none at look or lead. Every row is 仅是线索 and says the
+    protein's length changes, never that the change is harmful. No genome here has a functional test of one.
 - `splice_pred` (`genomemo ingest splice`; sample-independent, one row per allele and canonical transcript): SpliceAI
   1.3.1 run locally (raw scores, window 50) on the alleles some sample carries in a disease gene at 1% or less.
   - Scope: scored and read are `region` donor_region, acceptor_region, intron_near (intronic, up to 50 bases from an
@@ -486,8 +524,9 @@ Run `uv run genomemo tables` for the live list. Core tables:
   - `none_found` needs at least half the canonical coding bases callable and shows how many ClinVar P/LP sites could be
     assessed (`plp2_*` two stars and up, `plp_*` all). Word it "nothing found in what could be assessed", never "not a
     carrier", 比较确定 at most. No residual-risk number: the project holds no sourced detection rates.
-  - SMN1, HBA1 / HBA2, GBA1, FMR1 and FXN take their status from the read modules; without that step they are
-    not_assessable, never a negative. CYP21A2 is always not_assessable. A woman's heterozygous X-linked P/LP allele is
+  - SMN1, HBA1 / HBA2, GBA1, FMR1, FXN and AFF2 take their status from the read modules; without that step they are
+    not_assessable, never a negative (a `repeats` run made before a locus joined the panel: reason
+    `locus_not_in_run`). FXN and AFF2 read the repeat from that step and small variants from the VCF. CYP21A2 is always not_assessable. A woman's heterozygous X-linked P/LP allele is
     carrier here while the screen keeps it as a health item; the card says both.
   - Leads (`candidates`, `sv_leads`) and disputed ClinVar records are notes on a gene, never a status.
   - FMR1 is `sensitive` once `repeats` ran: hidden on the page until the reader chooses, outside every count, withheld
@@ -879,7 +918,7 @@ so instead of reporting a negative. Heteroplasmy from 10% up is read by `genomem
 row: `no_data` and never-run are not a negative). Seven of them have that tool now: CYP2D6 (`genomemo reads cyp2d6`), HLA
 (`genomemo reads hla`), SMN1 copy number (`genomemo reads smn`), the alpha-thalassaemia deletions
 (`genomemo reads hba`), GBA1 (`genomemo reads gba1`), the whole-gene deletions of CYP2A6, GSTM1, GSTT1 and UGT2B17
-(`genomemo reads genedel`) and 23 repeat loci (`genomemo reads repeats`). Check `pgx_genes.call_from`, or the `smn` /
+(`genomemo reads genedel`) and 24 repeat loci (`genomemo reads repeats`). Check `pgx_genes.call_from`, or the `smn` /
 `hba` / `gba1` / `gene_copies` / `repeats` row, before saying which case a sample is in; a repeat locus read as normal is
 "no expansion seen", and a sensitive one is not brought up unprompted; an HLA allele is "not found" only for a gene that was typed, two SMN1
 copies are "no sign of carrier status", not "not a carrier", `αα/αα` covers only the assessed deletions, and

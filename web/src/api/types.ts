@@ -119,7 +119,7 @@ export interface Candidate {
   vaf?: number | null;
   filter?: string | null;
   in_callable?: boolean | null;
-  kind: "lof" | "missense" | "splice" | string;
+  kind: "lof" | "missense" | "splice" | "inframe" | string;
   consequence?: string | null;
   consequence_canonical?: string | null;
   transcript_id?: string | null;
@@ -148,6 +148,11 @@ export interface Candidate {
   splice_ds_al?: number | null;
   splice_ds_dg?: number | null;
   splice_ds_dl?: number | null;
+  /** kind = inframe only: what the change does to the protein, how many amino acids, and whether it touches a
+   *  tandem repeat or homopolymer stretch (null: the table was missing, so it is not known). */
+  inframe_change?: "deletion" | "insertion" | "stop_lost" | "other" | string | null;
+  inframe_aa?: number | null;
+  in_tandem_repeat?: boolean | null;
   af_max?: number | null;
   af_gnomad?: number | null;
   af_gnomad_eas?: number | null;
@@ -202,7 +207,26 @@ export interface CandidatesResponse {
     input_versions?: Record<string, string>;
     rules?: Record<string, number>;
     splice?: SpliceRun | null;
+    inframe?: InframeRun | null;
   } | null;
+}
+
+/** The in-frame part of a leads run (`details.inframe`); missing or `assessed` false = a run from before the rule. */
+export interface InframeRun {
+  assessed: boolean;
+  reason?: string;
+  terms?: string[];
+  max_tier?: string;
+  /** false: no `tandem_repeats` table, so every insertion or deletion lost a level (a repeat could not be ruled out). */
+  tandem_repeats_present?: boolean;
+  n_alleles?: number;
+  n_rare_alleles_in_disease_genes?: number;
+  n_left_to_other_kind?: number;
+  excluded?: Record<string, number>;
+  by_tier?: Record<string, number>;
+  n_rows_in_tandem_repeat?: number;
+  /** Rare in-frame "delins" over a disease gene's coding sequence: not assessed (null: gene models missing). */
+  n_delins_not_assessed?: number | null;
 }
 
 /** The splice-prediction part of a leads run (`details.splice`); `assessed` false = not assessed at all. */
