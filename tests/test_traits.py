@@ -442,3 +442,411 @@ def test_mito_heteroplasmy_note_gives_the_share_when_known(panel):
     assert r.confident is False and any("31%" in n for n in r.notes)
     r = evaluate_entry(panel.entry("mito"), [g("het")])
     assert any("无法可靠给出比例" in n for n in r.notes)
+
+
+# ---------------------------------------------------------------- two languages
+#
+# A small panel written in Chinese with its English file, so the English wording can be checked whatever state
+# panels/en/traits.yaml is in. Synthetic text only.
+
+ZH_PANEL = {
+    "panel": {"id": "test", "version": "0", "title": "测试面板"},
+    "evidence_grades": {"strong": "证据强", "moderate": "证据中等", "limited": "证据有限"},
+    "categories": {"c": "测试类别"},
+    "entries": [
+        {"id": "auto", "category": "c", "title": "常染色体位点", "gene": "GENE",
+         "sites": [{"rsid": "rs1", "chrom": "chr1", "pos": 100, "ref": "A", "alt": "G"}],
+         "readings": {"hom_ref": {"label": "两份参考", "text": "参考型的说明。"},
+                      "het": {"label": "一份变异", "text": "杂合的说明。"},
+                      "hom_alt": {"label": "两份变异", "text": "纯合的说明。"}},
+         "evidence": "strong", "effect": "效应说明", "population": "人群说明", "caveat": "注意事项", "pmids": [1]},
+        {"id": "xlinked", "category": "c", "title": "X 连锁位点", "gene": "GENEX",
+         "sites": [{"rsid": "rs2", "chrom": "chrX", "pos": 154_532_269, "ref": "C", "alt": "A"}],
+         "readings": {"hom_ref": {"label": "参考", "text": "参考型。"}, "het": {"label": "杂合", "text": "杂合。"},
+                      "hom_alt": {"label": "纯合", "text": "纯合。"}, "hemi_alt": {"label": "半合", "text": "半合。"}},
+         "evidence": "moderate", "effect": "效应", "population": "人群", "pmids": [2]},
+        {"id": "mito", "category": "c", "title": "线粒体位点", "gene": "MT-RNR1",
+         "sites": [{"rsid": "rs3", "chrom": "chrM", "pos": 1555, "ref": "A", "alt": "G"}],
+         "readings": {"hom_ref": {"label": "参考", "text": "参考型。"}, "het": {"label": "部分", "text": "部分拷贝。"},
+                      "hom_alt": {"label": "全部", "text": "全部拷贝。"}},
+         "evidence": "limited", "effect": "效应", "population": "人群", "pmids": [3]},
+        {**copy.deepcopy(APOE_LIKE), "title": "两位点组合", "effect": "效应", "population": "人群",
+         "readings": {k: {"label": f"{k} 型", "text": f"{k} 的说明。"} for k in APOE_LIKE["readings"]}},
+        {**copy.deepcopy(THREE_SITE), "title": "三位点组合", "effect": "效应", "population": "人群",
+         "readings": {k: {"label": f"{k} 型", "text": f"{k} 的说明。"} for k in THREE_SITE["readings"]}},
+        {**copy.deepcopy(NO_AMBIG_TEXT), "title": "没有歧义说明的组合", "effect": "效应", "population": "人群",
+         "readings": {k: {"label": f"{k} 型", "text": f"{k} 的说明。"} for k in NO_AMBIG_TEXT["readings"]}},
+    ],
+}  # fmt: skip
+
+
+def _english_of(zh: dict) -> dict:
+    """The English file for ZH_PANEL: the same shape, text fields only, entries by id."""
+    def entry(e: dict) -> dict:
+        out = {"id": e["id"], "title": f"English title of {e['id']}",
+               "readings": {k: {"label": f"{k} (English)", "text": f"English text for {k}."} for k in e["readings"]},
+               "effect": "English effect", "population": "English population"}  # fmt: skip
+        if "caveat" in e:
+            out["caveat"] = "English caveat"
+        return out
+
+    return {"panel": {"title": "Test panel"},
+            "evidence_grades": {"strong": "Strong evidence", "moderate": "Moderate evidence", "limited": "Limited"},
+            "categories": {"c": "Test category"}, "entries": [entry(e) for e in reversed(zh["entries"])]}  # fmt: skip
+
+
+def _write_panels(tmp_path, zh: dict | None = None, en: dict | None = None):
+    import yaml
+
+    zh = zh or ZH_PANEL
+    path = tmp_path / "traits.yaml"
+    path.write_text(yaml.safe_dump(zh, allow_unicode=True), encoding="utf-8")
+    if en is not False:
+        (tmp_path / "en").mkdir(exist_ok=True)
+        (tmp_path / "en" / "traits.yaml").write_text(
+            yaml.safe_dump(en if en is not None else _english_of(zh), allow_unicode=True), encoding="utf-8")
+    return path
+
+
+AUTO, APOE_S, THREE_S = ("chr1", 100, "A", "G"), APOE_SITES, THREE_SITES
+
+
+def _cases():
+    """(entry id, genotypes, keyword arguments) reaching every branch of evaluate.py that writes text."""
+    het, hom_ref = g("het"), g("hom_ref")
+    return [
+        ("auto", [hom_ref], {}), ("auto", [het], {}), ("auto", [g("hom")], {}),
+        ("auto", [g("unknown")], {}), ("xlinked", [g("unknown")], {"sex": "male", "covered_chroms": {"chr1"}}),
+        ("auto", [g("other_allele")], {}), ("auto", [g("het_alt", confident=True)], {}),
+        ("auto", [g("strange", confident=True)], {}),
+        ("auto", [g("het", confident=False, notes=("GQ 12 < 20", "DP 5 < 10"))], {}),
+        ("auto", [g("het", confident=False)], {}), ("auto", [g("hemi")], {}),
+        ("xlinked", [het], {"sex": "male"}), ("xlinked", [g("hom")], {"sex": "male"}),
+        ("xlinked", [hom_ref], {"sex": "male"}), ("xlinked", [g("hemi")], {"sex": "female"}),
+        ("xlinked", [g("hemi")], {}),
+        ("mito", [het], {}), ("mito", [{**het, "vaf": 0.31}], {}),
+        ("apoe_like", [het, hom_ref], {}), ("apoe_like", [het, het], {}),
+        ("apoe_like", [het, g("unknown")], {}),
+        ("apoe_like", [g("het", confident=False, notes=("GQ 12 < 20",)), g("unknown")], {}),
+        ("apoe_like", [het, het], {"phase": [ph(APOE_S[0], reads=(0, 1000)), ph(APOE_S[1], reads=(1, 1000))]}),
+        ("apoe_like", [het, het], {"phase": [ph(APOE_S[0], vcf=(1, 7)), ph(APOE_S[1], vcf=(1, 7))]}),
+        ("apoe_like", [het, het], {"phase": [ph(APOE_S[0], reads=(0, 1000)), ph(("chr19", 1138, "CA", "C"), reads=(1, 1000))]}),
+        ("three", [het, het, het], {}), ("three", [hom_ref, hom_ref, hom_ref], {}),
+        ("three", [het, het, het], {"phase": [ph(s, reads=(0, 100)) for s in THREE_S]}),
+        ("three", [het, het, het], {"phase": [ph(s, reads=(h, 100)) for s, h in zip(THREE_S, (0, 1, 0))]}),
+        ("noambig", [het, het], {}),
+    ]  # fmt: skip
+
+
+def _evaluate_all(panel, lang=None):
+    from genomemo.i18n import use_lang
+
+    out = []
+    for eid, genos, kw in _cases():
+        if lang is None:
+            out.append(evaluate_entry(panel.entry(eid), copy.deepcopy(genos), **copy.deepcopy(kw)))
+        else:
+            with use_lang(lang):
+                out.append(evaluate_entry(panel.entry(eid), copy.deepcopy(genos), **copy.deepcopy(kw)))
+    return out
+
+
+def _strings(x):
+    """Every string inside a nested structure (dataclasses, dicts, lists)."""
+    import dataclasses
+
+    if dataclasses.is_dataclass(x) and not isinstance(x, type):
+        x = dataclasses.asdict(x)
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(x, list | tuple | set | frozenset):
+        for v in x:
+            yield from _strings(v)
+
+
+def test_chinese_wording_is_the_same_with_and_without_a_language_set(tmp_path, monkeypatch):
+    monkeypatch.delenv("GENOMEMO_LANG", raising=False)
+    p = load_panel(_write_panels(tmp_path))  # no language set: Chinese
+    assert p.title == "测试面板" and p.entry("auto").readings["het"].label == "一份变异"
+    plain, zh = _evaluate_all(p), _evaluate_all(p, "zh")
+    assert plain == zh
+    assert any("无法判读：该位点没有可信数据" == r.label for r in zh)
+    assert any("个杂合位点的相位由原始测序读段确定。" in n for r in zh for n in r.notes)
+    assert dict(CANNOT_READ) == {"unknown": "无法判读：该位点没有可信数据", "other_allele": "无法判读：检测到其他等位基因",
+                                 "low_confidence": "无法判读：检测质量不足",
+                                 "other_haplotype": "无法判读：不符合已知单倍型组合"}  # fmt: skip
+
+
+def test_english_evaluation_has_no_chinese_and_the_same_logic(tmp_path):
+    from genomemo.i18n import has_cjk
+
+    path = _write_panels(tmp_path)
+    zh, en = _evaluate_all(load_panel(path, lang="zh"), "zh"), _evaluate_all(load_panel(path, lang="en"), "en")
+    cjk = [s for r in en for s in _strings(r) if has_cjk(s)]
+    assert cjk == []
+    for a, b in zip(zh, en, strict=True):
+        assert (a.status, a.genotype, a.diplotype, a.confident, len(a.notes)) == (
+            b.status, b.genotype, b.diplotype, b.confident, len(b.notes))
+    texts = [s for r in en for s in _strings(r)]
+    assert "Cannot read: no reliable data at this site" in texts
+    assert any("2 heterozygous sites, phase unknown: e1/e3 and e2/e4 both fit the genotypes." == s for s in texts)
+    assert any(s.startswith("3 heterozygous sites, phase unknown: only ") and "is made of known haplotypes" in s
+               and "the other 3 arrangements" in s and "they cannot be ruled out" in s for s in texts)  # fmt: skip
+    assert "The phase of the 2 heterozygous sites was determined from the raw sequencing reads." in texts
+    assert any("about 31% of the reads" in s for s in texts)
+    assert any(" or " in r.label and "a/b (a/b (English))" in r.label for r in en)
+
+
+def test_cannot_read_labels_follow_the_language():
+    from genomemo.i18n import use_lang
+
+    assert CANNOT_READ["unknown"] == "无法判读：该位点没有可信数据" and len(CANNOT_READ) == 4
+    with use_lang("en"):
+        assert CANNOT_READ["unknown"] == "Cannot read: no reliable data at this site"
+        assert set(CANNOT_READ) == {"unknown", "other_allele", "low_confidence", "other_haplotype"}
+
+
+def test_english_panel_is_laid_over_the_chinese(tmp_path):
+    from genomemo.i18n import use_lang
+
+    en = _english_of(ZH_PANEL)
+    auto = next(e for e in en["entries"] if e["id"] == "auto")
+    del auto["caveat"]  # missing: the Chinese stands
+    auto["readings"]["het"]["text"] = "   "  # empty: the Chinese stands
+    path = _write_panels(tmp_path, en=en)
+    p = load_panel(path, lang="en")
+    e = p.entry("auto")
+    assert (p.title, p.categories["c"], p.evidence_grades["strong"]) == ("Test panel", "Test category", "Strong evidence")
+    assert (e.title, e.readings["het"].label, e.effect) == ("English title of auto", "het (English)", "English effect")
+    assert e.caveat == "注意事项" and e.readings["het"].text == "杂合的说明。"
+    assert e.sites == load_panel(path, lang="zh").entry("auto").sites and e.evidence == "strong"
+    assert p.sha256 == load_panel(path, lang="zh").sha256
+    # the default is the language of the request, read afresh every time (nothing cached across languages)
+    assert load_panel(path).title == "测试面板"
+    with use_lang("en"):
+        assert load_panel(path).title == "Test panel"
+    assert load_panel(path).title == "测试面板"
+
+
+def test_without_an_english_file_the_chinese_stands(tmp_path):
+    path = _write_panels(tmp_path, en=False)
+    p = load_panel(path, lang="en")
+    assert p.title == "测试面板" and p.entry("auto").readings["het"].label == "一份变异"
+
+
+@pytest.mark.parametrize("change, match", [
+    (lambda en: en["entries"].append({"id": "extra", "title": "Extra"}), r"\[extra\]: not in the Chinese file"),
+    (lambda en: en["entries"][0].update({"interpretation": "x"}), "interpretation: not in the Chinese file"),
+    (lambda en: en["entries"][0]["readings"].update({"x/y": {"label": "l", "text": "t"}}), "x/y: not in the Chinese file"),
+    (lambda en: en["entries"][0].pop("id"), "needs `id`"),
+    (lambda en: en["entries"][-1].update({"sites": [{"rsid": "rs1"}, {"rsid": "rs2"}]}), r"1 item\(s\) in Chinese, 2"),
+    (lambda en: en.update({"categories": ["not", "a", "mapping"]}), "expected a mapping"),
+])  # fmt: skip
+def test_english_file_may_change_the_words_only(tmp_path, change, match):
+    en = _english_of(ZH_PANEL)
+    change(en)
+    path = _write_panels(tmp_path, en=en)
+    with pytest.raises(PanelError, match=match):
+        load_panel(path, lang="en")
+    assert load_panel(path, lang="zh").title == "测试面板"  # Chinese readers are not affected
+
+
+def test_english_file_never_changes_what_is_not_chinese_text(tmp_path):
+    en = _english_of(ZH_PANEL)
+    auto = next(e for e in en["entries"] if e["id"] == "auto")
+    auto |= {"evidence": "limited", "gene": "OTHER", "pmids": [9],
+             "sites": [{"rsid": "rs9", "chrom": "chr2", "pos": 101, "ref": "C", "alt": "T"}]}
+    apoe = next(e for e in en["entries"] if e["id"] == "apoe_like")
+    apoe |= {"haplotypes": {"e1": ["T", "T"]}, "sensitive": False}
+    path = _write_panels(tmp_path, en=en)
+    zh, eng = load_panel(path, lang="zh"), load_panel(path, lang="en")
+    for eid in ("auto", "apoe_like"):
+        a, b = zh.entry(eid), eng.entry(eid)
+        assert (a.sites, a.evidence, a.gene, a.pmids, a.haplotypes, a.sensitive) == (
+            b.sites, b.evidence, b.gene, b.pmids, b.haplotypes, b.sensitive)
+    assert eng.entry("auto").title == "English title of auto"
+
+
+def test_the_chinese_file_is_checked_in_english_too(tmp_path):
+    bad = copy.deepcopy(ZH_PANEL)
+    del bad["entries"][0]["readings"]["het"]
+    path = _write_panels(tmp_path, zh=bad, en=_english_of(ZH_PANEL) | {"entries": []})
+    for lang in ("zh", "en"):
+        with pytest.raises(PanelError, match="readings must be exactly"):
+            load_panel(path, lang=lang)
+
+
+def test_english_findings_of_traits_validate(tmp_path):
+    from genomemo.traits.checks import english_findings
+
+    missing = english_findings(_write_panels(tmp_path / "a", en=False) if (tmp_path / "a").mkdir() is None else None)
+    assert [(f.level, f.check) for f in missing] == [("info", "english")] and "does not exist" in missing[0].message
+    assert english_findings(_write_panels(tmp_path)) == []
+    en = _english_of(ZH_PANEL)
+    by_id = {e["id"]: e for e in en["entries"]}
+    by_id["auto"]["title"] = "仍是中文"  # still Chinese
+    by_id["xlinked"]["readings"]["het"]["text"] = "Has 2 numbers 3"  # figures that the Chinese lacks
+    by_id["mito"].pop("effect")
+    by_id["three"]["evidence"] = "limited"
+    en["entries"].append({"id": "extra", "title": "Extra"})
+    (tmp_path / "b").mkdir()
+    found = english_findings(_write_panels(tmp_path / "b", en=en))
+    assert {f.level for f in found} == {"fail"} and {f.check for f in found} == {"english"}
+    text = "\n".join(f.message for f in found)
+    for part in ("Chinese in the English text", "numbers", "no English text", "[extra]: not in the Chinese file",
+                 "not text"):
+        assert part in text, part
+
+
+def test_traits_validate_reports_the_english_file(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from genomemo.traits import checks, cli
+
+    monkeypatch.setattr(checks, "validate_panel", lambda con, p, offline=False: [])
+    monkeypatch.setattr(cli.db, "connect", lambda: None)
+    runner = CliRunner()
+    (tmp_path / "none").mkdir()
+    out = runner.invoke(cli.app, ["validate", "--panel", str(_write_panels(tmp_path / "none", en=False)), "--json"])
+    assert out.exit_code == 0 and '"level": "info"' in out.output and "does not exist" in out.output
+    (tmp_path / "ok").mkdir()
+    out = runner.invoke(cli.app, ["validate", "--panel", str(_write_panels(tmp_path / "ok")), "--json"])
+    assert out.exit_code == 0 and out.output.strip() == "[]"
+    en = _english_of(ZH_PANEL)
+    en["entries"][0]["title"] = "仍是中文"
+    (tmp_path / "bad").mkdir()
+    out = runner.invoke(cli.app, ["validate", "--panel", str(_write_panels(tmp_path / "bad", en=en)), "--json"])
+    assert out.exit_code == 1 and "Chinese in the English text" in out.output
+
+
+def test_shipped_english_traits_panel_is_complete():
+    """Every text of panels/traits.yaml has an English counterpart in panels/en/traits.yaml (genomemo.i18n)."""
+    from genomemo.i18n import panel_problems
+    from genomemo.traits.panel import PANEL_PATH
+
+    assert panel_problems(PANEL_PATH) == []
+
+
+# ---------------------------------------------------------------- the stored table in two languages
+
+
+def _stub_lake(monkeypatch, genos_by_site: dict, sex: str | None = "female"):
+    from types import SimpleNamespace
+
+    from genomemo.traits import run
+
+    def genotype_sites(con, sample, sites):
+        return [dict(genos_by_site.get((s.chrom, s.pos, s.ref, s.alt), g("hom_ref"))) for s in sites]
+
+    monkeypatch.setattr(run, "genotype_sites", genotype_sites)
+    monkeypatch.setattr(run, "get_sample", lambda sample: SimpleNamespace(sex=sex))
+    monkeypatch.setattr(run, "covered_chroms", lambda con, sample: {"chr1", "chr7", "chr19", "chr2", "chrX", "chrM"})
+    monkeypatch.setattr(run.phasing, "lookup", lambda con, sample, keys: {})
+    return run
+
+
+def test_one_run_stores_both_languages(tmp_path, monkeypatch):
+    from genomemo.i18n import has_cjk, use_lang
+
+    run = _stub_lake(monkeypatch, {AUTO: g("het"), APOE_S[0]: g("het"), APOE_S[1]: g("het"),
+                                   ("chrX", 154_532_269, "C", "A"): g("unknown")})  # fmt: skip
+    path = _write_panels(tmp_path)
+    zh, en = load_panel(path, lang="zh"), load_panel(path, lang="en")
+    with use_lang("en"):  # the request's language does not matter: Chinese columns stay Chinese
+        rows = run.evaluate_sample(None, "S", zh, en)
+    by_id = {r["entry_id"]: r for r in rows}
+    auto = by_id["auto"]
+    assert (auto["title"], auto["result_label"], auto["category_title"]) == ("常染色体位点", "一份变异", "测试类别")
+    assert (auto["title_en"], auto["result_label_en"], auto["category_title_en"]) == (
+        "English title of auto", "het (English)", "Test category")
+    assert auto["explanation_en"] == "English text for het." and auto["caveat_en"] == "English caveat"
+    assert by_id["xlinked"]["result_label"] == "无法判读：该位点没有可信数据"
+    assert by_id["xlinked"]["result_label_en"] == "Cannot read: no reliable data at this site"
+    assert by_id["apoe_like"]["status"] == "ambiguous" and by_id["apoe_like"]["notes_en"]
+    for r in rows:
+        assert not any(has_cjk(s) for c in run.EN_COLUMNS for s in _strings(r[c]))
+        assert set(run.SCHEMA.names) == set(r)
+    # the Chinese columns are what a run without the English panel gives
+    plain = run.evaluate_sample(None, "S", zh)
+    strip = run.localise_rows
+    assert [{k: v for k, v in r.items() if k != "evaluated_at"} for r in strip(plain, "zh")] == \
+           [{k: v for k, v in r.items() if k != "evaluated_at"} for r in strip(rows, "zh")]  # fmt: skip
+
+
+def test_the_two_languages_must_read_the_same_sites(tmp_path, monkeypatch):
+    run = _stub_lake(monkeypatch, {})
+    zh = load_panel(_write_panels(tmp_path), lang="zh")
+    other = copy.deepcopy(ZH_PANEL)
+    other["entries"][0]["sites"][0]["pos"] = 101
+    (tmp_path / "x").mkdir()
+    en = load_panel(_write_panels(tmp_path / "x", zh=other), lang="en")
+    with pytest.raises(RuntimeError, match="other sites"):
+        run.evaluate_sample(None, "S", zh, en)
+
+
+def test_written_rows_keep_the_schema_and_read_back_in_either_language(tmp_path, monkeypatch):
+    import duckdb
+
+    from genomemo.traits import localise_rows
+
+    run = _stub_lake(monkeypatch, {AUTO: g("hom")})
+    monkeypatch.setattr(run, "LAKE", tmp_path / "lake")
+    path = _write_panels(tmp_path)
+    rows = run.evaluate_sample(None, "S", load_panel(path, lang="zh"), load_panel(path, lang="en"))
+    out = run.write_rows("S", rows)
+    con = duckdb.connect()
+    cur = con.execute(f"SELECT * FROM read_parquet('{out}') ORDER BY entry_id")
+    names = [d[0] for d in cur.description]
+    back = [dict(zip(names, r)) for r in cur.fetchall()]
+    types = dict(con.execute(f"SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_parquet('{out}'))").fetchall())
+    for c in run.TEXT_COLUMNS:
+        assert types[f"{c}_en"] == types[c]
+    auto = next(r for r in localise_rows(back, "en") if r["entry_id"] == "auto")
+    assert auto["result_label"] == "hom_alt (English)" and "result_label_en" not in auto
+    auto = next(r for r in localise_rows(back, "zh") if r["entry_id"] == "auto")
+    assert auto["result_label"] == "两份变异" and not any(k.endswith("_en") for k in auto)
+
+
+def test_localise_rows():
+    from genomemo.i18n import use_lang
+    from genomemo.traits import localise_rows
+
+    row = {"entry_id": "e", "status": "read", "title": "标题", "title_en": "Title", "category_title": "类别",
+           "category_title_en": "", "result_label": "结果", "result_label_en": None, "explanation": "说明",
+           "explanation_en": "Text.", "effect_note": None, "effect_note_en": "Effect", "population_note": "人群",
+           "population_note_en": "  ", "caveat": None, "caveat_en": None, "notes": ["备注"], "notes_en": ["Note"]}  # fmt: skip
+    en = localise_rows([row], "en")[0]
+    assert en == {"entry_id": "e", "status": "read", "title": "Title", "category_title": "类别", "result_label": "结果",
+                  "explanation": "Text.", "effect_note": "Effect", "population_note": "人群", "caveat": None,
+                  "notes": ["Note"]}  # fmt: skip
+    zh = localise_rows([row], "zh")[0]
+    assert zh == {k: v for k, v in row.items() if not k.endswith("_en")}
+    assert localise_rows([row | {"notes_en": []}], "en")[0]["notes"] == ["备注"]  # an empty list is no English
+    with use_lang("en"):
+        assert localise_rows([row])[0]["title"] == "Title"
+    assert localise_rows([row])[0]["title"] == "标题"
+    old = {"entry_id": "e", "title": "标题", "notes": ["备注"]}  # a table written before the _en columns
+    assert localise_rows([old], "en") == [old] and localise_rows([old], "zh") == [old]
+    assert row["title_en"] == "Title"  # the input is not changed
+
+
+def test_shipped_panel_reads_in_english_without_chinese():
+    """Every entry of the shipped panel, in English, for a few genotypes: no Chinese left anywhere."""
+    from genomemo.i18n import has_cjk, use_lang
+
+    p = load_panel(lang="en")
+    found = []
+    with use_lang("en"):
+        assert not has_cjk(p.title) and not any(has_cjk(v) for v in p.categories.values())
+        for e in p.entries:
+            assert not any(has_cjk(s) for s in _strings([e.title, e.effect, e.population, e.caveat,
+                                                         [(r.label, r.text) for r in e.readings.values()]]))  # fmt: skip
+            for status in ("hom_ref", "het", "hom", "unknown"):
+                for sex in ("female", "male"):
+                    r = evaluate_entry(e, [g(status) for _ in e.sites], sex=sex)
+                    found += [s for s in _strings(r) if has_cjk(s)]
+    assert found == []

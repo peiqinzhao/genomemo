@@ -477,3 +477,96 @@ def test_calls_that_contradict_the_copy_number_go_to_check():
     assert quality(row(zygosity="hemi", gt="1", vaf=1.0, dp=6, copies=1)) == []
     assert quality(row(zygosity="hom", gt="1/1", vaf=1.0, dp=6, copies=2)) == ["low_dp:6"]
     assert quality(row(zygosity="het", copies=None)) == []
+
+
+# --------------------------------------------------------------------------- splice predictions (kind splice)
+
+
+def splice_row(**over):
+    """A splice row as `gather_splice` returns it: an intronic allele SpliceAI scores above the cut-off, with no LoF or
+    AlphaMissense reading of its own (stand-in scores; SpliceAI is never run in tests)."""
+    return row(**{"is_splice": True, "pos": 1500, "any_lof": False, "lof_on_canonical": False, "n_tx_lof": None,
+                  "lof_transcripts": None, "lof_or_mis": None, "consequence_canonical": "intron",
+                  "splice_transcript": "T1", "splice_score": 0.62, "splice_change": "donor_loss", "splice_change_pos": 1497,
+                  "splice_score_masked": 0.62, "splice_region": "donor_region", "splice_junction_distance": 4,
+                  "splice_junction_side": "donor", "splice_tool": "SpliceAI 9.9.9, window 50", "splice_ds_ag": 0.0,
+                  "splice_ds_al": 0.0, "splice_ds_dg": 0.01, "splice_ds_dl": 0.62, **over})  # fmt: skip
+
+
+def test_a_splice_prediction_alone_never_reaches_lead():
+    c = classify(splice_row(), [])
+    assert (c["kind"], c["tier"], c["pattern"]) == ("splice", "look", "dominant")  # HI 3 would make a LoF a lead
+    assert "lof_mechanism_established" in c["reasons"] and "splice_score:0.62" in c["reasons"]
+    assert "splice_change:donor_loss" in c["reasons"] and "splice_region:donor_region" in c["reasons"]
+    assert (c["splice_score"], c["transcript_id"], c["consequence"]) == (0.62, "T1", "intron")
+    assert c["nmd_escape"] is None and c["am_score"] is None
+
+
+def test_a_splice_row_follows_the_other_rules():
+    assert tier(**{**splice_row(), "moi_set": ["AR"]}) == ("carrier", "carrier")
+    assert tier(**{**splice_row(), "moi_set": ["AR"], "zygosity": "hom", "gt": "1/1", "vaf": 1.0}) == ("look", "biallelic")
+    assert tier(**{**splice_row(), "hi_score": None, "loeuf": 0.9}) == ("weak", "dominant")  # no mechanism: weak
+    assert tier(**{**splice_row(), "hard_to_map": ["segdup"]}) == ("weak", "dominant")  # one level off, as for the others
+    assert tier(**{**splice_row(), "af_gnomad": 0.001}) is None  # too common for a dominant reading
+    assert tier(**{**splice_row(), "gq": 5})[0] == "check"
+
+
+def test_lof_and_missense_rows_keep_their_own_kind_and_never_take_a_splice_row_as_second_hit():
+    lof = row(moi_set=["AR"], gene="GR")
+    sp = splice_row(moi_set=["AR"], gene="GR", pos=3000)
+    splice_excluded: dict[str, int] = {}
+    out, excluded = evaluate([lof, sp, splice_row(gene="GX", pos=4000, moi_set=[])], [], splice_excluded)
+    by_kind = {c["kind"]: c for c in out}
+    assert (by_kind["lof"]["pattern"], by_kind["lof"]["n_hits_in_gene"]) == ("carrier", 1)  # unchanged by the splice row
+    assert by_kind["splice"]["pattern"] == "two_hits_phase_unknown"  # the splice row does see the LoF in its gene
+    assert excluded == {} and splice_excluded == {"no_disease_gene": 1}  # the other kinds' counts stay as they were
+    same_tier, _ = evaluate([splice_row(gene="G1", pos=10), missense(gene="G2", pos=20), row(gene="G3", pos=30, hi_score=2)], [])
+    assert [(c["tier"], c["kind"]) for c in same_tier] == [("look", "lof"), ("look", "missense"), ("look", "splice")]
+
+
+def test_splice_rows_on_a_synthetic_lake_leave_the_other_rows_as_they_were(lake):
+    lk = lake / "lake"
+    con = duckdb.connect()
+    base = candidates.run_candidates("S1")
+    assert base["splice"]["assessed"] is False
+    before = con.execute(f"SELECT * EXCLUDE (splice_score, splice_change, splice_change_pos, splice_score_masked, "
+                         f"splice_region, splice_junction_distance, splice_junction_side, splice_tool, splice_ds_ag, "
+                         f"splice_ds_al, splice_ds_dg, splice_ds_dl) FROM read_parquet('{lk}/candidates/*/*.parquet') "
+                         "ORDER BY pos").fetchall()  # fmt: skip
+    # GENEH (dominant, HI 3): chr1:600 is already a stop-gain; chr1:200 (synonymous in GENEA, recessive, hom) and a
+    # low score at chr1:300 (filtered call) round it off. Two high scores outside the scope (a deep intronic row and an
+    # exonic row outside the coding sequence, as an older, wider rule would have written them) must never be read.
+    _copy(con, lk, "splice_pred", """
+        SELECT *, greatest(ds_ag, ds_al, ds_dg, ds_dl) AS ds_max, 'SpliceAI' AS tool, '9.9.9' AS tool_version,
+               50 AS max_distance
+        FROM (VALUES
+          ('chr1', 600, 'C', 'T', 'GENEH', 'ENSGH', 'TH1', 'scored', NULL, 0.0, 0.0, 0.0, 0.9, 590, 'donor_loss', 0.9, 'exon', 5, 'donor', true, true),
+          ('chr1', 200, 'C', 'T', 'GENEA', 'ENSGSYN1', 'ENSTSYN1', 'scored', NULL, 0.0, 0.0, 0.45, 0.0, 205, 'donor_gain', 0.45, 'exon', 11, 'acceptor', true, true),
+          ('chr1', 300, 'G', 'A', 'GENEA', 'ENSGSYN1', 'ENSTSYN1', 'scored', NULL, 0.05, 0.0, 0.0, 0.0, 310, 'acceptor_gain', 0.05, 'intron_near', 30, 'acceptor', false, false),
+          ('chr1', 5000, 'A', 'T', 'GENEH', 'ENSGH', 'TH1', 'scored', NULL, 0.95, 0.0, 0.0, 0.0, 5010, 'acceptor_gain', 0.95, 'intron_far', 400, 'acceptor', false, false),
+          ('chr1', 700, 'G', 'A', 'GENEH', 'ENSGH', 'TH1', 'scored', NULL, 0.0, 0.8, 0.0, 0.0, 690, 'acceptor_loss', 0.8, 'exon', 10, 'acceptor', true, false)
+        ) t(chrom, pos, ref, alt, gene, gene_id, transcript_id, status, not_scored_reason, ds_ag, ds_al, ds_dg, ds_dl,
+            ds_max_pos, ds_max_kind, ds_max_masked, region, junction_distance, junction_side, in_exon, in_cds)
+        """)  # fmt: skip
+    out = candidates.run_candidates("S1")
+    after = con.execute(f"SELECT * EXCLUDE (splice_score, splice_change, splice_change_pos, splice_score_masked, "
+                        f"splice_region, splice_junction_distance, splice_junction_side, splice_tool, splice_ds_ag, "
+                        f"splice_ds_al, splice_ds_dg, splice_ds_dl) FROM read_parquet('{lk}/candidates/*/*.parquet') "
+                        "WHERE kind <> 'splice' ORDER BY pos").fetchall()  # fmt: skip
+    assert after == before
+    assert out["excluded"] == base["excluded"]
+    sp = con.execute(f"""SELECT pos, gene, tier, pattern, splice_score, splice_change FROM read_parquet('{lk}/candidates/*/*.parquet')
+                         WHERE kind = 'splice'""").fetchall()  # fmt: skip
+    assert sp == [(200, "GENEA", "look", "biallelic", pytest.approx(0.45), "donor_gain")]  # 5000 and 700 never read
+    assert out["splice"]["assessed"] is True and out["splice"]["n_alleles_at_or_above"] == 2
+    assert out["splice"]["n_scored"] == 3 and out["splice"]["excluded"] == {}  # the out-of-scope rows count nowhere
+    assert out["splice"]["scored_regions"] == ["donor_region", "acceptor_region", "exon", "intron_near"]
+    assert out["splice"]["n_left_to_other_kind"] == 1 and out["splice"]["by_tier"]["look"] == 1
+    assert out["splice"]["n_rare_alleles_in_disease_genes"] is None  # no gene models in this lake: not counted
+    assert out["inputs_present"]["splice_pred"] is True
+
+    from genomemo import tools
+
+    rows = tools.call_tool("rare_candidates", {"sample": "S1"})["rows"]
+    spl = next(r for r in rows if r["kind"] == "splice")
+    assert spl["splice_score"] == pytest.approx(0.45) and "splice_score" not in rows[0]

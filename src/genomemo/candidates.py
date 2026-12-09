@@ -14,9 +14,12 @@ Rules (each row records why it landed where it did, as codes in `reasons[]`)
                (the two intronic bases at each end of an exon) or start_lost on a protein-coding,
                GENCODE-basic, non-readthrough transcript (`csq_all`); or missense that
                AlphaMissense classes likely_pathogenic (score > 0.564), on the transcript it
-               scored where Ensembl still has it. Inframe indels, deep intronic and regulatory
-               variants are not assessed. `kind` is 'lof' unless the LoF is only on a minor
-               transcript while the canonical one carries an AlphaMissense-pathogenic missense.
+               scored where Ensembl still has it; or (kind 'splice') a SpliceAI prediction near an
+               exon junction, see "splice" below. Inframe indels, regulatory variants, and
+               splicing beyond what "splice" reads (deep intronic, exonic outside the coding
+               sequence, single-exon genes; all of it when `splice_pred` is missing) are not
+               assessed. `kind` is 'lof' unless the LoF is only on a minor transcript while the
+               canonical one carries an AlphaMissense-pathogenic missense.
   chrM         left out: the frequency table holds no mitochondrial allele (every one would look
                "never seen"), and a chrM call is a share of reads, not one of two copies. Mitochondrial
                variants are read by `genomemo mito run`.
@@ -81,9 +84,11 @@ tier (levels: lead 3, look 2, weak 1)
                    hard_to_map:<kinds>). Not taken off a second time in a gene of the rule above. The
                    quality rule cannot see these: the call passes it. Measured below
                  ClinVar benign / likely benign with 0 stars
+                 kind splice: an insertion or deletion (splice_indel); see "splice" below
   lead      worth bringing to a clinical geneticist: biallelic LoF in a recessive gene, or a
             single LoF in a gene where loss of one copy is an established cause, no caveat
-  look      plausible but weaker: missense, phase unknown, mechanism only supported, one caveat
+  look      plausible but weaker: missense, splice prediction (never higher), phase unknown,
+            mechanism only supported, one caveat
   carrier   one copy in a recessive gene: no expected effect on the carrier's own health
   check     the call itself is low quality; confirm before reading anything into it
   weak      kept for completeness; the evidence argues against or is thin. Hidden by default.
@@ -101,6 +106,67 @@ DRAGEN calls, coding sequence of canonical transcripts on the autosomes, only ca
     numbers, so every kind demotes and none removes: about one in three is real.
   One genome, one caller, no long-read truth. Without the table (`genomemo ingest regions`) nothing is demoted
   and the run records `inputs_present.hard_to_map` false.
+
+splice (kind 'splice'; table `splice_pred`, `genomemo ingest splice`, SpliceAI 1.3.1: see ingest/splice.py)
+  gathered  a carried allele whose largest raw SpliceAI delta score (window 50) is >= 0.2 (SPLICE_MIN) on the canonical
+            transcript of a disease gene, in the scored regions: donor_region (last 3 exonic bases, intronic +3 to
+            +6), acceptor_region (first exonic base, intronic -3 to -20), intron_near (intronic up to 50 bases) or
+            exon (an exonic base inside the coding sequence). 0.2 is the ClinGen SVI cut-off for supporting splicing
+            evidence (Walker et al. 2023, PMID 37352859); the canonical +-1, 2 stay with the LoF rule above. An allele
+            that is already a LoF or missense row of the same gene keeps that kind (`details.splice.n_left_to_other_kind`).
+  rules     every rule above, unchanged: ClinVar, frequency, pattern, quality, demotions. A dominant reading takes the
+            LoF mechanism rule (a splicing change is read as a possible loss of function: argued, not measured). A
+            splice row takes the other hits of its gene as second hits; a LoF or missense row never takes a splice
+            row, and splice exclusions are counted apart (`details.splice.excluded`), so the rows and counts of the
+            other kinds are the same with and without the table.
+  cap       level 2 at most (look, reason splice_score / splice_change / splice_region): the assays below give a
+            share of flagged alleles that are real far from what a LoF reading assumes, so nothing measured here
+            supports lead.
+  indel     one level off (splice_indel). Precautionary, on mixed evidence: in ClinVar's intronic splice regions the
+            re-weighted P/LP share of flagged indels is 35.7% against 52.5% for SNVs, but over all regions it is
+            35.6% against 32.4%; in the Walker assays (in scope) indels are found less often (sensitivity 0.533,
+            16 of 30) at a specificity no worse than SNVs (0.977, 4 of 174 flagged).
+  not assessed  deep intronic alleles (more than 50 bases from an exon), exonic alleles outside the coding sequence
+            and outside the junction regions, single-exon genes, alleles SpliceAI does not score (REF and ALT both
+            longer than one base; a REF longer than 100 bases), chrM, and everything when SpliceAI or the table is
+            missing (`details.splice.assessed` false). `details.splice` counts each sample's rare alleles by where
+            they fall. A score below 0.2 is "no predicted effect", never "no effect on splicing".
+
+Why these numbers (SpliceAI raw scores at window 50; all at the 0.2 cut-off unless stated; files under
+data/results/splice_validation/)
+  * Laboratory assays, independent of any predictor: Walker et al. 2023 Table S3 (RNA or minigene result per variant,
+    seven genes; 1,951 rows mapped to GRCh38, every stated reference base equal to the FASTA). In scope, 385 rows
+    with an abnormal splicing event and 1,173 without: sensitivity 0.735, specificity 0.957 (283 and 50 flagged);
+    SNVs 0.752 / 0.954 (355 / 999), indels 0.533 / 0.977 (30 / 174). By region: donor_region 0.926 / 0.824
+    (175 / 34), acceptor_region 0.890 / 0.965 (73 / 113), exon 0.410 / 0.962 (134 / 938), intron_near 0.333 / 0.955
+    (3 / 88). walker_metrics.json, walker_metrics.tsv (scores d50, groups scope:in and region:*).
+  * Smith & Kitzman 2023 (Genome Biology 24:294, PMID 38129864), assays in BRCA1, MLH1 and minigenes of FAS exon 6,
+    RON exon 11, POU1F1 exon 2, WT1 exon 9, with the authors' own SpliceAI 1.3.1 scores (their annotation, window =
+    exon length; this project did not run the model on them). Leaving out the canonical sites: 822 disruptive and
+    2,844 not, sensitivity 0.381, specificity 0.947; without FAS and RON, 308 and 2,581: 0.841 / 0.945. In FAS and
+    RON SpliceAI finds 0.304 and 0.071 of the disruptive variants; they hold 314 of the 372 disruptive deep-exonic
+    variants (sensitivity 0.188 with them, 0.741 without). In those minigene exons most changes that alter how the
+    exon is recognised are missed: a low score inside an exon says little. smith_kitzman_metrics.tsv / .json.
+  * ClinVar, two stars and up (circular: submitters use SpliceAI as evidence, PP3 / BP4, and BP7 for a synonymous
+    variant requires a splice prediction, so these are upper bounds, the synonymous B/LB most of all). Every P/LP;
+    rare B/LB sampled to at most 600 per group (seed 20261208), so the specificities come from that subsample:
+    SNVs in intronic splice regions 0.931 / 0.926 (1,193 P/LP, 1,200 B/LB of 25,289), synonymous in exonic
+    splice regions 0.957 / 0.922 (235, 772 of 929), other synonymous 0.873 / 0.988 (118, 600 of 162,423),
+    intronic 7-50 bases 0.744 / 0.983 (82, 600 of 24,947); indels in intronic splice regions 0.911 / 0.945 (90, 855
+    of 3,479), intronic 7-50 0.444 / 0.982 (18, 600 of 1,888). Re-weighted to all rare B/LB, the share of flagged
+    alleles that are P/LP is 52.5% (intronic splice regions), 5.2% (other synonymous), 12.8% (intronic 7-50): in an
+    ordinary genome most flagged alleles are expected to be benign. clinvar_metrics.tsv / .json.
+  * Burden: six genomes (the four registered samples and two public parents of one), 351 to 467 rare alleles in the
+    scored regions per person, all scored. At >= 0.2, 10 to 18 per person at <= 1% and 2 to 6 at <= 1e-4 (at >= 0.5,
+    2 to 4 and 1 to 2). Through these rules: lead 0, look 0 to 1, carrier 5 to 10, check 0 to 1, weak 1 to 2 rows
+    per person. First an emulation: for the four registered samples `run_candidates` itself on a temporary
+    `splice_pred` built from those scores (rows of the other kinds compared with the previous rules: none missing,
+    none changed, the same exclusion counts); for the two parents only the splice rows (no LoF or missense rows to
+    take precedence, no second hits from them). burden_final_scope.tsv, burden_final_raw.tsv, burden_final_tiers.tsv,
+    before_after_emulated.json. Then the real run for the four registered samples (`ingest splice`: 1,163 alleles in
+    scope, all scored, 13 minutes with two processes; then `candidates run`): 6 to 11 splice rows per person, every
+    count inside the ranges above, none above tier look, and no row of another kind changed in any column.
+  No genome here has an RNA test: whether any flagged allele changes splicing in these people is not known.
 """
 
 from __future__ import annotations
@@ -108,6 +174,7 @@ from __future__ import annotations
 import shutil
 from typing import Any
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import typer
@@ -146,6 +213,9 @@ TIER_MEANING = {
 }  # fmt: skip
 LEVEL_TIER = {3: "lead", 2: "look", 1: "weak"}
 RECESSIVE_PATTERNS = ("biallelic", "two_hits_phase_unknown", "carrier")
+KIND_ORDER = ["lof", "missense", "splice"]
+SPLICE_MIN = 0.2  # SpliceAI raw delta score that makes a splice row (see "splice" in the docstring)
+SPLICE_MAX_LEVEL = 2  # a splice prediction alone never reaches tier lead
 
 
 # --------------------------------------------------------------------------- gathering
@@ -255,6 +325,75 @@ def gather(con, sample: str) -> list[dict[str, Any]]:
     )
 
 
+def gather_splice(con, sample: str) -> list[dict[str, Any]]:
+    """Carried alleles whose SpliceAI score (table `splice_pred`) reaches SPLICE_MIN inside the scored regions, per
+    gene, with the same context columns as `gather`. Empty when the table does not exist (then nothing is assessed this
+    way). A row outside the scope (`ingest.splice.scope_sql`: written under a wider rule) is never read."""
+    from .ingest.splice import scope_sql
+
+    if not has_table(con, "splice_pred"):
+        return []
+    if "in_cds" not in {r[0] for r in con.execute('DESCRIBE "splice_pred"').fetchall()}:
+        return []  # written before the scope rule: which exonic rows are coding cannot be told
+    dosage = _optional(con, "gene_dosage", "gene VARCHAR, hi_score INTEGER, ts_score INTEGER")
+    constraint = _optional(con, "gene_constraint", "gene_id VARCHAR, loeuf DOUBLE, pli DOUBLE, mis_z DOUBLE")
+    hard = _optional(con, "hard_to_map", "chrom VARCHAR, start_pos INTEGER, end_pos INTEGER, kind VARCHAR")
+    csq = _optional(con, "csq", "chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, transcript_id VARCHAR, "
+                    "consequence VARCHAR, aa_change VARCHAR")  # fmt: skip
+    have = {t: {r[0] for r in con.execute(f'DESCRIBE "{t}"').fetchall()} for t in ("freq", "clinvar")}
+
+    def col(alias: str, table: str, name: str, typ: str, as_: str) -> str:
+        return f"{alias}.{name} AS {as_}" if name in have[table] else f"NULL::{typ} AS {as_}"
+
+    optional_cols = ", ".join([
+        col("f", "freq", "nhomalt", "DOUBLE", "nhomalt_gnomad"),
+        col("f", "freq", "filter_exomes", "VARCHAR", "gnomad_filter_exomes"),
+        col("f", "freq", "filter_genomes", "VARCHAR", "gnomad_filter_genomes"),
+        col("v", "clinvar", "review_status", "VARCHAR", "clinvar_review_status"),
+        col("v", "clinvar", "clnsigconf", "VARCHAR", "clinvar_clnsigconf"),
+        col("v", "clinvar", "conflicting_with_plp", "BOOLEAN", "clinvar_conflicting_with_plp"),
+    ])
+    return _rows(
+        con,
+        f"""
+        WITH mine AS (SELECT * FROM calls WHERE sample = $sample AND chrom <> 'chrM'),
+        s AS (SELECT sp.* FROM splice_pred sp SEMI JOIN mine m USING (chrom, pos, ref, alt)
+              WHERE sp.status = 'scored' AND sp.ds_max >= {SPLICE_MIN} AND {scope_sql("sp")})
+        SELECT s.chrom, s.pos, s.ref, s.alt, s.gene, s.gene_id, true AS is_splice,
+               s.transcript_id AS splice_transcript, s.ds_max::DOUBLE AS splice_score, s.ds_max_kind AS splice_change,
+               s.ds_max_pos AS splice_change_pos, s.ds_max_masked::DOUBLE AS splice_score_masked, s.region AS splice_region,
+               s.junction_distance AS splice_junction_distance, s.junction_side AS splice_junction_side,
+               s.in_exon AS splice_in_exon, s.tool || ' ' || s.tool_version || ', window ' || s.max_distance AS splice_tool,
+               s.ds_ag::DOUBLE AS splice_ds_ag, s.ds_al::DOUBLE AS splice_ds_al, s.ds_dg::DOUBLE AS splice_ds_dg,
+               s.ds_dl::DOUBLE AS splice_ds_dl,
+               q.consequence AS consequence_canonical, q.aa_change AS splice_aa_change,
+               c.vtype, c.zygosity, c.gt, c.phased, c.ps, c.dp, c.gq, c.vaf, c.filter, c.in_callable,
+               f.af AS af_gnomad, CASE WHEN f.an_eas >= {MIN_AN_EAS} THEN f.af_eas END AS af_gnomad_eas,
+               f.an_eas AS an_gnomad_eas, f.af_wbbc, {optional_cols},
+               v.sig AS clinvar_sig, v.stars AS clinvar_stars,
+               v.variation_id AS clinvar_variation_id, v.rsid, v.conditions AS clinvar_conditions,
+               coalesce(v.is_plp, false) AS clinvar_is_plp,
+               m.moi_set, coalesce(m.in_acmg_sf, false) AS in_acmg_sf,
+               d.hi_score, d.ts_score, k.loeuf, k.pli, k.mis_z,
+               (SELECT list(DISTINCT h.kind ORDER BY h.kind) FROM {hard} h
+                WHERE h.chrom = s.chrom AND h.start_pos <= s.pos + length(s.ref) - 1 AND h.end_pos >= s.pos) AS hard_to_map,
+               (SELECT list(DISTINCT g.disease ORDER BY g.disease) FROM gene_disease g
+                WHERE g.gene = s.gene AND g.classification IN ('Definitive', 'Strong', 'Moderate')) AS diseases
+        FROM s
+        JOIN mine c USING (chrom, pos, ref, alt)
+        LEFT JOIN {csq} q ON q.chrom = s.chrom AND q.pos = s.pos AND q.ref = s.ref AND q.alt = s.alt
+                           AND q.transcript_id = s.transcript_id
+        LEFT JOIN freq f USING (chrom, pos, ref, alt)
+        LEFT JOIN clinvar v USING (chrom, pos, ref, alt)
+        LEFT JOIN gene_moi m ON m.gene = s.gene
+        LEFT JOIN {dosage} d ON d.gene = s.gene
+        LEFT JOIN {constraint} k ON k.gene_id = s.gene_id
+        ORDER BY chrom_rank(chrom), pos, ref, alt, gene
+        """,
+        {"sample": sample},
+    )
+
+
 def _screen_plp_hits(con, sample: str) -> list[dict[str, Any]]:
     """ClinVar P/LP alleles the screen found for this sample (not common), as possible second hits."""
     if not has_table(con, "findings"):
@@ -332,6 +471,28 @@ def quality(row: dict[str, Any]) -> list[str]:
 
 phase_relation = phasing.relation  # cis | trans | unknown; read-backed phase where the reads were phased
 
+SPLICE_FIELDS = ["splice_score", "splice_change", "splice_change_pos", "splice_score_masked", "splice_region",
+                 "splice_junction_distance", "splice_junction_side", "splice_tool", "splice_ds_ag", "splice_ds_al",
+                 "splice_ds_dg", "splice_ds_dl"]  # fmt: skip
+
+
+def splice_reasons(row: dict[str, Any]) -> list[str]:
+    """What the splice prediction says, as reason codes (the score, which change, where the allele sits)."""
+    out = [f"splice_score:{row['splice_score']:.2f}"]
+    if row.get("splice_change"):
+        out.append(f"splice_change:{row['splice_change']}")
+    if row.get("splice_region"):
+        out.append(f"splice_region:{row['splice_region']}")
+    return out
+
+
+def splice_demotions(row: dict[str, Any]) -> tuple[int, list[str]]:
+    """Levels taken off a splice row for what the validation showed to be weaker (see "splice" in the docstring): an
+    insertion or deletion (splice_indel)."""
+    if row.get("vtype") not in (None, "snv"):
+        return 1, ["splice_indel"]
+    return 0, []
+
 
 def lof_mechanism(hi: int | None, loeuf: float | None) -> tuple[int, list[str]]:
     """The `mechanism` rule of the docstring: how well losing one copy of the gene is known to cause disease, as
@@ -370,7 +531,10 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
     lof_main = bool(row.get("lof_on_canonical"))
     am = row.get("am_score")
     am_lp = am is not None and am > AM_LIKELY_PATHOGENIC
-    kind = "lof" if row.get("any_lof") and (lof_main or not am_lp) else "missense"
+    if row.get("is_splice"):
+        kind = "splice"  # gathered by gather_splice: neither a LoF nor an AlphaMissense-pathogenic missense in this gene
+    else:
+        kind = "lof" if row.get("any_lof") and (lof_main or not am_lp) else "missense"
     on_x = row.get("chrom") == "chrX"
 
     # ---- pattern, and the frequency the pattern allows
@@ -430,7 +594,7 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         level = 2
     elif pattern == "carrier":
         carrier = True
-    elif pattern in ("dominant", "dominant_or_carrier") and kind == "lof":
+    elif pattern in ("dominant", "dominant_or_carrier") and kind in ("lof", "splice"):
         level, why = lof_mechanism(hi, loeuf)
         reasons += why
         if pattern == "dominant_or_carrier":
@@ -440,6 +604,9 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
             reasons.append("dominant_reading_not_supported")
     else:  # dominant / dominant_or_carrier missense, semidominant, x_linked_het
         level = 2
+    if kind == "splice":
+        level = min(level, SPLICE_MAX_LEVEL)
+        reasons += splice_reasons(row)
     if kind == "missense":
         if row.get("mis_z") is not None and row["mis_z"] >= MIS_Z_CONSTRAINED:
             reasons.append(f"missense_constrained_gene:mis_z={row['mis_z']:.1f}")
@@ -480,6 +647,10 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         demote += 1
     if hard:
         reasons.append("hard_to_map:" + "+".join(hard))
+    if kind == "splice":
+        n, why = splice_demotions(row)
+        demote += n
+        reasons += why
     if row.get("clinvar_sig") in BENIGN:
         demote += 1
         reasons.append("clinvar_benign_no_criteria")
@@ -501,6 +672,9 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
 
     if kind == "missense":
         shown = row.get("mis_row") or chosen
+    elif kind == "splice":
+        shown = {"transcript_id": row.get("splice_transcript"), "consequence": row.get("consequence_canonical"),
+                 "aa_change": row.get("splice_aa_change"), "is_main": True}
     else:
         shown = chosen
     return {
@@ -535,17 +709,23 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         "trusted_call": not bad,
         "tier": tier,
         "reasons": reasons,
+        **{k: row.get(k) if kind == "splice" else None for k in SPLICE_FIELDS},
     }  # fmt: skip
 
 
-def evaluate(rows: list[dict[str, Any]], screen_hits: list[dict[str, Any]]) -> tuple[list[dict], dict[str, int]]:
-    """Apply the rules to gathered rows. Returns (candidates, excluded counts by reason)."""
+def evaluate(rows: list[dict[str, Any]], screen_hits: list[dict[str, Any]],
+             splice_excluded: dict[str, int] | None = None) -> tuple[list[dict], dict[str, int]]:
+    """Apply the rules to gathered rows. Returns (candidates, excluded counts by reason). Splice rows (`is_splice`)
+    count their exclusions in `splice_excluded` when it is given, so the counts of the other kinds stay as they were.
+    A splice row takes the other hits of its gene as second hits; a LoF or missense row never takes a splice row
+    (a prediction of this kind is not allowed to change another row)."""
     excluded: dict[str, int] = {}
     kept = []
     for r in rows:
         why = exclusion(r)
         if why:
-            excluded[why] = excluded.get(why, 0) + 1
+            bucket = splice_excluded if r.get("is_splice") and splice_excluded is not None else excluded
+            bucket[why] = bucket.get(why, 0) + 1
         else:
             kept.append(r)
     # Hits that can pair up in a recessive gene: candidates rare enough for a recessive reading,
@@ -553,7 +733,7 @@ def evaluate(rows: list[dict[str, Any]], screen_hits: list[dict[str, Any]]) -> t
     by_gene: dict[str, list[dict[str, Any]]] = {}
     for r in kept:
         if af_max(r) <= RARE_RECESSIVE:
-            by_gene.setdefault(r["gene"], []).append({**r, "source": "candidate"})
+            by_gene.setdefault(r["gene"], []).append({**r, "source": "splice" if r.get("is_splice") else "candidate"})
     for h in screen_hits:
         by_gene.setdefault(h["gene"], []).append({**h, "source": "clinvar_plp"})
     out = []
@@ -561,20 +741,78 @@ def evaluate(rows: list[dict[str, Any]], screen_hits: list[dict[str, Any]]) -> t
         key = (r["chrom"], r["pos"], r["ref"], r["alt"])
         seen, others = {key}, []
         for o in by_gene.get(r["gene"], []):
+            if o["source"] == "splice" and not r.get("is_splice"):
+                continue
             k = (o["chrom"], o["pos"], o["ref"], o["alt"])
             if k not in seen:
                 seen.add(k)
                 others.append(o)
         c = classify(r, others)
         if c is None:
-            excluded["too_common"] = excluded.get("too_common", 0) + 1
+            bucket = splice_excluded if r.get("is_splice") and splice_excluded is not None else excluded
+            bucket["too_common"] = bucket.get("too_common", 0) + 1
             continue
         out.append(c)
-    out.sort(key=lambda c: (TIER_ORDER.index(c["tier"]), c["kind"] != "lof", c["af_max"], c["gene"] or "", c["pos"]))
+    out.sort(key=lambda c: (TIER_ORDER.index(c["tier"]), KIND_ORDER.index(c["kind"]), c["af_max"], c["gene"] or "",
+                            c["pos"]))  # fmt: skip
     return out, excluded
 
 
 # --------------------------------------------------------------------------- coverage of gene sets
+
+
+def splice_coverage(con, sample: str) -> dict[str, Any]:
+    """How much of this sample's splice question was assessed: its rare alleles in disease genes, how many lie in the
+    scored regions, and of those how many `splice_pred` holds scored, not scored (with why) or not at all (the ingest
+    has not run since they were added). Alleles outside the scored regions are not assessed and are counted by region
+    (`not_assessed_by_region`); those at the canonical +-1, 2 are left to the loss-of-function rule. `assessed` is
+    False when the table does not exist or predates the scope rule. The allele counts are None when the gene models
+    they need (genes, transcripts, cds) are missing."""
+    from .ingest.splice import (
+        NOT_SCORED_REGIONS,
+        SCORED_REGIONS,
+        load_transcripts,
+        rare_alleles,
+        scope_counts,
+        scope_sql,
+    )
+
+    if not has_table(con, "splice_pred"):
+        return {"assessed": False, "reason": "table splice_pred missing: `genomemo ingest splice` has not run "
+                "(or SpliceAI is not installed)"}  # fmt: skip
+    if "in_cds" not in {r[0] for r in con.execute('DESCRIBE "splice_pred"').fetchall()}:
+        return {"assessed": False, "reason": "table splice_pred predates the scope rule: run `genomemo ingest splice` "
+                "again"}  # fmt: skip
+    got = con.execute(
+        f"""
+        SELECT s.chrom, s.pos, s.ref, s.alt, bool_or(s.status = 'scored') AS scored,
+               any_value(s.not_scored_reason) FILTER (WHERE s.status = 'not_scored') AS why
+        FROM splice_pred s SEMI JOIN (SELECT chrom, pos, ref, alt FROM calls WHERE sample = ?) m USING (chrom, pos, ref, alt)
+        WHERE {scope_sql("s")}
+        GROUP BY ALL
+        """,
+        [sample],
+    ).fetchall()
+    not_scored: dict[str, int] = {}
+    for *_, scored, why in got:
+        if not scored:
+            not_scored[why or "unknown"] = not_scored.get(why or "unknown", 0) + 1
+    n_scored = sum(1 for g in got if g[4])
+    found = None
+    if all(has_table(con, t) for t in ("transcripts", "genes", "cds")):
+        try:
+            found = rare_alleles(con, load_transcripts(con), sample)
+        except (duckdb.Error, OSError):
+            found = None
+    scope = scope_counts(found) if found is not None else None
+    want = {a for a, _t, _af, region in found if region in SCORED_REGIONS} if found is not None else None
+    return {"assessed": True, "scored_regions": list(SCORED_REGIONS),
+            "n_rare_alleles_in_disease_genes": scope["n_rare_alleles"] if scope else None,
+            "n_in_scope": scope["n_in_scope"] if scope else None,
+            "n_canonical_left_to_lof_rule": scope["n_canonical_left_to_lof_rule"] if scope else None,
+            "not_assessed_by_region": scope["not_assessed_by_region"] if scope else dict.fromkeys(NOT_SCORED_REGIONS),
+            "n_scored": n_scored, "n_not_scored": len(got) - n_scored, "not_scored_by_reason": not_scored,
+            "n_not_in_table": None if want is None else len(want - {tuple(g[:4]) for g in got})}  # fmt: skip
 
 
 def gene_set_coverage(con, sample: str) -> dict[str, Any] | None:
@@ -637,6 +875,10 @@ SCHEMA_HINT = {
     "nmd_escape": pa.string(), "am_class": pa.string(), "consequence_canonical": pa.string(), "aa_change": pa.string(),
     "exon_rank": pa.int32(), "n_exons": pa.int32(), "protein_pos": pa.int32(), "protein_length": pa.int32(),
     "moi": pa.string(), "moi_class": pa.string(), "transcript_id": pa.string(), "gene_id": pa.string(),
+    "splice_score": pa.float64(), "splice_change": pa.string(), "splice_change_pos": pa.int32(),
+    "splice_score_masked": pa.float64(), "splice_region": pa.string(), "splice_junction_distance": pa.int32(),
+    "splice_junction_side": pa.string(), "splice_tool": pa.string(), "splice_ds_ag": pa.float64(),
+    "splice_ds_al": pa.float64(), "splice_ds_dg": pa.float64(), "splice_ds_dl": pa.float64(),
 }  # fmt: skip
 
 
@@ -662,26 +904,43 @@ def run_candidates(sample: str) -> dict[str, Any]:
     sex = sample_sex(sample)
     for r in rows:
         r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
+    # Splice rows: alleles that SpliceAI scores at or above SPLICE_MIN and that are not already a LoF or missense row
+    # of the same gene (those keep their kind; see "splice" in the docstring).
+    taken = {(r["chrom"], r["pos"], r["ref"], r["alt"], r["gene"]) for r in rows}
+    splice_all = gather_splice(con, sample)
+    splice_rows = [r for r in splice_all if (r["chrom"], r["pos"], r["ref"], r["alt"], r["gene"]) not in taken]
+    for r in splice_rows:
+        r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
     screen_hits = _screen_plp_hits(con, sample)
-    phasing.attach(con, sample, rows)
+    phasing.attach(con, sample, rows + splice_rows)
     phasing.attach(con, sample, screen_hits)
-    cands, excluded = evaluate(rows, screen_hits)
+    splice_excluded: dict[str, int] = {}
+    cands, excluded = evaluate(rows + splice_rows, screen_hits, splice_excluded)
     _write(sample, cands)
     by_tier = {t: sum(c["tier"] == t for c in cands) for t in TIER_ORDER}
     n_lof_alleles = len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows if r["any_lof"]})
     n_lof_canonical = len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows if r["lof_on_canonical"]})
     coverage = gene_set_coverage(con, sample)
-    inputs = {t: has_table(con, t) for t in ("alphamissense", "gene_dosage", "gene_constraint", "findings", "hard_to_map")}
+    inputs = {t: has_table(con, t) for t in ("alphamissense", "gene_dosage", "gene_constraint", "findings", "hard_to_map",
+                                             "splice_pred")}  # fmt: skip
     versions = dict(con.execute(
         "SELECT name, version FROM sources WHERE name IN ('csq_all', 'freq', 'clinvar', 'gencc', 'alphamissense', "
-        "'clingen_dosage', 'gnomad_constraint', 'giab_strat')").fetchall()) if has_table(con, "sources") else {}  # fmt: skip
+        "'clingen_dosage', 'gnomad_constraint', 'giab_strat', 'splice_pred')").fetchall()) if has_table(con, "sources") else {}  # fmt: skip
+    splice = splice_coverage(con, sample)
     con.close()
+    splice.update({
+        "min_score": SPLICE_MIN, "max_tier": LEVEL_TIER[SPLICE_MAX_LEVEL],
+        "n_alleles_at_or_above": len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in splice_all}),
+        "n_left_to_other_kind": len(splice_all) - len(splice_rows), "excluded": splice_excluded,
+        "by_tier": {t: sum(c["tier"] == t and c["kind"] == "splice" for c in cands) for t in TIER_ORDER},
+    })  # fmt: skip
     details = {
         "by_tier": by_tier, "excluded": excluded, "n_alleles_predicted_damaging": len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows}),
         "n_lof_alleles_any_transcript": n_lof_alleles, "n_lof_alleles_canonical": n_lof_canonical,
-        "gene_set_coverage": coverage, "inputs_present": inputs, "input_versions": versions,
+        "gene_set_coverage": coverage, "inputs_present": inputs, "input_versions": versions, "splice": splice,
         "rules": {"rare_dominant": RARE_DOMINANT, "rare_recessive": RARE_RECESSIVE, "min_gq": MIN_GQ, "min_dp": MIN_DP,
-                  "loeuf_constrained": LOEUF_CONSTRAINED, "am_likely_pathogenic": AM_LIKELY_PATHOGENIC},
+                  "loeuf_constrained": LOEUF_CONSTRAINED, "am_likely_pathogenic": AM_LIKELY_PATHOGENIC,
+                  "splice_min_score": SPLICE_MIN},
     }  # fmt: skip
     db.record_source(f"candidates_{sample}", "analysis", version="candidates v1", source=None, n_rows=len(cands),
                      details=details)  # fmt: skip

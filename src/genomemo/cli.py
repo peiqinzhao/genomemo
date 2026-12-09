@@ -77,14 +77,20 @@ def samples(as_json: JsonOpt = False) -> None:
     """Registered samples and their ingest status."""
     con = db.connect()
     ingested: dict[str, int] = {}
+    in_lake: set[str] = set()
     try:
         ingested = dict(con.execute("SELECT sample, count(*) FROM calls GROUP BY 1").fetchall())
+        in_lake = {r[0] for r in con.execute("SELECT DISTINCT sample FROM callable").fetchall()}
     except Exception:  # noqa: BLE001, S110  (nothing ingested yet: list the registered samples anyway)
         pass
-    rows = [
-        (s.id, s.label, s.sex, s.role, ingested.get(s.id), "yes" if s.callable_bed else "no")
-        for s in load_samples().values()
-    ]
+
+    def regions(s) -> str:
+        # what the lake holds, whether the regions came with the VCF (a BED) or were computed from the reads
+        if s.id in in_lake:
+            return "yes"
+        return "registered, not in the lake" if s.callable_bed or s.cram else "no"
+
+    rows = [(s.id, s.label, s.sex, s.role, ingested.get(s.id), regions(s)) for s in load_samples().values()]
     _print_rows(["sample", "label", "sex", "role", "calls_in_lake", "callable_regions"], rows, as_json)
 
 
@@ -198,6 +204,21 @@ def ingest_alphamissense_cmd() -> None:
     from .ingest.alphamissense import ingest_alphamissense
 
     print(json.dumps(ingest_alphamissense(), indent=2))
+
+
+@ingest_app.command("splice")
+def ingest_splice_cmd(
+    jobs: Annotated[int | None, typer.Option(help="SpliceAI processes at once (default: GENOMEMO_SPLICE_JOBS, else from RAM and cores).")] = None,
+) -> None:
+    """SpliceAI, run locally, on the rare alleles any sample carries in a disease gene -> `splice_pred` (incremental:
+    an allele already scored with the same tool version, window and gene annotation is not scored again)."""
+    from .ingest.splice import ToolMissing, ingest_splice
+
+    try:
+        print(json.dumps(ingest_splice(n_jobs=jobs), indent=2))
+    except ToolMissing as e:
+        console.print(f"[yellow]{e}[/yellow]")
+        raise typer.Exit(1) from None
 
 
 @ingest_app.command("genelists")
@@ -413,7 +434,7 @@ def mcp() -> None:
 @app.command()
 def pipeline(
     sample_id: str,
-    skip_shared: Annotated[bool, typer.Option(help="Skip the steps shared by all samples (csq, csq-all, freq, alphamissense).")] = False,
+    skip_shared: Annotated[bool, typer.Option(help="Skip the steps shared by all samples (csq, csq-all, freq, alphamissense, splice).")] = False,
 ) -> None:
     """Everything for one sample, in order: ingest, annotate, screen, then every analysis module."""
     sample = get_sample(sample_id)
@@ -427,6 +448,7 @@ def pipeline(
     if not skip_shared:
         steps += [("consequences", ["ingest", "csq"]), ("consequences, all transcripts", ["ingest", "csq-all"]),
                   ("frequencies", ["ingest", "freq"]), ("alphamissense", ["ingest", "alphamissense"])]  # fmt: skip
+        steps += _splice_step()  # after freq (it picks the rare alleles), before `candidates run` (which reads it)
     # The callers that read the CRAM come before the screen: it reads the alpha-globin deletions (`hba`) and
     # the read-backed phase (`phase`) when they exist.
     if sample.cram is not None and "reads" in MOUNTED:
@@ -444,6 +466,20 @@ def pipeline(
                 # After the screen and the small-variant leads: a second hit in a recessive gene is read from both.
                 steps.append(("structural-variant leads", ["candidates", "sv", sample_id]))
     _run_steps(steps)
+
+
+def _splice_step() -> list[tuple[str, list[str]]]:
+    """SpliceAI on the rare alleles in disease genes, when it is installed. Without it the step is skipped with a line
+    saying so, and the leads report splicing beyond the two canonical bases as not assessed."""
+    from .ingest.splice import ToolMissing, find_tool
+
+    try:
+        find_tool()
+    except ToolMissing as e:
+        console.print("[yellow]splice predictions: skipped, SpliceAI is not installed; splicing beyond the two canonical "
+                      f"bases stays not assessed.[/yellow] [dim]{str(e).splitlines()[0][:200]}[/dim]")  # fmt: skip
+        return []
+    return [("splice predictions (SpliceAI, local)", ["ingest", "splice"])]
 
 
 def _haplogroup_step(sample_id: str) -> list[tuple[str, list[str]]]:

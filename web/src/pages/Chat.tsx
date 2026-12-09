@@ -1,3 +1,4 @@
+import { LANG_HEADERS, t } from "../lib/i18n";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useSearchParams } from "react-router";
 import { ApiError, apiGet, apiSend, forgetCached, withQuery } from "../api/client";
@@ -94,26 +95,29 @@ interface Failure {
 }
 
 const MODEL_NOTES: Record<string, string> = {
-  "claude-opus-5-5": "最强（默认）",
-  "claude-sonnet-5-5": "约一半价格",
-  "claude-haiku-5-5": "最快最便宜",
+  "claude-opus-5-5": t("最强（默认）", "Strongest (default)"),
+  "claude-sonnet-5-5": t("约一半价格", "About half the price"),
+  "claude-haiku-5-5": t("最快最便宜", "Fastest and cheapest"),
 };
 
 // How hard the model works on one question (the API's `effort`). Fixed when a conversation starts.
 const EFFORT_LABELS: Record<string, string> = {
-  low: "快速（想得少，最省）",
-  medium: "标准（默认）",
-  high: "深入（更慢、更贵）",
-  xhigh: "很深入",
-  max: "最深入",
+  low: t("快速（想得少，最省）", "Quick (thinks less, cheapest)"),
+  medium: t("标准（默认）", "Standard (default)"),
+  high: t("深入（更慢、更贵）", "Thorough (slower, costs more)"),
+  xhigh: t("很深入", "Very thorough"),
+  max: t("最深入", "Most thorough"),
 };
 
-const SUGGESTIONS = [
-  "我对哪些药物需要特别注意？",
-  "我是哪些遗传病的携带者？这对生育意味着什么？",
-  "我喝酒会脸红吗？",
-  "这份数据看不到什么？",
-];
+const SUGGESTIONS = t(
+  ["我对哪些药物需要特别注意？", "我是哪些遗传病的携带者？这对生育意味着什么？", "我喝酒会脸红吗？", "这份数据看不到什么？"],
+  [
+    "Which drugs do I need to be especially careful with?",
+    "Which inherited diseases am I a carrier of? What does that mean for having children?",
+    "Will my face turn red when I drink alcohol?",
+    "What can these data not see?",
+  ],
+);
 
 const currentKey = (sample: string) => `lg.chat.current.${sample}`;
 
@@ -136,7 +140,7 @@ function remembered(sample: string): string | null {
 
 function money(usd: number | null | undefined): string | null {
   if (usd === null || usd === undefined) return null;
-  return `约 $${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}`;
+  return t(`约 $${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}`, `about $${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}`);
 }
 
 /** The one argument worth showing next to a tool's name. */
@@ -187,23 +191,23 @@ function ToolChip({ part }: { part: ToolPart }) {
         <Icon name="search" size={12} />
         <span className="chat-tool-name">{TOOL_LABELS[part.name] ?? part.name}</span>
         {arg ? <span className="chat-tool-arg mono">{arg}</span> : null}
-        {part.pending ? <span className="chat-tool-state">查询中…</span> : null}
-        {part.ok === false ? <span className="chat-tool-state">未成功</span> : null}
+        {part.pending ? <span className="chat-tool-state">{t("查询中…", "Looking up…")}</span> : null}
+        {part.ok === false ? <span className="chat-tool-state">{t("未成功", "Failed")}</span> : null}
       </summary>
       <div className="chat-tool-body">
         <div>
-          <span className="chat-tool-key">工具</span>
+          <span className="chat-tool-key">{t("工具", "Tool")}</span>
           <span className="mono">{part.name}</span>
         </div>
         {part.input ? (
           <div>
-            <span className="chat-tool-key">参数</span>
+            <span className="chat-tool-key">{t("参数", "Input")}</span>
             <span className="mono">{JSON.stringify(part.input)}</span>
           </div>
         ) : null}
         {part.summary ? (
           <div>
-            <span className="chat-tool-key">返回</span>
+            <span className="chat-tool-key">{t("返回", "Result")}</span>
             <span>{part.summary}</span>
           </div>
         ) : null}
@@ -250,7 +254,10 @@ function TurnFooter({
 }) {
   const cost = money(turn.usage.cost_usd);
   const u = turn.usage;
-  const tokens = `输入 ${u.input_tokens + u.cache_read_tokens + u.cache_write_tokens}（其中缓存命中 ${u.cache_read_tokens}）· 输出 ${u.output_tokens} · ${u.requests} 次请求`;
+  const tokens = t(
+    `输入 ${u.input_tokens + u.cache_read_tokens + u.cache_write_tokens}（其中缓存命中 ${u.cache_read_tokens}）· 输出 ${u.output_tokens} · ${u.requests} 次请求`,
+    `Input ${u.input_tokens + u.cache_read_tokens + u.cache_write_tokens} (${u.cache_read_tokens} of them cache hits) · output ${u.output_tokens} · ${u.requests} ${u.requests === 1 ? "request" : "requests"}`,
+  );
   const others = turn.served_by.filter((m) => m !== turn.model);
   return (
     <footer className="chat-foot">
@@ -258,21 +265,38 @@ function TurnFooter({
         {modelLabel(turn.model)}
         {cost ? ` · ${cost}` : ` · ${u.input_tokens + u.output_tokens} tokens`}
       </span>
-      {others.length ? <span className="chat-meta chat-warn">这一轮由备用模型 {others.map(modelLabel).join("、")} 回答</span> : null}
-      {turn.stop_reason === "max_tokens" ? <span className="chat-meta chat-warn">回答达到长度上限，可能不完整</span> : null}
+      {others.length ? (
+        <span className="chat-meta chat-warn">
+          {t(
+            <>这一轮由备用模型 {others.map(modelLabel).join("、")} 回答</>,
+            <>
+              This turn was answered by the fallback {others.length === 1 ? "model" : "models"} {others.map(modelLabel).join(", ")}
+            </>,
+          )}
+        </span>
+      ) : null}
+      {turn.stop_reason === "max_tokens" ? <span className="chat-meta chat-warn">{t("回答达到长度上限，可能不完整", "The answer reached the length limit and may be incomplete")}</span> : null}
       <span className="chat-foot-gap" />
       {turn.note ? (
         <SLink to={`/notebook/${encodeURIComponent(turn.note)}`} className="chat-note-link">
-          <Icon name="book" size={13} /> 已存为笔记
+          <Icon name="book" size={13} /> {t("已存为笔记", "Saved as a note")}
         </SLink>
       ) : noteState === "saving" ? (
-        <span className="chat-meta">正在整理成笔记，约半分钟…</span>
+        <span className="chat-meta">{t("正在整理成笔记，约半分钟…", "Writing it up as a note, about half a minute…")}</span>
       ) : (
-        <button type="button" className="btn btn-small btn-ghost" onClick={onSaveNote} title="让模型把这条回答整理成一篇笔记（结论、证据、局限、复现），存到“已回答的问题”。会再花一点费用。">
-          <Icon name="book" size={13} /> 存为笔记
+        <button
+          type="button"
+          className="btn btn-small btn-ghost"
+          onClick={onSaveNote}
+          title={t(
+            "让模型把这条回答整理成一篇笔记（结论、证据、局限、复现），存到“已回答的问题”。会再花一点费用。",
+            'Ask the model to write this answer up as a note (conclusion, evidence, limits, how to reproduce) and save it under "Answered questions". This costs a little more.',
+          )}
+        >
+          <Icon name="book" size={13} /> {t("存为笔记", "Save as note")}
         </button>
       )}
-      {noteState && noteState !== "saving" ? <span className="chat-meta chat-warn">没存成：{CHAT_ERRORS[noteState.kind] ?? noteState.message}</span> : null}
+      {noteState && noteState !== "saving" ? <span className="chat-meta chat-warn">{t(<>没存成：{CHAT_ERRORS[noteState.kind] ?? noteState.message}</>, <>Not saved: {CHAT_ERRORS[noteState.kind] ?? noteState.message}</>)}</span> : null}
     </footer>
   );
 }
@@ -283,21 +307,43 @@ function Setup({ status }: { status: ChatStatus }) {
       <Icon name="unknown" size={16} />
       <div>
         <p>
-          <strong>还不能提问：</strong>
-          {status.reason === "sdk_missing" ? "没有安装 anthropic 包，运行 uv sync 后重启 genomemo serve。" : "这台电脑上没有 Claude API 的凭证。"}
+          <strong>{t("还不能提问：", "You cannot ask questions yet: ")}</strong>
+          {status.reason === "sdk_missing"
+            ? t("没有安装 anthropic 包，运行 uv sync 后重启 genomemo serve。", "The anthropic package is not installed: run uv sync, then restart genomemo serve.")
+            : t("这台电脑上没有 Claude API 的凭证。", "There are no Claude API credentials on this computer.")}
         </p>
         {status.reason === "sdk_missing" ? null : (
           <>
-            <p>任选一种方式，然后刷新本页：</p>
+            <p>{t("任选一种方式，然后刷新本页：", "Choose either way, then reload this page:")}</p>
             <ul>
               <li>
-                在终端运行 <code>ant auth login</code>，用浏览器登录 Claude Console（不用手动创建密钥）。
+                {t(
+                  <>
+                    在终端运行 <code>ant auth login</code>，用浏览器登录 Claude Console（不用手动创建密钥）。
+                  </>,
+                  <>
+                    Run <code>ant auth login</code> in a terminal and sign in to the Claude Console in the browser (no need to
+                    create a key by hand).
+                  </>,
+                )}
               </li>
               <li>
-                或者设置环境变量 <code>ANTHROPIC_API_KEY</code> 后重启 <code>uv run genomemo serve</code>。
+                {t(
+                  <>
+                    或者设置环境变量 <code>ANTHROPIC_API_KEY</code> 后重启 <code>uv run genomemo serve</code>。
+                  </>,
+                  <>
+                    Or set the environment variable <code>ANTHROPIC_API_KEY</code>, then restart <code>uv run genomemo serve</code>.
+                  </>,
+                )}
               </li>
             </ul>
-            <p className="muted">Claude API 按用量计费，记在 Claude Console 账户上，和 claude.ai 的订阅是分开的。凭证只留在本机，不会进入浏览器，也不会写进这个项目。</p>
+            <p className="muted">
+              {t(
+                "Claude API 按用量计费，记在 Claude Console 账户上，和 claude.ai 的订阅是分开的。凭证只留在本机，不会进入浏览器，也不会写进这个项目。",
+                "The Claude API is billed by usage, to your Claude Console account, separately from a claude.ai subscription. The credentials stay on this machine only: they never reach the browser and are never written into this project.",
+              )}
+            </p>
           </>
         )}
       </div>
@@ -418,7 +464,7 @@ export default function Chat() {
       }
       const res = await fetch(`/api/chat/conversations/${c.id}/messages`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...LANG_HEADERS },
         body: JSON.stringify({ text }),
         signal: ctl.signal,
       });
@@ -456,7 +502,7 @@ export default function Chat() {
     } catch (e) {
       if (ctl.signal.aborted) fail({ kind: "stopped", message: "stopped" });
       else if (e instanceof ApiError) fail({ kind: e.status === 404 ? "not_found" : "internal", message: e.detail });
-      else fail({ kind: "internal", message: "无法连接本地 API" });
+      else fail({ kind: "internal", message: t("无法连接本地 API", "Cannot connect to the local API") });
     } finally {
       abort.current = null;
       setLive(null);
@@ -493,8 +539,14 @@ export default function Chat() {
     }
   };
 
-  if (statusError) return <div className="page"><PageHeader title="提问" /><div className="callout callout-act">无法读取聊天状态：{statusError}</div></div>;
-  if (!status) return <div className="page"><PageHeader title="提问" /><Loading rows={2} /></div>;
+  if (statusError)
+    return (
+      <div className="page">
+        <PageHeader title={t("提问", "Ask")} />
+        <div className="callout callout-act">{t(<>无法读取聊天状态：{statusError}</>, <>Cannot read the chat status: {statusError}</>)}</div>
+      </div>
+    );
+  if (!status) return <div className="page"><PageHeader title={t("提问", "Ask")} /><Loading rows={2} /></div>;
 
   const turns = conv?.turns ?? [];
   const empty = !turns.length && !live;
@@ -502,13 +554,29 @@ export default function Chat() {
 
   return (
     <div className="page chat-page">
-      <PageHeader title="提问" lead="用大白话问关于这份基因组的问题。它会先查这台电脑上的数据再回答，同一个对话里可以接着追问。" />
+      <PageHeader
+        title={t("提问", "Ask")}
+        lead={t(
+          "用大白话问关于这份基因组的问题。它会先查这台电脑上的数据再回答，同一个对话里可以接着追问。",
+          "Ask questions about this genome in plain words. It looks up the data on this computer before it answers, and you can ask follow-up questions in the same conversation.",
+        )}
+      />
 
       <div className="callout callout-neutral chat-notice">
         <Icon name="shield" size={16} />
         <span>
-          回答由 Claude（Anthropic 的模型）生成。它查到的结果（包括基因型）会发送给 Anthropic，费用记在你的 Claude Console 账户上；对话保存在本机的
-          data/chats/。<strong>这不是临床检测</strong>，任何医疗决定之前都要先在临床实验室确认。
+          {t(
+            <>
+              回答由 Claude（Anthropic 的模型）生成。它查到的结果（包括基因型）会发送给 Anthropic，费用记在你的 Claude Console 账户上；对话保存在本机的
+              data/chats/。<strong>这不是临床检测</strong>，任何医疗决定之前都要先在临床实验室确认。
+            </>,
+            <>
+              Answers are written by Claude (Anthropic's model). The results it looks up (genotypes included) are sent to
+              Anthropic, and the cost goes to your Claude Console account; conversations are saved on this machine in
+              data/chats/. <strong>This is not a clinical test</strong>: confirm in a clinical laboratory before any medical
+              decision.
+            </>,
+          )}
         </span>
       </div>
 
@@ -518,16 +586,16 @@ export default function Chat() {
         <>
           <div className="chat-bar">
             <button type="button" className="btn btn-small" onClick={() => open(null)} disabled={Boolean(live) || !conv}>
-              新对话
+              {t("新对话", "New conversation")}
             </button>
             {recent.length ? (
               <label className="chat-pick">
-                <span>最近的对话</span>
+                <span>{t("最近的对话", "Recent conversations")}</span>
                 <select value={conv?.id ?? ""} onChange={(e) => open(e.target.value || null)} disabled={Boolean(live)}>
-                  <option value="">（新对话）</option>
+                  <option value="">{t("（新对话）", "(new conversation)")}</option>
                   {recent.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {(r.title ?? "未命名") + ` · ${r.updated.slice(0, 10)}`}
+                      {(r.title ?? t("未命名", "Untitled")) + ` · ${r.updated.slice(0, 10)}`}
                     </option>
                   ))}
                 </select>
@@ -538,12 +606,12 @@ export default function Chat() {
               <span className="chat-meta">
                 {modelLabel(conv.model)}
                 {conv.effort && conv.effort !== "medium" ? ` · ${EFFORT_LABELS[conv.effort] ?? conv.effort}` : ""}
-                {total ? ` · 本对话累计 ${total}` : ""}
+                {total ? t(` · 本对话累计 ${total}`, ` · ${total} for this conversation so far`) : ""}
               </span>
             ) : (
               <>
                 <label className="chat-pick">
-                  <span>模型</span>
+                  <span>{t("模型", "Model")}</span>
                   <select value={model} onChange={(e) => setModel(e.target.value)}>
                     {status.models.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -553,8 +621,14 @@ export default function Chat() {
                     ))}
                   </select>
                 </label>
-                <label className="chat-pick" title="模型在一个问题上花多少力气：想得多深、查多少次数据。一个对话开始后不能再改。">
-                  <span>思考深度</span>
+                <label
+                  className="chat-pick"
+                  title={t(
+                    "模型在一个问题上花多少力气：想得多深、查多少次数据。一个对话开始后不能再改。",
+                    "How much effort the model puts into one question: how deeply it thinks and how many times it looks up the data. It cannot be changed once a conversation has started.",
+                  )}
+                >
+                  <span>{t("思考深度", "Thinking depth")}</span>
                   <select value={effort} onChange={(e) => setEffort(e.target.value)}>
                     {(status.efforts ?? ["medium"]).map((e) => (
                       <option key={e} value={e}>
@@ -570,7 +644,7 @@ export default function Chat() {
           <div className="chat-log" aria-live="polite">
             {empty ? (
               <div className="chat-empty">
-                <p>可以这样问（点一下填进输入框）：</p>
+                <p>{t("可以这样问（点一下填进输入框）：", "You could ask, for example (click one to put it in the box):")}</p>
                 <div className="chat-suggest">
                   {SUGGESTIONS.map((s) => (
                     <button key={s} type="button" className="btn btn-small btn-ghost" onClick={() => { setDraft(s); box.current?.focus(); }}>
@@ -579,7 +653,10 @@ export default function Chat() {
                   ))}
                 </div>
                 <p className="muted">
-                  它能查基因型、基因、临床发现、用药和性状，也能读已保存的笔记；它不能联网查文献。需要更深入的分析（新的数据源、写代码）时，在 Claude Code 里问。
+                  {t(
+                    "它能查基因型、基因、临床发现、用药和性状，也能读已保存的笔记；它不能联网查文献。需要更深入的分析（新的数据源、写代码）时，在 Claude Code 里问。",
+                    "It can look up genotypes, genes, clinical findings, drugs and traits, and read saved notes; it cannot search the literature online. For deeper analysis (new data sources, writing code), ask in Claude Code.",
+                  )}
                 </p>
               </div>
             ) : null}
@@ -599,7 +676,7 @@ export default function Chat() {
                 <div className="chat-q">{live.question}</div>
                 <div className="chat-a">
                   <Parts parts={live.parts} />
-                  {live.thinking ? <p className="chat-thinking">正在思考…</p> : null}
+                  {live.thinking ? <p className="chat-thinking">{t("正在思考…", "Thinking…")}</p> : null}
                 </div>
               </article>
             ) : null}
@@ -627,16 +704,20 @@ export default function Chat() {
               onKeyDown={onKey}
               rows={Math.min(8, Math.max(2, draft.split("\n").length))}
               maxLength={8000}
-              placeholder={turns.length ? "接着问…（Enter 发送，Shift+Enter 换行）" : "输入你的问题…（Enter 发送，Shift+Enter 换行）"}
-              aria-label="问题"
+              placeholder={
+                turns.length
+                  ? t("接着问…（Enter 发送，Shift+Enter 换行）", "Ask a follow-up… (Enter sends, Shift+Enter for a new line)")
+                  : t("输入你的问题…（Enter 发送，Shift+Enter 换行）", "Type your question… (Enter sends, Shift+Enter for a new line)")
+              }
+              aria-label={t("问题", "Question")}
             />
             {live ? (
-              <button type="button" className="btn" onClick={() => abort.current?.abort()} title="停止这一轮；不会保存">
-                <Icon name="stop" size={14} /> 停止
+              <button type="button" className="btn" onClick={() => abort.current?.abort()} title={t("停止这一轮；不会保存", "Stop this turn; it will not be saved")}>
+                <Icon name="stop" size={14} /> {t("停止", "Stop")}
               </button>
             ) : (
               <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
-                <Icon name="send" size={14} /> 发送
+                <Icon name="send" size={14} /> {t("发送", "Send")}
               </button>
             )}
           </form>

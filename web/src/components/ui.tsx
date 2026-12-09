@@ -1,6 +1,7 @@
 import { useId, useState, type HTMLAttributes, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import * as fmt from "../lib/format";
+import { t } from "../lib/i18n";
 import { reviewLabel, sigLabel, sigTone, TIER_BY_ID } from "../lib/labels";
 import { Icon } from "./Icon";
 
@@ -87,7 +88,7 @@ export function Collapsible({
 
 // ---------------------------------------------------------------- states
 
-export function Loading({ label = "正在加载…", rows = 3 }: { label?: string; rows?: number }) {
+export function Loading({ label = t("正在加载…", "Loading…"), rows = 3 }: { label?: string; rows?: number }) {
   return (
     <div className="loading" role="status" aria-live="polite">
       <span className="sr-only">{label}</span>
@@ -107,10 +108,18 @@ export function ErrorState({ error, onRetry, title }: { error: ApiError | Error 
     <div className="state state-error" role="alert">
       <Icon name="alert" size={22} />
       <div>
-        <p className="state-title">{title ?? (api?.network ? "无法连接本地 API" : "加载失败")}</p>
+        <p className="state-title">{title ?? (api?.network ? t("无法连接本地 API", "Cannot connect to the local API") : t("加载失败", "Failed to load"))}</p>
         {api?.network ? (
           <p>
-            后端没有响应。请在项目根目录运行 <code>uv run genomemo serve --port 8765</code>，然后重试。
+            {t(
+              <>
+                后端没有响应。请在项目根目录运行 <code>uv run genomemo serve --port 8765</code>，然后重试。
+              </>,
+              <>
+                The backend is not responding. Run <code>uv run genomemo serve --port 8765</code> in the project's root folder, then
+                try again.
+              </>,
+            )}
           </p>
         ) : (
           <p>
@@ -119,7 +128,7 @@ export function ErrorState({ error, onRetry, title }: { error: ApiError | Error 
         )}
         {onRetry ? (
           <button type="button" className="btn btn-small" onClick={onRetry}>
-            <Icon name="refresh" /> 重试
+            <Icon name="refresh" /> {t("重试", "Retry")}
           </button>
         ) : null}
       </div>
@@ -145,13 +154,16 @@ export function NotGenerated({ what, command, onRecheck }: { what: string; comma
     <div className="state state-pending">
       <Icon name="flask" size={22} />
       <div>
-        <p className="state-title">{what}尚未生成</p>
+        <p className="state-title">{t(<>{what}尚未生成</>, <>{what}: not generated yet</>)}</p>
         <p>
-          对应的分析还没有为这个样本运行，所以这里没有任何结果——这既不是“正常”，也不是“异常”。生成后刷新即可：
+          {t(
+            "对应的分析还没有为这个样本运行，所以这里没有任何结果——这既不是“正常”，也不是“异常”。生成后刷新即可：",
+            'The analysis behind it has not been run for this sample yet, so there is no result here at all: this is neither "normal" nor "abnormal". Refresh once it has been generated:',
+          )}
         </p>
         <pre className="cmd">{command}</pre>
         <button type="button" className="btn btn-small" onClick={onRecheck}>
-          <Icon name="refresh" /> 重新检查
+          <Icon name="refresh" /> {t("重新检查", "Check again")}
         </button>
       </div>
     </div>
@@ -163,7 +175,12 @@ export function NotGenerated({ what, command, onRecheck }: { what: string; comma
 export function Stars({ n, max = 4 }: { n: number | null | undefined; max?: number }) {
   const v = Math.max(0, Math.min(max, n ?? 0));
   return (
-    <span className="stars" role="img" aria-label={`ClinVar 评审星级 ${v}/${max}`} title={`ClinVar 评审星级 ${v}/${max}`}>
+    <span
+      className="stars"
+      role="img"
+      aria-label={t(`ClinVar 评审星级 ${v}/${max}`, `ClinVar review: ${v} of ${max} stars`)}
+      title={t(`ClinVar 评审星级 ${v}/${max}`, `ClinVar review: ${v} of ${max} stars`)}
+    >
       {Array.from({ length: max }, (_, i) => (
         <span key={i} className={i < v ? "star on" : "star"} aria-hidden>
           {i < v ? "★" : "☆"}
@@ -174,7 +191,7 @@ export function Stars({ n, max = 4 }: { n: number | null | undefined; max?: numb
 }
 
 export function SigBadge({ sig, stars, review }: { sig: string | null | undefined; stars?: number | null; review?: string | null }) {
-  if (!sig) return <span className="muted">无 ClinVar 记录</span>;
+  if (!sig) return <span className="muted">{t("无 ClinVar 记录", "No ClinVar record")}</span>;
   return (
     <span className="sig">
       <span className={`badge sig-${sigTone(sig)}`}>{sigLabel(sig)}</span>
@@ -185,11 +202,11 @@ export function SigBadge({ sig, stars, review }: { sig: string | null | undefine
 }
 
 export function TierBadge({ tier }: { tier: string }) {
-  const t = TIER_BY_ID[tier];
+  const info = TIER_BY_ID[tier];
   return (
     <span className={`tier-badge tier-${tier}`}>
       <Icon name={tier} size={14} />
-      {t?.short ?? tier}
+      {info?.short ?? tier}
     </span>
   );
 }
@@ -207,7 +224,7 @@ export function ExtLink({ href, children, className }: { href: string; children:
     <a className={`ext ${className ?? ""}`} href={href} target="_blank" rel="noopener noreferrer">
       {children}
       <Icon name="external" size={12} />
-      <span className="sr-only">（在新标签页打开外部网站）</span>
+      <span className="sr-only">{t("（在新标签页打开外部网站）", " (opens an external website in a new tab)")}</span>
     </a>
   );
 }
@@ -303,22 +320,37 @@ export function QualityLine({
   const callOk = q.in_callable !== false;
   return (
     <span className="quality">
-      <span className={filterOk ? "q-ok" : "q-bad"} title="VCF FILTER 字段">
+      <span className={filterOk ? "q-ok" : "q-bad"} title={t("VCF FILTER 字段", "VCF FILTER field")}>
         FILTER {q.filter ?? "—"}
       </span>
-      <span className={gqOk ? "q-ok" : "q-bad"} title={`基因型质量（≥ ${minGq} 视为可信）`}>
+      <span className={gqOk ? "q-ok" : "q-bad"} title={t(`基因型质量（≥ ${minGq} 视为可信）`, `Genotype quality (≥ ${minGq} is taken as reliable)`)}>
         GQ {q.gq ?? "—"}
       </span>
-      <span className={dpOk ? "q-ok" : "q-bad"} title={`测序深度（≥ ${minDp} 视为可信）`}>
+      <span className={dpOk ? "q-ok" : "q-bad"} title={t(`测序深度（≥ ${minDp} 视为可信）`, `Sequencing depth (≥ ${minDp} is taken as reliable)`)}>
         DP {q.dp ?? "—"}
       </span>
-      {q.vaf !== undefined && q.vaf !== null ? <span title="变异等位基因比例（杂合约 50%，纯合约 100%）">VAF {fmt.vaf(q.vaf)}</span> : null}
+      {q.vaf !== undefined && q.vaf !== null ? (
+        <span
+          title={t(
+            "变异等位基因比例（杂合约 50%，纯合约 100%）",
+            "Share of reads with the variant allele (about 50% if heterozygous, about 100% if homozygous)",
+          )}
+        >
+          VAF {fmt.vaf(q.vaf)}
+        </span>
+      ) : null}
       {q.gt ? (
-        <span className="mono" title={q.phased ? "已定相（| 分隔）" : "未定相"}>
+        <span className="mono" title={q.phased ? t("已定相（| 分隔）", "Phased (separated by |)") : t("未定相", "Not phased")}>
           GT {q.gt}
         </span>
       ) : null}
-      <span className={callOk ? "q-ok" : "q-bad"}>{q.in_callable === null || q.in_callable === undefined ? "可评估区域：未知" : callOk ? "在可评估区域内" : "在可评估区域外"}</span>
+      <span className={callOk ? "q-ok" : "q-bad"}>
+        {q.in_callable === null || q.in_callable === undefined
+          ? t("可评估区域：未知", "Callable regions: unknown")
+          : callOk
+            ? t("在可评估区域内", "Inside the callable regions")
+            : t("在可评估区域外", "Outside the callable regions")}
+      </span>
     </span>
   );
 }
@@ -345,7 +377,7 @@ export function MoreList({ items, max = 3, render }: { items: string[]; max?: nu
       ))}
       {items.length > max ? (
         <button type="button" className="link-btn" onClick={() => setAll(!all)} aria-expanded={all}>
-          {all ? "收起" : `另外 ${items.length - max} 项`}
+          {all ? t("收起", "Collapse") : t(`另外 ${items.length - max} 项`, `${items.length - max} more`)}
         </button>
       ) : null}
     </span>

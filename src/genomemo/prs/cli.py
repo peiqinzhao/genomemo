@@ -1,7 +1,7 @@
 """Polygenic scores: published scores from the PGS Catalog, placed against matched reference people.
 
 fetch             download the panel's scoring files and metadata (panels/prs.yaml) from the PGS
-                  Catalog into data/sources/pgs_catalog/GRCh38/ (about 65 MB; only PGS IDs are sent)
+                  Catalog into data/sources/pgs_catalog/GRCh38/ (about 140 MB; only PGS IDs are sent)
 validate          check the panel against the downloaded files (numbers, licence, md5)
 build             match the scores to 1000 Genomes and score its East Asian reference people (needs
                   `genomemo fetch 1000g`, `genomemo ancestry build` and plink2); writes prs_sites, prs_weights,
@@ -29,7 +29,7 @@ def fetch() -> None:
 
     results = fetch_source(SOURCE_NAME)
     failed = {k: v for k, v in results.items() if v.startswith("FAILED")}
-    _, scores = load_panel()
+    _, scores = load_panel(lang="zh")
     bad = [s.pgs_id for s in scores if md5_ok(s.pgs_id) is False]
     print(json.dumps({"files": len(results), "failed": failed, "md5_mismatch": bad}, indent=1))
     if failed or bad:

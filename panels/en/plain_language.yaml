@@ -1,0 +1,551 @@
+# panels/en/plain_language.yaml: the English text of panels/plain_language.yaml.
+#
+# Same shape as the Chinese file, holding only its text fields; genomemo.i18n.localise lays it over
+# the Chinese when the reader has chosen English. Keys (glossary keys, gene symbols, phenotype names,
+# genotype counts, drug names) are those of the Chinese file and never change here.
+#
+# Written from the Chinese text, sentence by sentence: the same claims, hedges, numbers and source
+# attributions (CPIC, DPWG, FDA), nothing added. Where the Chinese names a source for a position, so
+# does the English. The attribution and licence notes of the Chinese file apply to this file too.
+#
+# drugs: the Chinese file maps each drug name (as PharmCAT spells it, lower case) to its Chinese
+# generic name. In English the reader sees the English name, so every entry here maps the name to
+# itself, unchanged. Drugs the Chinese file leaves out have no entry here either; the report then
+# shows the PharmCAT name in both languages.
+
+glossary:
+  variant:
+    term: "variant"
+    text: "A place where the DNA sequence differs from the reference sequence. Everyone has several million variants; the vast majority are harmless differences between individuals."
+  reference:
+    term: "reference sequence"
+    text: "A standard human DNA sequence (GRCh38) used for comparison. It is only a coordinate system: the base on the reference sequence is not necessarily the “normal” one or the most common one."
+  allele:
+    term: "allele"
+    text: "The different versions that can occur at one position. Except on the sex chromosomes and in mitochondrial DNA, every position comes in two copies, one from your father and one from your mother."
+  genotype:
+    term: "genotype"
+    text: "Which version each of your two copies carries at a position, for example “both copies are the reference version” or “one copy carries a variant”."
+  het:
+    term: "heterozygous"
+    text: "Only one of the two copies carries this variant; the other copy matches the reference sequence."
+  hom:
+    term: "homozygous"
+    text: "Both copies carry the same variant."
+  hemi:
+    term: "hemizygous"
+    text: "There is only one copy of this region (for example the X chromosome in a man), and that copy carries the variant."
+  carrier:
+    term: "carrier"
+    text: "Someone who has one copy of a disease-causing variant for a recessive disease. Carriers are usually not affected themselves; if their partner also carries a disease-causing variant in the same gene, each child has a 1 in 4 chance of having the disease."
+  dominant:
+    term: "dominant inheritance"
+    text: "One disease-causing variant can be enough to cause the disease. Whether the disease develops, when it develops and how severe it is differ from disease to disease."
+  recessive:
+    term: "recessive inheritance"
+    text: "The disease develops only when both copies carry a disease-causing variant; with only one copy you are a carrier and usually not affected."
+  semidominant:
+    term: "semidominant"
+    text: "One disease-causing variant may show as a milder form of the disease; two give the full form."
+  pathogenic:
+    term: "pathogenic / likely pathogenic"
+    text: "A classification in ClinVar given by laboratories or expert panels on the basis of the evidence. “Pathogenic” means the evidence is sufficient; “likely pathogenic” means the evidence is fairly strong but not yet completely certain."
+  vus:
+    term: "of uncertain significance"
+    text: "The evidence available is not enough to judge whether this variant causes disease. Such variants should not be used as a basis for a diagnosis."
+  clinvar:
+    text: "A public database maintained by the US National Institutes of Health that collects the judgements of laboratories around the world on the clinical meaning of variants. This report can only interpret variants that ClinVar already lists."
+  stars:
+    term: "stars"
+    text: "ClinVar uses 0 to 4 stars to show how thoroughly a classification was reviewed: 0 stars, no basis stated; 1 star, a single submitter (or several submitters who disagree); 2 stars, several submitters who agree; 3 stars, review by an expert panel; 4 stars, a practice guideline."
+  frequency:
+    term: "population frequency"
+    text: "How often a variant occurs in a population. A variant that is common in a population generally does not cause a serious single-gene disease. Here the data for East Asian and Chinese populations are looked at first."
+  callable:
+    term: "callable regions"
+    text: "Parts of the genome where the sequencing quality is good enough to draw a conclusion. Inside them, “no variant found” can be read as “the same as the reference sequence”; outside them, all that can be said is “unknown”."
+  penetrance:
+    term: "penetrance"
+    text: "The share of people carrying a disease-causing variant who actually develop the disease. Low penetrance means that many carriers never develop the disease in their lifetime."
+  phase:
+    term: "phase"
+    text: "Whether two variants are on the same copy or one on each copy. Short-read sequencing usually cannot tell this directly, and that affects some conclusions."
+  biallelic:
+    term: "both copies affected"
+    text: "Both copies of a gene carry a disease-causing variant; this is the condition for a recessive disease to develop."
+  pgx:
+    term: "pharmacogenomics"
+    text: "The study of how genes affect how well drugs work and what side effects they cause. Its conclusions are used to help doctors choose drugs and set doses."
+  metabolizer:
+    term: "metabolizer type"
+    text: "The level of enzyme activity inferred from a drug-metabolising gene: normal, intermediate (lower), poor (very low or none), rapid or ultrarapid (higher). It affects how long a drug stays in the body and how high its level gets."
+  diplotype:
+    term: "diplotype"
+    text: "Pharmacogenes usually label the different versions of a gene with “star” names such as *1 and *3; the combination of your two copies (for example *1/*3) is called the diplotype. *1 usually means the version in which no known variant affecting function was found."
+  guideline:
+    term: "prescribing guideline"
+    text: "Evidence-based recommendations for prescribing by genotype, published by CPIC (Clinical Pharmacogenetics Implementation Consortium) and DPWG (Dutch Pharmacogenetics Working Group); US FDA drug labels also contain related information."
+  default_phenotype:
+    term: "default result"
+    text: "For some genes, when no known variant is found, PharmCAT prints a fixed result (for example CFTR “ivacaftor non-responsive”). It is not a finding."
+  incomplete:
+    term: "some positions missing"
+    text: "Some of the positions needed to call this gene are outside the callable regions. If there is a variant there, the conclusion could change."
+  cnv:
+    term: "copy number and structural variants"
+    text: "Deletions, duplications, insertions or inversions of large stretches of DNA, for example one copy fewer or one copy more of a whole gene. The list of small variants cannot see them; the separate structural-variant files from the sequencing provider see some of them, but short-read sequencing finds only about half of the real deletions, and fewer of the insertions."
+  exon:
+    term: "exon"
+    text: "The parts of a gene actually used to code for the protein. A gene usually consists of several exons separated by non-coding introns. Losing one exon may scramble the genetic code that follows it, or may only leave the protein missing a short piece."
+  hla:
+    term: "HLA typing"
+    text: "Genes that act as the immune system's “identity tags”. Some HLA types are linked to severe allergic reactions to drugs; they have to be determined from the raw sequencing data with a dedicated tool."
+  repeat:
+    term: "repeat expansion"
+    text: "A short stretch of DNA that is repeated many more times than normal. Too many repeats cause a group of diseases, for example Huntington's disease and fragile X syndrome. An ordinary variant list cannot show the number of repeats; it has to be measured with a dedicated tool that goes back to the raw sequencing reads."
+  pseudogene:
+    term: "pseudogene"
+    text: "A stretch of DNA that closely resembles a real gene but does not work. Short-read sequencing has difficulty telling the two apart, and results for these genes are unreliable or missing."
+  mito:
+    term: "mitochondrial DNA"
+    text: "A small piece of DNA that the mitochondria in a cell carry themselves, inherited from the mother only. Each cell holds hundreds to thousands of copies, so a result for it is “what share of the copies carry a variant”, not “one copy or two”."
+  heteroplasmy:
+    term: "heteroplasmy"
+    text: "A person's copies of mitochondrial DNA are not all the same: some copies carry a variant and the others do not. The share carrying the variant can differ a lot between tissues, and it also changes with age."
+  haplogroup:
+    term: "haplogroup"
+    text: "Mitochondrial DNA is inherited from the mother only, and the Y chromosome passes only from father to son; both are handed down almost unchanged from generation to generation, now and then gaining a new variant. These variants let everyone be arranged in one family tree, and your haplogroup is the name of the branch you are on. It stands for one line of ancestors only, not for ethnicity, a share of ancestry or a place of origin."
+  lof:
+    term: "variant that may disable the gene"
+    text: "A variant that makes the protein stop early, scrambles the genetic code (a frameshift) or breaks a splice site; it usually leaves that copy of the gene without function. Whether it causes disease also depends on whether having one working copy fewer of this gene causes disease."
+  alphamissense:
+    text: "A computer model released by Google DeepMind that gives every possible single amino-acid change a “likely harmful” score from 0 to 1. It is supporting evidence; on its own it cannot establish that a variant causes disease."
+  splicing:
+    term: "splicing"
+    text: "A gene is first copied into a piece of RNA; the cell then cuts out the parts it does not use (introns) and joins the useful parts (exons) together, which gives the template for making the protein. If the joins are made in the wrong place, a piece may be left out or added, and the protein made often does not work properly."
+  spliceai:
+    text: "A computer model released by Illumina (Jaganathan et al., Cell 2019) that predicts from the DNA sequence whether a variant will change splicing, as a score from 0 to 1: the higher, the more likely. Here it runs on this computer and sends the variants nowhere, and it looks only at variants near an exon boundary. It is only supporting evidence: whether splicing really changes has to be confirmed by an RNA test."
+  acmg_sf:
+    term: "ACMG secondary-findings genes"
+    text: "A set of genes listed by the American College of Medical Genetics and Genomics (ACMG) (84 genes in v3.3). Pathogenic variants in them have clear means of prevention or treatment; it is recommended that they be reported proactively whenever sequencing is done."
+  risk_factor:
+    term: "risk factor"
+    text: "A common variant linked to a higher risk of a disease. The effect of a single risk factor is usually small, and it does not mean you will get the disease."
+  odds_ratio:
+    term: "odds ratio (OR)"
+    text: "A number studies use to measure the size of a risk. An OR of 1.2 roughly means that carriers' odds of having the disease are about 20% higher than non-carriers', not that the chance of having the disease is 20%."
+  confidence_solid:
+    term: "certain"
+    text: "The genotype was measured directly (or confirmed to match the reference sequence inside the callable regions), and the evidence for the interpretation is strong."
+  confidence_fairly:
+    term: "fairly certain"
+    text: "One of the two, the genotype or the interpretation, is less direct: for example a type inferred from several positions, or evidence of moderate strength. Read it as “very likely”."
+  confidence_hint:
+    term: "a hint only"
+    text: "The evidence is limited, or the result rests on assumptions (assumed phase, missing positions). Treat it only as a possibility; it is not a basis for decisions."
+  confidence_unknown:
+    term: "cannot tell"
+    text: "The data are missing or this kind of check cannot be done, so it is not known. This is not “normal”, and it is not “absent” either."
+
+phenotype_generic:
+  Normal Metabolizer: "Normal enzyme activity; drugs are broken down at the usual rate."
+  Intermediate Metabolizer: "Enzyme activity is lower than the usual level; the drugs concerned are cleared from the body somewhat more slowly."
+  Likely Intermediate Metabolizer: "Enzyme activity may be reduced."
+  Poor Metabolizer: "Enzyme activity is very low or essentially absent; the drugs concerned are cleared from the body very slowly (or cannot be activated)."
+  Likely Poor Metabolizer: "Enzyme activity may be very low."
+  Rapid Metabolizer: "Enzyme activity is higher than the usual level; the drugs concerned are cleared somewhat faster."
+  Ultrarapid Metabolizer: "Enzyme activity is very high; the drugs concerned are cleared very fast (or activated very fast)."
+  Normal Function: "This protein works normally."
+  Increased Function: "This protein's function is higher than the usual level."
+  Decreased Function: "This protein's function is lower than the usual level."
+  Possible Decreased Function: "This protein's function may be reduced."
+  Poor Function: "This protein's function is very low."
+  Indeterminate: "The activity level cannot be determined from the positions available."
+
+pgx_genes:
+  ABCG2:
+    what: "An “efflux pump”: it moves uric acid out into the gut and the urine, and it also affects how much of some drugs (for example rosuvastatin) is absorbed and excreted."
+    drugs: "rosuvastatin; the dose of allopurinol"
+    phenotypes:
+      Normal Function: "Normal transport function: rosuvastatin at the standard starting dose; for allopurinol, the guideline has no specific recommendation for this type."
+      Decreased Function: "Reduced transport function: there is more rosuvastatin in the body than in most people, and its lipid-lowering effect may be somewhat stronger; the guideline considers the risk of muscle side effects still unclear and keeps the standard starting dose. Allopurinol, by contrast, needs a somewhat higher dose than standard to bring uric acid down to target."
+      Poor Function: "Markedly reduced transport function: there is markedly more rosuvastatin in the body; the guideline recommends a starting dose of no more than 20 mg, and, when a higher dose is needed, switching drugs or adding a non-statin lipid-lowering drug; if SLCO1B1 transport function is also reduced, the cap on the starting dose drops to 10 mg. Allopurinol, by contrast, needs 1.4 times the standard dose (Dutch guideline, DPWG) to bring uric acid down to target."
+    population: "The reduced-function Q141K (rs2231142 T) has a frequency of about 28–30% in East Asians, much higher than in Europeans."
+  CACNA1S:
+    what: "A calcium channel in muscle cells. A few rare variants can cause malignant hyperthermia when certain inhaled anaesthetics or succinylcholine are used; this is a dangerous reaction to anaesthesia."
+    drugs: "inhaled anaesthetics (sevoflurane, desflurane and others) and succinylcholine"
+    phenotypes:
+      Uncertain Susceptibility: "No known malignant hyperthermia susceptibility variant was found at the positions tested. This is the default result and cannot rule out variants that were not tested."
+      Malignant Hyperthermia Susceptibility: "You carry a known malignant hyperthermia susceptibility variant: tell the anaesthetist before any anaesthetic for surgery; the guideline recommends avoiding potent inhaled anaesthetics and succinylcholine."
+  CFTR:
+    what: "A chloride-channel gene involved in cystic fibrosis. The drug ivacaftor (a treatment for cystic fibrosis that has no Chinese generic name in China yet) works only in patients with cystic fibrosis who carry particular CFTR variants."
+    drugs: "ivacaftor (used only for patients with cystic fibrosis)"
+    phenotypes:
+      ivacaftor non-responsive in CF patients: "No CFTR variant that makes ivacaftor suitable was found. This is PharmCAT's default result, not a finding, and it says nothing about whether you are a carrier of cystic fibrosis."
+      ivacaftor responsive in CF patients: "You carry a CFTR variant that makes ivacaftor suitable (this matters only for patients with cystic fibrosis)."
+  CYP2B6:
+    what: "A drug-metabolising enzyme in the liver, involved in breaking down drugs such as the HIV drug efavirenz and the antidepressant sertraline."
+    drugs: "efavirenz, sertraline"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity."
+      Intermediate Metabolizer: "Reduced enzyme activity: there is more efavirenz in the body than in most people, and nervous-system side effects such as dizziness and poor sleep are more likely; the US CPIC guideline recommends considering lowering the starting dose from 600 mg to 400 mg, whereas the Dutch guideline (DPWG) recommends starting at the standard dose, measuring the drug level in the blood if side effects appear, and lowering the dose when needed. Sertraline can be started at the standard dose, increased more slowly and kept at a lower maintenance dose."
+      Poor Metabolizer: "Very low enzyme activity: there is markedly more efavirenz in the body, side effects such as dizziness and insomnia are markedly more common, and stopping the drug because of them is more likely. The US CPIC guideline recommends considering a lower starting dose of 400 mg or 200 mg; the US FDA label also points to a higher risk of QT prolongation on the ECG. For sertraline, CPIC recommends a lower starting dose, slower increases and a maintenance dose about a quarter lower than standard, or switching to an antidepressant that does not depend mainly on this enzyme."
+      Rapid Metabolizer: "Increased enzyme activity: efavirenz levels are slightly lower than in most people; the guideline still recommends the standard dose."
+      Ultrarapid Metabolizer: "Very high enzyme activity: efavirenz levels are slightly lower than in most people; the guideline still recommends the standard dose."
+  CYP2C19:
+    what: "A drug-metabolising enzyme in the liver. The antiplatelet drug clopidogrel needs it to be turned into its active form; it also clears acid-reducing drugs such as omeprazole, antidepressants such as citalopram, and the antifungal voriconazole."
+    drugs: "clopidogrel, proton pump inhibitors (omeprazole and others), some antidepressants, voriconazole"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity."
+      Intermediate Metabolizer: "Reduced enzyme activity: clopidogrel needs this enzyme to be turned into its active form, so less of it is activated and its antiplatelet effect may be insufficient. For people who have had a heart stent or an acute coronary syndrome (heart attack or unstable angina), the US CPIC guideline (strong recommendation) recommends avoiding clopidogrel at the standard dose (75 mg) where possible and using prasugrel or ticagrelor instead; for people who have had an ischaemic stroke or a transient ischaemic attack (TIA), CPIC recommends considering another drug of the same class. The Dutch guideline (DPWG) recommends, for a stent, ischaemic stroke and TIA, switching drugs or doubling the dose to 150 mg a day; other uses need no adjustment. The US FDA label says to consider another antiplatelet drug of the same class. In addition, levels of some antidepressants and acid-reducing drugs in the body will be higher."
+      Poor Metabolizer: "Essentially no enzyme activity: clopidogrel can hardly be activated, and the guideline recommends switching to another antiplatelet drug; levels of acid-reducing drugs and some antidepressants will be markedly higher; voriconazole levels are too high, and the guideline recommends another antifungal as the first choice."
+      Rapid Metabolizer: "Increased enzyme activity; the drugs concerned are cleared somewhat faster. Acid-reducing drugs are started at the standard dose; when treating Helicobacter pylori infection or erosive oesophagitis, the guideline recommends considering a higher dose. Citalopram and escitalopram are started at the standard dose, with a higher dose or a switch considered if the effect is not enough; for tricyclic antidepressants such as amitriptyline, the US CPIC guideline recommends considering a switch. Voriconazole levels tend to be low, and the guideline recommends another antifungal as the first choice."
+      Ultrarapid Metabolizer: "Very high enzyme activity; the drugs concerned are cleared very fast. Acid-reducing drugs at the standard dose may not work well enough, and the guideline recommends a higher dose (the US CPIC guideline recommends doubling the starting dose). For the antidepressants citalopram and escitalopram, CPIC (strong recommendation) recommends considering a drug that does not depend mainly on this enzyme; the Dutch guideline (DPWG) recommends avoiding escitalopram and sees no need to adjust citalopram. For tricyclic antidepressants such as amitriptyline, CPIC also recommends considering a switch. Voriconazole levels tend to be low, and the guideline recommends another antifungal as the first choice."
+      Likely Intermediate Metabolizer: "Enzyme activity may be reduced. The guidelines give the same advice for this result as for “reduced enzyme activity”: less clopidogrel is activated. For people who have had a heart stent or an acute coronary syndrome (heart attack or unstable angina), the US CPIC guideline (strong recommendation) recommends avoiding clopidogrel at the standard dose (75 mg) where possible and using prasugrel or ticagrelor instead; for people who have had an ischaemic stroke or a transient ischaemic attack (TIA), CPIC recommends considering another drug of the same class. The Dutch guideline (DPWG) recommends, for a stent, ischaemic stroke and TIA, switching drugs or doubling the dose to 150 mg a day; other uses need no adjustment. The US FDA label says to consider another antiplatelet drug of the same class."
+      Likely Poor Metabolizer: "Enzyme activity may be very low. The guidelines give the same advice for this result as for “essentially no enzyme activity”: clopidogrel can hardly be activated, and both the US CPIC guideline and the Dutch guideline (DPWG) recommend that people who have had a heart stent, an acute coronary syndrome (heart attack or unstable angina), an ischaemic stroke or a TIA avoid it where possible and use another antiplatelet drug instead; the US FDA label also says to consider switching."
+    population: "The loss-of-function *2 has a frequency of about 30% in East Asians, and *3 about 5–9%; about one in seven East Asians is a poor metabolizer, far more common than in Europeans."
+  CYP2C9:
+    what: "A drug-metabolising enzyme in the liver that clears warfarin, phenytoin and many anti-inflammatory painkillers (celecoxib, ibuprofen, meloxicam and others), and is also involved in breaking down the diabetes drug nateglinide."
+    drugs: "warfarin, phenytoin, non-steroidal anti-inflammatory drugs, nateglinide"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity."
+      Intermediate Metabolizer: "Reduced enzyme activity: the drugs concerned stay in the body longer, and the risk of side effects is higher. “Reduced” comes in two levels with different advice. When it is mildly reduced (activity score 1.5, for example *1/*2), anti-inflammatory painkillers and phenytoin are started at the standard dose. When it is markedly reduced (activity score 1.0, for example *1/*3), the US CPIC guideline recommends starting anti-inflammatory painkillers such as ibuprofen and celecoxib at the lowest dose, using half the lowest starting dose of meloxicam, replacing piroxicam and tenoxicam with drugs this enzyme does not break down, and reducing the maintenance dose of phenytoin by about a quarter. For warfarin, the Dutch guideline (DPWG) recommends a starting dose of 65% of the standard dose at both levels."
+      Poor Metabolizer: "Very low enzyme activity: levels of the drugs concerned will be markedly higher, and the guidelines recommend a marked dose reduction or a different drug for many of them."
+    population: "The reduced-function *3 has a frequency of about 3–5% in East Asians; *2, common in Europeans, is almost absent in East Asians."
+  CYP2D6:
+    what: "A drug-metabolising enzyme in the liver, involved in breaking down about a quarter of commonly used drugs. The painkillers codeine and tramadol need it to work; it also affects tamoxifen, many antidepressants and antipsychotics, metoprolol, ondansetron and others."
+    drugs: "codeine, tramadol, tamoxifen, many antidepressants and antipsychotics, some cardiovascular drugs"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity."
+      Intermediate Metabolizer: "Reduced enzyme activity: codeine and tramadol can be used at the standard dose, but pain relief may not be enough; if they do not work well, the guideline recommends switching to a painkiller that does not depend on this enzyme. Tamoxifen may also work less well: the US CPIC guideline recommends considering another endocrine therapy such as an aromatase inhibitor instead; the Dutch guideline (DPWG) recommends switching drugs, or measuring the level of the active metabolite and then raising the dose to 1.5 to 2 times."
+      Poor Metabolizer: "Essentially no enzyme activity: codeine and tramadol hardly work, and the guideline recommends switching to another painkiller; tamoxifen may work less well, and the guideline recommends considering another endocrine therapy such as an aromatase inhibitor; levels of the other drugs concerned are higher."
+      Ultrarapid Metabolizer: "Very high enzyme activity: codeine and tramadol are converted too quickly into their potent forms, with a risk of poisoning; the guideline recommends avoiding them."
+    if_not_called: "If you need codeine, tramadol, tamoxifen or certain antidepressants or antipsychotics, you can ask your doctor to consider a clinical CYP2D6 test."
+  CYP3A4:
+    what: "One of the enzymes in the liver and gut that metabolise the most drugs. In this report it is used only for the antipsychotic quetiapine."
+    drugs: "quetiapine"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity."
+      Intermediate Metabolizer: "Reduced enzyme activity: there is about twenty per cent more quetiapine in the body; the guideline considers the clinical meaning of this difference unclear and sees no need to change the medication because of it."
+      Poor Metabolizer: "Very low enzyme activity: there is about three times as much quetiapine in the body as in most people. The guideline recommends another drug when it is used for depression, and for other uses a dose cut to about thirty per cent of the standard dose."
+  CYP3A5:
+    what: "A drug-metabolising enzyme similar to CYP3A4, but many people make essentially none of it. It mainly affects the dose of tacrolimus, an anti-rejection drug used after organ transplants."
+    drugs: "tacrolimus"
+    phenotypes:
+      Poor Metabolizer: "Your body makes essentially no CYP3A5. This is the most common type in East Asians and Europeans, and the standard starting dose of tacrolimus was set for this type, so the guideline recommends starting at the standard dose and monitoring the drug level in the blood."
+      Intermediate Metabolizer: "Your body makes some CYP3A5: tacrolimus is cleared faster and the standard dose may not reach the target level; the guideline recommends raising the starting dose to 1.5 to 2 times the standard dose (no more than 0.3 mg/kg a day in total) and monitoring the drug level in the blood."
+      Possible Intermediate Metabolizer: "Your body may make some CYP3A5. The guideline gives the same advice for this result as for “makes some”: tacrolimus is cleared faster, and the guideline recommends raising the starting dose to 1.5 to 2 times the standard dose (no more than 0.3 mg/kg a day in total) and monitoring the drug level in the blood."
+      Normal Metabolizer: "Your body makes CYP3A5: tacrolimus is cleared faster, and the guideline recommends raising the starting dose to 1.5 to 2 times the standard dose (no more than 0.3 mg/kg a day in total) and monitoring the drug level in the blood."
+    population: "The non-expressing *3 has a frequency of about 70–74% in East Asians; about half of East Asians have *3 on both copies."
+  CYP4F2:
+    what: "An enzyme involved in breaking down vitamin K; it has a small effect on the warfarin dose."
+    drugs: "warfarin"
+    genotypes:
+      0: "No variant form of CYP4F2 was found: there is no need to adjust the warfarin dose because of this gene."
+      1: "You carry one copy of a variant form of CYP4F2: if it is the common *3, the warfarin dose you need may be slightly higher; doctors use this when they calculate the dose with a dosing algorithm."
+      2: "You carry two copies of a variant form of CYP4F2: if it is the common *3, the warfarin dose you need may be slightly higher; doctors use this when they calculate the dose with a dosing algorithm."
+  DPYD:
+    what: "The key enzyme that breaks down fluoropyrimidine chemotherapy drugs (fluorouracil, capecitabine, tegafur); it is also involved in breaking down the antifungal flucytosine. People with low activity can have severe, even life-threatening toxicity at the standard dose."
+    drugs: "fluoropyrimidine chemotherapy drugs, flucytosine"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity at the positions tested."
+      Intermediate Metabolizer: "Reduced enzyme activity: the risk of severe toxicity at the standard dose of fluoropyrimidines is higher; the guideline recommends halving the starting dose and then adjusting it to how well it is tolerated."
+      Poor Metabolizer: "Very low or no enzyme activity: the guideline recommends avoiding fluoropyrimidines; the Dutch guideline (DPWG) also recommends avoiding the antifungal flucytosine."
+  F2:
+    what: "The prothrombin gene. The G20210A variant increases the risk of blood clots in the veins; oestrogen-containing contraceptives or hormone therapy, and certain drugs that raise the platelet count, increase this risk further."
+    drugs: "drugs that raise the platelet count (avatrombopag, lusutrombopag)"
+    genotypes:
+      0: "Prothrombin G20210A was not found."
+      1: "You carry one copy of prothrombin G20210A: the risk of blood clots in the veins is higher. The labels of two drugs that raise the platelet count, avatrombopag and lusutrombopag, require this clotting risk to be taken into account before use. Oestrogen-containing contraceptives or hormone therapy also increase the risk of clots; tell your doctor before using them too (this point is general medical knowledge; the drug database this report uses has no entry on it for this gene)."
+      2: "You carry two copies of prothrombin G20210A: the risk of blood clots in the veins is markedly higher. The labels of two drugs that raise the platelet count, avatrombopag and lusutrombopag, require this clotting risk to be taken into account before use. Oestrogen-containing contraceptives or hormone therapy also increase the risk of clots; tell your doctor before using them too (this point is general medical knowledge; the drug database this report uses has no entry on it for this gene)."
+    population: "G20210A is extremely rare in East Asians."
+  F5:
+    what: "The gene for clotting factor V. The Factor V Leiden variant increases the risk of blood clots in the veins; oestrogen-containing drugs and certain drugs that raise the platelet count increase this risk further."
+    drugs: "oestrogen-containing drugs (contraceptives, hormone therapy), drugs that raise the platelet count (avatrombopag, eltrombopag, lusutrombopag)"
+    genotypes:
+      0: "Factor V Leiden was not found."
+      1: "You carry one copy of Factor V Leiden: the risk of blood clots in the veins is higher. US FDA labels list “inherited hypercoagulopathy” (Factor V Leiden is one) as a contraindication for two oestrogen-containing drugs, meaning they should not be used: the ethinyl estradiol/norelgestromin contraceptive patch, and the relugolix/estradiol/norethindrone acetate combination. The labels of three drugs that raise the platelet count (avatrombopag, eltrombopag, lusutrombopag) require this clotting risk to be taken into account before use. Be sure to tell your doctor that you carry this variant before using any of these drugs."
+      2: "You carry two copies of Factor V Leiden: the risk of blood clots in the veins is markedly higher. US FDA labels list “inherited hypercoagulopathy” (Factor V Leiden is one) as a contraindication for two oestrogen-containing drugs, meaning they should not be used: the ethinyl estradiol/norelgestromin contraceptive patch, and the relugolix/estradiol/norethindrone acetate combination. The labels of three drugs that raise the platelet count (avatrombopag, eltrombopag, lusutrombopag) require this clotting risk to be taken into account before use. Be sure to tell your doctor that you carry this variant before using any of these drugs."
+    population: "Factor V Leiden is extremely rare in East Asians."
+  G6PD:
+    what: "An enzyme in red blood cells that protects them from oxidative damage. People who lack it (in China this is often called “broad-bean disease”, favism) can have haemolysis (destruction of red blood cells) after eating broad beans or taking certain drugs, but not everyone with the deficiency has attacks. The gene is on the X chromosome; men have only one copy."
+    drugs: "primaquine, dapsone, methylene blue, nitrofurantoin, chloroquine, some sulfonamides and diabetes drugs, and tafenoquine (an antimalarial), rasburicase (a drug that lowers uric acid) and others"
+    phenotypes:
+      Normal: "Normal enzyme activity."
+      Deficient: "G6PD deficiency: some drugs can trigger haemolysis. The guideline recommends avoiding most of them (such as dapsone, methylene blue, rasburicase; primaquine has a dedicated regimen when used to treat malaria); a few drugs (such as nitrofurantoin) can be used with caution at the standard dose while watching for anaemia. Always tell your doctor before taking a drug."
+      Indeterminate: "G6PD activity cannot be determined from the positions tested. The guideline requires measuring the enzyme activity directly and prescribing according to the measured result."
+      Variable: "Enzyme activity may be normal or may be reduced (common in heterozygous women); an enzyme activity test is needed to know."
+      Deficient with CNSHA: "Severe G6PD deficiency with chronic haemolysis: the drugs concerned must be strictly avoided under a doctor's guidance."
+    if_not_called: "G6PD deficiency is fairly common in southern China (more so in Guangdong, Guangxi, Hainan, Yunnan and other places). A genetic test cannot replace an enzyme activity test: before you need drugs such as primaquine, dapsone, methylene blue or nitrofurantoin, or tafenoquine or rasburicase, having a G6PD enzyme activity test first (a routine blood test) is the most reliable step."
+  HLA-A:
+    what: "One of the immune system's “identity tag” genes. HLA-A*31:01 is linked to severe allergic skin reactions caused by carbamazepine."
+    drugs: "carbamazepine"
+    phenotypes:
+      "*31:01 positive": "You carry HLA-A*31:01: with carbamazepine, the risk of severe skin reactions and of drug hypersensitivity syndrome (DRESS) is higher. US CPIC guideline: people who have not taken carbamazepine before and have other drugs to choose from should not use it; people who have already taken it continuously for more than three months without a skin reaction can cautiously consider continuing. Dutch guideline (DPWG): weigh the risks and benefits carefully, and avoid it if there is another choice; if it has to be used, report any rash to the doctor at once. US FDA label: weigh the risks and benefits before use."
+      "*31:01 negative": "The typing result does not include *31:01 (the type linked to skin reactions to carbamazepine)."
+    if_not_called: "If you need carbamazepine, you can ask your doctor to consider testing this gene together with HLA-B."
+  HLA-B:
+    what: "One of the immune system's “identity tag” genes. HLA-B*15:02 is most closely linked to severe skin reactions (Stevens-Johnson syndrome) caused by carbamazepine and oxcarbazepine, and is also linked to phenytoin and lamotrigine; HLA-B*58:01 is closely linked to severe skin reactions caused by allopurinol; HLA-B*57:01 is linked to allergic reactions to abacavir."
+    drugs: "carbamazepine, oxcarbazepine, phenytoin, lamotrigine, allopurinol, abacavir"
+    phenotypes:
+      "*15:02 positive": "You carry HLA-B*15:02: with carbamazepine, the risk of severe skin reactions (Stevens-Johnson syndrome, toxic epidermal necrolysis) is markedly higher. US CPIC guideline: people who have not taken carbamazepine or oxcarbazepine before should not use these two drugs, and people who have not taken phenytoin or fosphenytoin before should not use them either; people who have already taken one continuously for more than three months without a skin reaction can cautiously consider continuing. Dutch guideline (DPWG): avoid carbamazepine; phenytoin, lamotrigine and oxcarbazepine carry one fifth to one tenth of carbamazepine's risk, and each should also be avoided if there is another choice. US FDA labels: carbamazepine and oxcarbazepine should not be used unless the benefit clearly outweighs the risk; consider not using phenytoin or fosphenytoin in place of carbamazepine; for lamotrigine, weigh the risks and benefits before use."
+      "*15:02 negative": "The typing result does not include *15:02 (the type linked to severe skin reactions to carbamazepine, oxcarbazepine, phenytoin and lamotrigine)."
+      "*57:01 positive": "You carry HLA-B*57:01: with abacavir (an HIV drug), the risk of an allergic reaction is markedly higher. US CPIC guideline: not recommended. Dutch guideline (DPWG) and US FDA label: contraindicated. The Dutch guideline also says: with flucloxacillin, check liver function regularly, and switch drugs if liver enzymes or bilirubin rise."
+      "*57:01 negative": "The typing result does not include *57:01 (the type linked to allergic reactions to abacavir)."
+      "*58:01 positive": "You carry HLA-B*58:01: with allopurinol, the risk of severe skin reactions is markedly higher. US CPIC guideline: allopurinol is contraindicated. Dutch guideline (DPWG): switch to another drug (for example febuxostat), or first induce tolerance by increasing the dose step by step. US FDA label: not recommended unless the benefits clearly outweigh the risks."
+      "*58:01 negative": "The typing result does not include *58:01 (the type linked to severe skin reactions to allopurinol)."
+    if_not_called: "Neither of these two types is uncommon in Chinese people: about 1 in every 5 to 9 people carries HLA-B*58:01; HLA-B*15:02 is much more common in East Asians than in Europeans, more so in southern China, and rare in Japan and Korea. Before a doctor prescribes carbamazepine, oxcarbazepine, phenytoin, lamotrigine or allopurinol, you can ask the doctor to arrange an HLA-B test (this is an established clinical test)."
+  IFNL3:
+    what: "The interferon λ3 gene; it affects how well peginterferon plus ribavirin treats hepatitis C. Hepatitis C is now mostly treated with newer oral drugs, so this result now matters very little in practice."
+    drugs: "peginterferon, ribavirin (the old treatment for hepatitis C)"
+    genotypes:
+      0: "Both copies are the favourable type (rs12979860 CC): the response to interferon treatment is better."
+      1: "You carry one copy of the unfavourable type: the response to interferon treatment may be poorer."
+      2: "Both copies are the unfavourable type: the response to interferon treatment may be poorer."
+  MT-RNR1:
+    what: "A mitochondrial ribosomal RNA gene. Variants such as m.1555A>G make people prone to permanent hearing loss after using aminoglycoside antibiotics (gentamicin, amikacin, streptomycin and others)."
+    drugs: "aminoglycoside antibiotics"
+    phenotypes:
+      normal risk of aminoglycoside-induced hearing loss: "No variant that increases the risk of aminoglycoside-induced hearing loss was found. The guideline still recommends the standard dose, the shortest possible course, and regular hearing checks."
+      increased risk of aminoglycoside-induced hearing loss: "You carry a variant that increases the risk of aminoglycoside-induced hearing loss: the guideline recommends avoiding aminoglycoside antibiotics unless there is no other choice."
+      uncertain risk of aminoglycoside-induced hearing loss: "Uncertain risk: the guideline recommends use at the standard dose, for the shortest possible course, with regular hearing checks."
+    if_not_called: "If you need an aminoglycoside antibiotic (such as gentamicin or amikacin), you can first ask your doctor whether an MT-RNR1 test is needed; all the more so if a relative lost their hearing after taking such a drug."
+  NAT2:
+    what: "N-acetyltransferase, an enzyme in the liver that attaches a chemical group to certain drugs so that they can be excreted. It affects the tuberculosis drug isoniazid, the blood-pressure drug hydralazine, sulfasalazine and others."
+    drugs: "hydralazine, isoniazid, sulfasalazine and others"
+    phenotypes:
+      Rapid Metabolizer: "Rapid acetylator: the drugs concerned are cleared faster. With hydralazine the standard dose may not work well enough; the guideline recommends a higher starting dose, and a maintenance dose one and a half to two times that of slow acetylators."
+      Intermediate Metabolizer: "Intermediate acetylator: clearance is in between, but still faster than in slow acetylators. For hydralazine the guideline gives the same advice as for rapid acetylators: a higher starting dose, then adjustment according to blood pressure."
+      Poor Metabolizer: "Slow acetylator: the drugs concerned are cleared slowly and their levels in the body are higher, so they may work more strongly and side effects are more likely. For hydralazine the guideline recommends starting at a lower dose and increasing it carefully (at high doses the risk of reactions such as drug-induced lupus rises); with isoniazid, blood levels are higher and so is the risk of side effects."
+  NUDT15:
+    what: "An enzyme that helps clear the active products of thiopurine drugs (azathioprine, mercaptopurine, thioguanine). These drugs are used for leukaemia, inflammatory bowel disease, autoimmune diseases and organ transplants. People with low activity are prone to severe bone-marrow suppression (a sharp drop in white blood cells) at the standard dose."
+    drugs: "azathioprine, mercaptopurine, thioguanine"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity."
+      Intermediate Metabolizer: "Reduced enzyme activity: the risk of bone-marrow suppression at the standard dose is higher; the guideline recommends lowering the starting dose to thirty to eighty per cent of the standard dose and monitoring the blood count. If both genes, NUDT15 and TPMT, are reduced, the dose must be cut further: the US CPIC guideline gives twenty to fifty per cent of the standard dose, and the Dutch guideline (DPWG) and the US FDA label both also say a larger reduction is needed in this case."
+      Possible Intermediate Metabolizer: "Enzyme activity may be reduced: the guideline gives the same advice for this result as for “reduced enzyme activity”: lower the starting dose to thirty to eighty per cent of the standard dose and monitor the blood count."
+      Poor Metabolizer: "Essentially no enzyme activity: the standard dose carries a very high risk of severe bone-marrow suppression. The guideline recommends switching to a non-thiopurine drug; if one must be used, the dose has to be cut sharply (to about one tenth of the standard dose, given three times a week instead) with close monitoring of the blood count."
+    population: "The non-functional R139C (rs116855232 T) has a frequency of about 10–12% in East Asians; about one in five East Asians carries at least one copy, far more common than in Europeans."
+  RYR1:
+    what: "The calcium-release channel in skeletal muscle. Certain rare variants can cause malignant hyperthermia when inhaled anaesthetics or succinylcholine are used; this is a dangerous reaction to anaesthesia."
+    drugs: "inhaled anaesthetics (sevoflurane, desflurane and others) and succinylcholine"
+    phenotypes:
+      Uncertain Susceptibility: "No known malignant hyperthermia susceptibility variant was found at the positions tested. This is the default result and cannot rule out variants that were not tested."
+      Malignant Hyperthermia Susceptibility: "You carry a known malignant hyperthermia susceptibility variant: tell the anaesthetist before any anaesthetic for surgery; the guideline recommends avoiding potent inhaled anaesthetics and succinylcholine."
+  SLCO1B1:
+    what: "A transporter on liver cells that carries statins (lipid-lowering drugs) from the blood into the liver. When its function is reduced, statin levels in the blood (especially of simvastatin) rise, and so does the risk of muscle pain and myopathy."
+    drugs: "statins (lipid-lowering drugs)"
+    phenotypes:
+      Normal Function: "Normal transport function; statins are used as usual."
+      Increased Function: "Increased transport function: statins are used as usual."
+      Decreased Function: "Reduced transport function: there is more statin (especially simvastatin and lovastatin) in the blood, and the risk of muscle pain and myopathy is higher. The guideline recommends replacing simvastatin and lovastatin with another statin, and keeping the dose within 20 mg a day if one of them must be used; a starting dose of no more than 40 mg for atorvastatin and no more than 2 mg for pitavastatin; pravastatin and rosuvastatin at the standard starting dose."
+      Possible Decreased Function: "Transport function may be reduced: the guideline gives the same advice as for “reduced transport function”: switch from simvastatin and lovastatin or limit their dose, and limit the starting dose of atorvastatin and pitavastatin."
+      Poor Function: "Very low transport function: the risk of statin-related muscle side effects is markedly higher. The guideline recommends replacing simvastatin and lovastatin with another statin, and limiting the starting dose of the other statins (for example no more than 20 mg of rosuvastatin)."
+    population: "rs4149056 C, which is associated with reduced function, has a frequency of about 11–14% in East Asians."
+  TPMT:
+    what: "An enzyme that breaks down thiopurine drugs; together with NUDT15 it determines the safe dose of these drugs."
+    drugs: "azathioprine, mercaptopurine, thioguanine"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity."
+      Intermediate Metabolizer: "Reduced enzyme activity: the risk of bone-marrow suppression at the standard dose is higher; the guideline recommends lowering the starting dose to thirty to eighty per cent of the standard dose and monitoring the blood count. If both genes, NUDT15 and TPMT, are reduced, the dose must be cut further: the US CPIC guideline gives twenty to fifty per cent of the standard dose, and the Dutch guideline (DPWG) and the US FDA label both also say a larger reduction is needed in this case."
+      Possible Intermediate Metabolizer: "Enzyme activity may be reduced: the guideline gives the same advice for this result as for “reduced enzyme activity”: lower the starting dose to thirty to eighty per cent of the standard dose and monitor the blood count."
+      Poor Metabolizer: "Essentially no enzyme activity: the guideline recommends switching to a non-thiopurine drug, or, if one must be used, cutting the dose sharply and monitoring the blood count closely."
+  UGT1A1:
+    what: "An enzyme in the liver that processes bilirubin and some drugs (the chemotherapy drug irinotecan, the HIV drug atazanavir and others). Reduced activity is common and usually shows only as slightly raised bilirubin (Gilbert syndrome, generally harmless)."
+    drugs: "irinotecan, atazanavir and others"
+    phenotypes:
+      Normal Metabolizer: "Normal enzyme activity."
+      Intermediate Metabolizer: "Moderately reduced enzyme activity: for irinotecan, the Dutch guideline (DPWG) sees no need to change the medication because of this; the US FDA drug label, however, points out that such people may also have a higher risk of severe neutropenia, and that the blood count should be monitored closely during and after treatment. With atazanavir there is no need to avoid the drug because of this; stopping it because of jaundice is unlikely (the guideline estimates less than one in twenty)."
+      Poor Metabolizer: "Markedly reduced enzyme activity: with irinotecan the risk of severe neutropenia and diarrhoea is higher. The Dutch guideline (DPWG) recommends lowering the starting dose to seventy per cent of the standard dose and, once it is tolerated, increasing it according to the neutrophil count; the US FDA label recommends lowering the starting dose by at least one level and monitoring the blood count closely during and after treatment. For atazanavir the two guidelines disagree: the US CPIC guideline (strong recommendation) considers stopping because of jaundice very likely (twenty to sixty per cent) and recommends considering another drug; DPWG recommends switching where possible only for the one combination *28/*28, and sees no need to adjust for other low-activity combinations (*6/*6, common in East Asians, is one of them)."
+    population: "The reduced-function *6 (rs4148323 A) has a frequency of about 16% in East Asians and is rare in Europeans."
+  VKORC1:
+    what: "The target through which the anticoagulant warfarin acts. The common -1639G>A (rs9923231) variant reduces the amount of this target, so people who carry it are more sensitive to warfarin and need a lower dose."
+    drugs: "warfarin, acenocoumarol, phenprocoumon"
+    genotypes:
+      0: "Both copies are the -1639G type: warfarin usually needs a higher dose."
+      1: "You carry one copy of the -1639A type: you are slightly more sensitive to warfarin than the GG type, but the difference is small. In the dosing table of the US FDA label, this type and the GG type have the same expected maintenance dose (5–7 mg a day for both when CYP2C9 is normal); the Dutch guideline (DPWG) sees no need to adjust because of it."
+      2: "Both copies are the -1639A type: you are sensitive to warfarin and usually need a lower dose. This is the most common type in Chinese people."
+    population: "-1639A (rs9923231 T) has a frequency of about 89–91% in East Asians; about eight in ten Chinese people have A on both copies."
+
+drugs:
+  "abacavir": "abacavir"
+  "abrocitinib": "abrocitinib"
+  "acenocoumarol": "acenocoumarol"
+  "acetaminophen": "acetaminophen"
+  "allopurinol": "allopurinol"
+  "amikacin": "amikacin"
+  "amitriptyline": "amitriptyline"
+  "amphetamine": "amphetamine"
+  "aripiprazole": "aripiprazole"
+  "aripiprazole lauroxil": "aripiprazole lauroxil"
+  "articaine": "articaine"
+  "ascorbic acid (vitamin c), combinations": "ascorbic acid (vitamin c), combinations"
+  "ascorbic acid (vitamin c), plain": "ascorbic acid (vitamin c), plain"
+  "atazanavir": "atazanavir"
+  "atomoxetine": "atomoxetine"
+  "atorvastatin": "atorvastatin"
+  "avatrombopag": "avatrombopag"
+  "azathioprine": "azathioprine"
+  "belinostat": "belinostat"
+  "belzutifan": "belzutifan"
+  "brexpiprazole": "brexpiprazole"
+  "brivaracetam": "brivaracetam"
+  "bupivacaine": "bupivacaine"
+  "bupropion hydrochloride": "bupropion hydrochloride"
+  "caffeine": "caffeine"
+  "capecitabine": "capecitabine"
+  "carbamazepine": "carbamazepine"
+  "carisoprodol": "carisoprodol"
+  "carvedilol": "carvedilol"
+  "celecoxib": "celecoxib"
+  "chloroquine": "chloroquine"
+  "chlorpropamide": "chlorpropamide"
+  "citalopram": "citalopram"
+  "clobazam": "clobazam"
+  "clomipramine": "clomipramine"
+  "clopidogrel": "clopidogrel"
+  "clozapine": "clozapine"
+  "codeine": "codeine"
+  "dabrafenib": "dabrafenib"
+  "dapsone": "dapsone"
+  "desflurane": "desflurane"
+  "deutetrabenazine": "deutetrabenazine"
+  "dexlansoprazole": "dexlansoprazole"
+  "dextromethorphan": "dextromethorphan"
+  "dextromethorphan hydrobromide": "dextromethorphan hydrobromide"
+  "diazepam": "diazepam"
+  "dihydrocodeine": "dihydrocodeine"
+  "dolutegravir": "dolutegravir"
+  "donepezil": "donepezil"
+  "doxepin": "doxepin"
+  "dronabinol": "dronabinol"
+  "efavirenz": "efavirenz"
+  "elagolix": "elagolix"
+  "eliglustat": "eliglustat"
+  "eltrombopag": "eltrombopag"
+  "enflurane": "enflurane"
+  "epinephrine": "epinephrine"
+  "erdafitinib": "erdafitinib"
+  "escitalopram": "escitalopram"
+  "esomeprazole": "esomeprazole"
+  "estradiol": "estradiol"
+  "ethinyl estradiol": "ethinyl estradiol"
+  "fesoterodine": "fesoterodine"
+  "flibanserin": "flibanserin"
+  "flucloxacillin": "flucloxacillin"
+  "flucytosine": "flucytosine"
+  "fluorouracil": "fluorouracil"
+  "fluoxetine": "fluoxetine"
+  "flurbiprofen": "flurbiprofen"
+  "flutamide": "flutamide"
+  "fluvastatin": "fluvastatin"
+  "fluvoxamine": "fluvoxamine"
+  "fosphenytoin": "fosphenytoin"
+  "galantamine": "galantamine"
+  "gefitinib": "gefitinib"
+  "gentamicin": "gentamicin"
+  "glimepiride": "glimepiride"
+  "glipizide": "glipizide"
+  "glyburide": "glyburide"
+  "haloperidol": "haloperidol"
+  "halothane": "halothane"
+  "hydralazine": "hydralazine"
+  "hydrocodone": "hydrocodone"
+  "hydroxychloroquine": "hydroxychloroquine"
+  "ibuprofen": "ibuprofen"
+  "iloperidone": "iloperidone"
+  "imipramine": "imipramine"
+  "irinotecan": "irinotecan"
+  "isoflurane": "isoflurane"
+  "isoniazid": "isoniazid"
+  "kanamycin": "kanamycin"
+  "lamotrigine": "lamotrigine"
+  "lansoprazole": "lansoprazole"
+  "lidocaine": "lidocaine"
+  "lofexidine": "lofexidine"
+  "lornoxicam": "lornoxicam"
+  "lovastatin": "lovastatin"
+  "lusutrombopag": "lusutrombopag"
+  "mavacamten": "mavacamten"
+  "meclizine": "meclizine"
+  "meloxicam": "meloxicam"
+  "mepivacaine": "mepivacaine"
+  "mercaptopurine": "mercaptopurine"
+  "methoxyflurane": "methoxyflurane"
+  "methylene blue": "methylene blue"
+  "metoclopramide": "metoclopramide"
+  "metoprolol": "metoprolol"
+  "mirabegron": "mirabegron"
+  "nalidixic acid": "nalidixic acid"
+  "nateglinide": "nateglinide"
+  "nebivolol": "nebivolol"
+  "neomycin": "neomycin"
+  "netilmicin": "netilmicin"
+  "nilotinib": "nilotinib"
+  "nitrofurantoin": "nitrofurantoin"
+  "norelgestromin": "norelgestromin"
+  "norethindrone acetate": "norethindrone acetate"
+  "olanzapine": "olanzapine"
+  "oliceridine": "oliceridine"
+  "omeprazole": "omeprazole"
+  "ondansetron": "ondansetron"
+  "oxcarbazepine": "oxcarbazepine"
+  "oxymetazoline": "oxymetazoline"
+  "pantoprazole": "pantoprazole"
+  "paromomycin": "paromomycin"
+  "paroxetine": "paroxetine"
+  "pazopanib": "pazopanib"
+  "peginterferon alfa-2a": "peginterferon alfa-2a"
+  "peginterferon alfa-2b": "peginterferon alfa-2b"
+  "perphenazine": "perphenazine"
+  "phenprocoumon": "phenprocoumon"
+  "phenytoin": "phenytoin"
+  "piroxicam": "piroxicam"
+  "pitavastatin": "pitavastatin"
+  "pitolisant": "pitolisant"
+  "plazomicin": "plazomicin"
+  "pravastatin": "pravastatin"
+  "prilocaine": "prilocaine"
+  "primaquine": "primaquine"
+  "procainamide": "procainamide"
+  "propafenone": "propafenone"
+  "propranolol": "propranolol"
+  "quetiapine": "quetiapine"
+  "quinidine": "quinidine"
+  "rabeprazole": "rabeprazole"
+  "raltegravir": "raltegravir"
+  "relugolix": "relugolix"
+  "ribavirin": "ribavirin"
+  "ribostamycin": "ribostamycin"
+  "risperidone": "risperidone"
+  "ropivacaine": "ropivacaine"
+  "rosuvastatin": "rosuvastatin"
+  "sacituzumab govitecan": "sacituzumab govitecan"
+  "sertraline": "sertraline"
+  "sevoflurane": "sevoflurane"
+  "simvastatin": "simvastatin"
+  "siponimod": "siponimod"
+  "sodium ascorbate": "sodium ascorbate"
+  "sodium nitrite": "sodium nitrite"
+  "streptomycin": "streptomycin"
+  "succinylcholine": "succinylcholine"
+  "sulfamethoxazole": "sulfamethoxazole"
+  "sulfasalazine": "sulfasalazine"
+  "tacrolimus": "tacrolimus"
+  "tamoxifen": "tamoxifen"
+  "tamsulosin": "tamsulosin"
+  "tegafur": "tegafur"
+  "tetrabenazine": "tetrabenazine"
+  "tetracaine": "tetracaine"
+  "thioguanine": "thioguanine"
+  "thioridazine": "thioridazine"
+  "tobramycin": "tobramycin"
+  "tolbutamide": "tolbutamide"
+  "tolterodine": "tolterodine"
+  "tramadol": "tramadol"
+  "trimethoprim": "trimethoprim"
+  "tropisetron": "tropisetron"
+  "venlafaxine": "venlafaxine"
+  "voriconazole": "voriconazole"
+  "vortioxetine": "vortioxetine"
+  "warfarin": "warfarin"

@@ -54,6 +54,7 @@ import yaml
 from . import config, db, queries
 from . import rsid as rsid_mod
 from .genotype import Site, genotype_sites
+from .i18n import keep
 
 log = logging.getLogger(__name__)
 
@@ -137,7 +138,16 @@ TABLE_NOTES = {
     "gene_constraint": "gnomAD v4.1 constraint per Ensembl gene (MANE transcript): loeuf (< 0.45 constrained), "
                        "pli, mis_z. Selection evidence, not proof of a disease mechanism.",
     "candidates": "Per sample, rare predicted-damaging variants in disease genes that ClinVar does not list "
-                  "as P/LP: leads, not diagnoses. tier lead|look|carrier|check|weak; pattern, reasons[] say why.",
+                  "as P/LP: leads, not diagnoses. tier lead|look|carrier|check|weak; kind lof|missense|splice; "
+                  "pattern, reasons[] say why; splice_* columns only on kind splice.",
+    "splice_pred": "SpliceAI (run locally) on rare alleles some sample carries in disease genes, one row per allele and "
+                   "canonical transcript. status scored|not_scored (not_scored_reason). ds_ag/ds_al/ds_dg/ds_dl raw "
+                   "delta scores 0-1 (acceptor/donor gain/loss) at pos_*; ds_max, ds_max_kind; ds_max_masked; region "
+                   "donor_region|acceptor_region|intron_near|exon (coding; only these regions are scored), "
+                   "junction_distance/_side, in_cds. Deep intronic alleles (more than 50 bases from an exon), exonic "
+                   "ones outside the coding sequence, single-exon genes and the canonical +-1,2 (read as loss of "
+                   "function by candidates) are not scored. No row = not assessed; a low score = no predicted "
+                   "effect, not 'normal splicing'.",
     "ancestry": "Per sample, `genomemo ancestry run`: share_* of five continental groups, nearest_pop among five East "
                 "Asian reference populations, cline_score / cline_zone on the Han north-south direction. Use the "
                 "ancestry tool to read it with its limits.",
@@ -281,7 +291,8 @@ TABLE_NOTES = {
     "pgx_positions": "Per sample, every PGx position traced back to genotypes.",
     "traits": "Per sample, trait panel readings. status read|phase_assumed|ambiguous|other_haplotype|"
               "unknown|other_allele|low_confidence; the last four carry no reading. sensitive rows "
-              "(APOE, RNF213) are not shown unprompted.",
+              "(APOE, RNF213) are not shown unprompted. The text columns are Chinese; each has a sibling "
+              "`<name>_en` with the same text in English (the traits tool returns one language).",
     "carrier_screen": "Per sample, `genomemo carrier run`: one row per gene of the ACMG Tier 3 carrier-screening list "
                       "(panels/carrier_screening.yaml, 97 autosomal recessive + 16 X-linked). status carrier|"
                       "see_findings|unclear|none_found|not_assessable (meanings: tool carrier_screening), pattern, "
@@ -1092,15 +1103,23 @@ CANDIDATE_KEYS = ["chrom", "pos", "ref", "alt", "rsid", "gene", "tier", "pattern
                   "filter", "af_max", "af_gnomad", "af_gnomad_eas", "af_wbbc", "nhomalt_gnomad", "moi",
                   "diseases", "hi_score", "loeuf", "clinvar_sig", "clinvar_stars", "clinvar_variation_id",
                   "reasons"]  # fmt: skip
+SPLICE_KEYS = ["splice_score", "splice_change", "splice_change_pos", "splice_score_masked", "splice_region",
+               "splice_junction_distance", "splice_junction_side", "splice_tool"]  # only on kind = splice rows
+
+
+def _candidate_row(r: Mapping[str, Any]) -> dict[str, Any]:
+    return _pick(r, CANDIDATE_KEYS + (SPLICE_KEYS if r.get("kind") == "splice" else []), {"diseases": 200})
 
 
 @_tool(
     "rare_candidates",
     """
-    Leads beyond ClinVar for one sample: rare variants predicted to damage a protein (stop-gain,
-    frameshift, canonical splice site, start loss on any coding transcript, or a missense that
-    AlphaMissense calls likely pathogenic) in genes with an established disease (GenCC), that the
-    ClinVar screen does not already list as pathogenic. These are predictions, not ACMG
+    Leads beyond ClinVar for one sample: rare variants predicted to damage a protein (kind lof:
+    stop-gain, frameshift, canonical splice site, start loss on any coding transcript; kind missense:
+    AlphaMissense likely pathogenic; kind splice: SpliceAI, run locally, predicts a splicing change,
+    splice_score = largest raw delta 0-1 with splice_change and splice_change_pos) in genes with an
+    established disease (GenCC), that the ClinVar screen does not already list as pathogenic. A
+    splice row is capped at tier look; only RNA testing or a clinical lab can confirm a splicing effect. These are predictions, not ACMG
     classifications: even tier lead is a lead to bring to a clinical geneticist, never a diagnosis;
     word all of them as possibilities. Tiers: lead, look, carrier (one copy in a recessive gene),
     check (low-quality call), weak (left out unless tier='weak' is asked for). Each row has the
@@ -1108,7 +1127,11 @@ CANDIDATE_KEYS = ["chrom", "pos", "ref", "alt", "rsid", "gene", "tier", "pattern
     reasons[] (caveats such as nmd_escape, lof_non_canonical_only, start_lost; mechanism evidence
     such as lof_mechanism_established from ClinGen dosage or lof_constrained_gene from gnomAD).
     An empty list is not a clean result: only small variants at callable positions are seen, and
-    inframe, deep intronic, regulatory, copy-number and repeat variants are not assessed.
+    inframe, regulatory, copy-number and repeat variants are not assessed. `run.splice.assessed`
+    false means splicing beyond the two canonical bases was not assessed at all. When true, only
+    the donor and acceptor regions, introns up to 50 bases from an exon and coding exon bases were
+    assessed (`run.splice.not_assessed_by_region` counts the rest): deep intronic and UTR splicing
+    is never assessed. A low SpliceAI score is "no predicted effect", never "splicing is normal".
     `run.gene_set_coverage` gives the callable share of the disease genes. Not a clinical test.
     """,
     {"sample": SAMPLE_PROP,
@@ -1143,7 +1166,8 @@ def rare_candidates(sample: str | None = None, tier: str | None = None, gene: st
         total = con.execute(f"SELECT count(*) FROM candidates WHERE {where}", params).fetchone()[0]
         rows = _rows(con, f"""
             SELECT * FROM candidates WHERE {where}
-            ORDER BY list_position({CANDIDATE_TIERS}, tier), kind <> 'lof', af_max, gene, pos
+            ORDER BY list_position({CANDIDATE_TIERS}, tier), list_position(['lof', 'missense', 'splice'], kind), af_max,
+                     gene, pos
             LIMIT {int(limit)} OFFSET {int(offset)}""", params)  # fmt: skip
     details = meta[0]["details"]
     details = json.loads(details) if isinstance(details, str) else (details or {})
@@ -1151,10 +1175,11 @@ def rare_candidates(sample: str | None = None, tier: str | None = None, gene: st
         "sample": s,
         "run": {"version": meta[0]["version"], "ingested_at": meta[0]["ingested_at"],
                 **{k: details.get(k) for k in ("excluded", "n_alleles_predicted_damaging",
-                                               "n_lof_alleles_canonical", "gene_set_coverage", "rules")}},
+                                               "n_lof_alleles_canonical", "gene_set_coverage", "rules")},
+                "splice": details.get("splice") or {"assessed": False, "reason": "leads run before splice rows existed"}},
         "counts_by_tier": {t: counts.get(t, 0) for t in CANDIDATE_TIERS},
         "tier_meaning": CANDIDATE_TIER_MEANING, "total": total,
-        "rows": [_pick(r, CANDIDATE_KEYS, {"diseases": 200}) for r in rows],
+        "rows": [_candidate_row(r) for r in rows],
         "notes": [
             ("Leads, not diagnoses: predicted effect only, no ACMG classification. Not a clinical test; anything "
              "that could change care needs a clinical geneticist and confirmation in a clinical lab."),
@@ -1488,14 +1513,14 @@ HAPLOGROUP_FIELDS = (
 
 @_tool(
     "haplogroups",
-    """
+    keep("""
     The maternal line (mitochondrial DNA haplogroup; Haplogrep 3 on PhyloTree) and the paternal line
     (Y-chromosome haplogroup; Yleaf on the YFull tree) of one sample (`genomemo ancestry haplogroups`).
     One row per line: status, haplogroup, the path from the root of the tree, how many positions
     support it and what leaves it open. Use for questions about 母系, 父系, 单倍群, mtDNA or Y-DNA.
     Returns available=false when the sample was never run. A haplogroup is one line of ancestors:
     for shares of ancestry and reference populations use the ancestry tool.
-    """,
+    """),  # written for the model, the same in both languages: the Chinese words are what a user may type
     {"sample": SAMPLE_PROP},
 )
 def haplogroups(sample: str | None = None) -> dict[str, Any]:
@@ -1522,15 +1547,20 @@ PRS_NOTES = [
      "'normal'. not_applicable = a score for the other sex."),
     ("Common variants only: rare high-impact variants (BRCA1/2, LDLR, Lynch genes) are in clinical_findings, and a "
      "low score does not rule them out. Height is a pipeline check, not a health item. Not a clinical test."),
+    ("A score with `measurement` (blood pressure, body weight, blood lipids, bone density) is about something a check "
+     "measures directly: the measured value is the answer, the score only an inherited tendency, and a low score is "
+     "no reason to skip the measurement. Say so whenever such a score is quoted."),
 ]
 
 
 @_tool(
     "polygenic_scores",
     """
-    Published polygenic scores (PGS Catalog, `genomemo prs run`) for one sample: coronary artery disease,
-    type 2 diabetes, stroke, atrial fibrillation, colorectal cancer, breast cancer (women), prostate
-    cancer (men), and height as a plausibility check. Per score: status, the percentile and adjusted
+    Published polygenic scores (PGS Catalog, `genomemo prs run`) for one sample, in groups:
+    cardiometabolic (coronary artery disease, type 2 diabetes, stroke, atrial fibrillation, hypertension,
+    obesity), cancer (breast and cervical (women), prostate (men), colorectal, stomach,
+    oesophageal, ovarian (women)), other (osteoporosis, asthma, gallstones), and height as a
+    plausibility check. Per score: status, the percentile and adjusted
     z among the reference people (1000 Genomes East Asians without close relatives among them, adjusted
     for two principal components), coverage (share of the score's weight assessed), the published effect per standard
     deviation in the closest evaluated population with its PGS Catalog metric id, evidence grade,
@@ -1714,17 +1744,19 @@ def traits(sample: str | None = None, category: str | None = None, entry_id: str
         if not queries.has_table(con, "traits") or not con.execute(
                 "SELECT count(*) FROM traits WHERE sample = ?", [s]).fetchone()[0]:
             return {"sample": s, "available": False, "reason": f"Trait panel not run for {s}: `genomemo traits run {s}`."}
-        categories = _rows(con, """SELECT category, any_value(category_title) AS title, count(*) AS entries,
-                                          count(*) FILTER (WHERE sensitive) AS sensitive_entries
-                                   FROM traits WHERE sample = ? GROUP BY 1 ORDER BY 1""", [s])  # fmt: skip
-        cond, params = ["sample = $sample"], {"sample": s}
-        if category:
-            cond.append("category = $category")
-            params["category"] = category
-        if entry_id:
-            cond.append("entry_id = $entry")
-            params["entry"] = entry_id
-        rows = _rows(con, f"SELECT * FROM traits WHERE {' AND '.join(cond)} ORDER BY category, entry_id", params)
+        every = _rows(con, "SELECT * FROM traits WHERE sample = ? ORDER BY category, entry_id", [s])
+    from .traits import localise_rows
+
+    every = localise_rows(every)  # the text of the reader's language in the usual columns, no `_en` ones
+    by_category: dict[str, dict[str, Any]] = {}
+    for r in every:
+        c = by_category.setdefault(r["category"], {"category": r["category"], "title": r.get("category_title"),
+                                                   "entries": 0, "sensitive_entries": 0})  # fmt: skip
+        c["entries"] += 1
+        c["sensitive_entries"] += bool(r.get("sensitive"))
+    categories = list(by_category.values())
+    rows = [r for r in every
+            if (not category or r["category"] == category) and (not entry_id or r["entry_id"] == entry_id)]  # fmt: skip
     full = bool(category or entry_id)
     out: dict[str, Any] = {
         "sample": s, "detail": "full" if full else "compact",

@@ -1,22 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocation } from "react-router";
+import { keep, lang, setLang, t } from "../lib/i18n";
 import { SNavLink, useSample } from "../lib/sample";
 import { Icon } from "./Icon";
 
 const NAV = [
-  { to: "/", label: "报告", icon: "report", end: true },
-  { to: "/chat", label: "提问", icon: "chat" },
-  { to: "/data", label: "数据概况", icon: "data" },
-  { to: "/findings", label: "临床发现", icon: "clinic" },
-  { to: "/leads", label: "罕见变异线索", icon: "lead" },
-  { to: "/pgx", label: "用药", icon: "pill" },
-  { to: "/traits", label: "性状", icon: "trait" },
-  { to: "/prs", label: "多基因评分", icon: "curve" },
-  { to: "/ancestry", label: "祖源", icon: "globe" },
-  { to: "/gene", label: "基因查询", icon: "gene" },
-  { to: "/variant", label: "位点查询", icon: "locus" },
-  { to: "/variants", label: "变异浏览", icon: "table" },
-  { to: "/notebook", label: "已回答的问题", icon: "book" },
+  { to: "/", label: t("报告", "Report"), icon: "report", end: true },
+  { to: "/chat", label: t("提问", "Ask"), icon: "chat" },
+  { to: "/data", label: t("数据概况", "Data overview"), icon: "data" },
+  { to: "/findings", label: t("临床发现", "Clinical findings"), icon: "clinic" },
+  { to: "/leads", label: t("罕见变异线索", "Rare-variant leads"), icon: "lead" },
+  { to: "/pgx", label: t("用药", "Drugs"), icon: "pill" },
+  { to: "/traits", label: t("性状", "Traits"), icon: "trait" },
+  { to: "/prs", label: t("多基因评分", "Polygenic scores"), icon: "curve" },
+  { to: "/ancestry", label: t("祖源", "Ancestry"), icon: "globe" },
+  { to: "/gene", label: t("基因查询", "Gene lookup"), icon: "gene" },
+  { to: "/variant", label: t("位点查询", "Site lookup"), icon: "locus" },
+  { to: "/variants", label: t("变异浏览", "Variant browser"), icon: "table" },
+  { to: "/notebook", label: t("已回答的问题", "Answered questions"), icon: "book" },
 ];
 
 type Theme = "auto" | "light" | "dark";
@@ -24,8 +25,8 @@ type Theme = "auto" | "light" | "dark";
 function useTheme(): [Theme, () => void] {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      const t = localStorage.getItem("lg-theme");
-      return t === "light" || t === "dark" ? t : "auto";
+      const stored = localStorage.getItem("lg-theme");
+      return stored === "light" || stored === "dark" ? stored : "auto";
     } catch {
       return "auto";
     }
@@ -41,25 +42,28 @@ function useTheme(): [Theme, () => void] {
       /* storage unavailable */
     }
   }, [theme]);
-  const cycle = () => setTheme((t) => (t === "auto" ? "light" : t === "light" ? "dark" : "auto"));
+  const cycle = () => setTheme((current) => (current === "auto" ? "light" : current === "light" ? "dark" : "auto"));
   return [theme, cycle];
 }
 
-const THEME_LABEL: Record<Theme, string> = { auto: "跟随系统", light: "浅色", dark: "深色" };
+const THEME_LABEL: Record<Theme, string> = t(
+  { auto: "跟随系统", light: "浅色", dark: "深色" },
+  { auto: "follows the system", light: "light", dark: "dark" },
+);
 const THEME_ICON: Record<Theme, string> = { auto: "auto", light: "sun", dark: "moon" };
 
 function SampleSelect() {
   const { meta, sample, setSample } = useSample();
   const samples = meta.data?.samples ?? [];
-  if (!samples.length) return <span className="sample-select muted">{meta.error ? "样本列表不可用" : "加载样本…"}</span>;
+  if (!samples.length) return <span className="sample-select muted">{meta.error ? t("样本列表不可用", "Sample list unavailable") : t("加载样本…", "Loading samples…")}</span>;
   return (
     <label className="sample-select">
-      <span className="sample-select-label">样本</span>
-      <select value={sample?.id ?? ""} onChange={(e) => setSample(e.target.value)} aria-label="选择样本">
+      <span className="sample-select-label">{t("样本", "Sample")}</span>
+      <select value={sample?.id ?? ""} onChange={(e) => setSample(e.target.value)} aria-label={t("选择样本", "Choose a sample")}>
         {samples.map((s) => (
           <option key={s.id} value={s.id}>
             {s.id}
-            {s.role === "test" ? "（公开测试样本）" : ""}
+            {s.role === "test" ? t("（公开测试样本）", " (public test sample)") : ""}
           </option>
         ))}
       </select>
@@ -73,27 +77,54 @@ export function DisclaimerDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialo
       <form method="dialog">
         <div className="dialog-head">
           <h2 id="disclaimer-title">
-            <Icon name="shield" size={20} /> 这不是临床检测
+            <Icon name="shield" size={20} /> {t("这不是临床检测", "This is not a clinical test")}
           </h2>
-          <button className="icon-btn" aria-label="关闭" value="close">
+          <button className="icon-btn" aria-label={t("关闭", "Close")} value="close">
             <Icon name="close" />
           </button>
         </div>
         <ul className="dialog-list">
-          <li>这里的结果来自研究级的测序数据和公开数据库，没有经过临床实验室的验证流程，不能作为诊断依据。</li>
           <li>
-            任何可能影响医疗决定的发现（致病变异、携带者状态、用药建议等），都需要先在<strong>有资质的临床实验室复核</strong>，
-            并与医生或遗传咨询师讨论后再采取行动。
+            {t(
+              "这里的结果来自研究级的测序数据和公开数据库，没有经过临床实验室的验证流程，不能作为诊断依据。",
+              "The results here come from research-grade sequencing data and public databases. They have not gone through a clinical laboratory's validation process and cannot be used as a basis for diagnosis.",
+            )}
           </li>
-          <li>不要根据本页内容自行开始、停止或调整任何药物。</li>
           <li>
-            “没有发现”不等于“没有风险”：部分基因组不可评估；结构变异、拷贝数、HLA 分型、重复扩增和有假基因的区域，这份数据看不到。
+            {t(
+              <>
+                任何可能影响医疗决定的发现（致病变异、携带者状态、用药建议等），都需要先在<strong>有资质的临床实验室复核</strong>，
+                并与医生或遗传咨询师讨论后再采取行动。
+              </>,
+              <>
+                Any finding that could affect a medical decision (a disease-causing variant, carrier status, a drug recommendation
+                and so on) must first be <strong>confirmed by an accredited clinical laboratory</strong> and discussed with a doctor or
+                genetic counsellor before you act on it.
+              </>,
+            )}
           </li>
-          <li>所有数据只在本机处理；点击外部链接（ClinVar、dbSNP、gnomAD 等）时，只会发送公开的标识符。</li>
+          <li>
+            {t(
+              "不要根据本页内容自行开始、停止或调整任何药物。",
+              "Do not start, stop or change any medicine on your own on the basis of this page.",
+            )}
+          </li>
+          <li>
+            {t(
+              "“没有发现”不等于“没有风险”：部分基因组不可评估；结构变异、拷贝数、HLA 分型、重复扩增和有假基因的区域，小变异列表看不到。其中一部分在有原始读段时由专门的步骤去看，结果在报告页；那一步没有运行的，仍然是未知。",
+              '"Nothing found" does not mean "no risk": part of the genome could not be assessed, and structural variants, copy number, HLA types, repeat expansions and regions with a pseudogene cannot be seen in the list of small variants. Some of them are looked at by dedicated steps when the raw reads are available, and the results are on the report page; where such a step did not run, the answer is still unknown.',
+            )}
+          </li>
+          <li>
+            {t(
+              "所有数据只在本机处理；点击外部链接（ClinVar、dbSNP、gnomAD 等）时，只会发送公开的标识符。",
+              "All data are processed on this computer only; when you click an external link (ClinVar, dbSNP, gnomAD and others), only public identifiers are sent.",
+            )}
+          </li>
         </ul>
         <div className="dialog-foot">
           <button className="btn" value="close">
-            我知道了
+            {t("我知道了", "I understand")}
           </button>
         </div>
       </form>
@@ -126,17 +157,17 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="app">
       <a className="skip-link" href="#main">
-        跳到主要内容
+        {t("跳到主要内容", "Skip to main content")}
       </a>
       <aside className="sidebar">
         <div className="brand">
           <Icon name="gene" size={22} />
           <div>
             <div className="brand-name">genomemo</div>
-            <div className="brand-sub">个人基因组 · 本地</div>
+            <div className="brand-sub">{t("个人基因组 · 本地", "Personal genome · local")}</div>
           </div>
         </div>
-        <nav aria-label="主导航">
+        <nav aria-label={t("主导航", "Main navigation")}>
           <ul className="nav">
             {NAV.map((n) => (
               <li key={n.to}>
@@ -151,7 +182,15 @@ export function Layout({ children }: { children: ReactNode }) {
         <button type="button" className="sidebar-note" onClick={openDisclaimer}>
           <Icon name="shield" size={16} />
           <span>
-            <strong>非临床检测。</strong>任何医疗决定前，结果需经临床实验室确认。
+            {t(
+              <>
+                <strong>非临床检测。</strong>任何医疗决定前，结果需经临床实验室确认。
+              </>,
+              <>
+                <strong>Not a clinical test.</strong> Before any medical decision, the results must be confirmed by a clinical
+                laboratory.
+              </>,
+            )}
           </span>
         </button>
       </aside>
@@ -161,20 +200,30 @@ export function Layout({ children }: { children: ReactNode }) {
           <SampleSelect />
           {sample?.role === "test" ? (
             <span className="pill pill-neutral topbar-tag" title={sample.label}>
-              公开测试样本 · {sample.label}
+              {t(<>公开测试样本 · {sample.label}</>, <>Public test sample · {sample.label}</>)}
             </span>
           ) : null}
           <div className="topbar-right">
             <button type="button" className="disclaimer-chip" onClick={openDisclaimer}>
               <Icon name="shield" size={15} />
-              非临床检测
+              {t("非临床检测", "Not a clinical test")}
+            </button>
+            <button
+              type="button"
+              className="lang-btn"
+              onClick={() => setLang(lang === "en" ? "zh" : "en")}
+              lang={lang === "en" ? "zh-CN" : "en"}
+              aria-label={lang === "en" ? keep("切换到中文") : "Switch to English"}
+              title={lang === "en" ? keep("切换到中文") : "Switch to English"}
+            >
+              {lang === "en" ? keep("中文") : "EN"}
             </button>
             <button
               type="button"
               className="icon-btn"
               onClick={cycleTheme}
-              aria-label={`配色：${THEME_LABEL[theme]}（点击切换）`}
-              title={`配色：${THEME_LABEL[theme]}`}
+              aria-label={t(`配色：${THEME_LABEL[theme]}（点击切换）`, `Colour scheme: ${THEME_LABEL[theme]} (click to change)`)}
+              title={t(`配色：${THEME_LABEL[theme]}`, `Colour scheme: ${THEME_LABEL[theme]}`)}
             >
               <Icon name={THEME_ICON[theme]} size={18} />
             </button>
@@ -185,10 +234,18 @@ export function Layout({ children }: { children: ReactNode }) {
         </main>
         <footer className="footer">
           <span>
-            genomemo 本地报告 · 数据只在本机处理 · <strong>非临床检测</strong>：发现需经临床实验室确认后，才能用于任何医疗决定。
+            {t(
+              <>
+                genomemo 本地报告 · 数据只在本机处理 · <strong>非临床检测</strong>：发现需经临床实验室确认后，才能用于任何医疗决定。
+              </>,
+              <>
+                genomemo local report · data are processed on this computer only · <strong>not a clinical test</strong>: findings
+                must be confirmed by a clinical laboratory before they are used for any medical decision.
+              </>,
+            )}
           </span>
           <button type="button" className="link-btn" onClick={openDisclaimer}>
-            完整说明
+            {t("完整说明", "Full notice")}
           </button>
         </footer>
       </div>

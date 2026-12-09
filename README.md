@@ -9,8 +9,12 @@
 Parquet lake queried with DuckDB, runs a clinical screen (ClinVar), rare-variant leads, pharmacogenomics (PharmCAT),
 a curated trait panel, ancestry and polygenic scores, and shows the results in a local web page with a
 plain-language report. An LLM can query the
-data through a chat page or an MCP server. The interface and the interpretation text are in Chinese; the trait
+data through a chat page or an MCP server. The interface and the interpretation text are in Chinese and in English
+(switch at the top right of a page; see [README.en.md](README.en.md)); the trait
 panel and the frequency sources are chosen for East Asian, especially Han Chinese, genomes. Not a clinical test.*
+
+页面、报告和解读文字有中文和英文两种，在页面右上角切换。中文是原稿；英文由 AI 助手对照中文写出并逐条核对过数字和措辞，
+没有经过专业译者或临床人员审校，两者不一致时以中文为准。
 
 ![报告首页：用通俗的话说明结果、有多确定](docs/screenshots/report.png)
 
@@ -50,11 +54,11 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 |---|---|
 | 报告（首页） | 给没有遗传学背景的人看的概览。每条先说对你意味着什么，再说有多确定（确定 / 比较确定 / 仅是线索；无法判断的单列）。由固定规则生成，不用 AI，可以打印带给医生 |
 | 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级。另有「携带者筛查」一节：按 ACMG 推荐的 113 个基因逐个回答是不是携带者，并写明每个基因测到了多少、哪些变异类型看不到。线粒体 DNA 单独一节：那里看的是带有某个变异的拷贝占多大比例 |
-| 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异。全部只是线索，不是诊断；落在读段难以准确定位的区域（片段重复等）里的自动降一级 |
+| 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异；装了 SpliceAI 时，还包括外显子边界附近、预测会改变剪接的罕见变异。全部只是线索，不是诊断；落在读段难以准确定位的区域（片段重复等）里的自动降一级 |
 | 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它；数据里有线粒体时，MT-RNR1（氨基糖苷类抗生素致聋）也一并交给它 |
 | 性状 | 56 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、ABO 血型（由基因推断，不能代替血型鉴定）、血脂和血糖相关位点、几种常见遗传病位点等，每条带证据等级 |
 | 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份。另有母系（线粒体 DNA）和父系（Y 染色体）单倍群：各代表一条祖先线 |
-| 多基因评分 | 8 项常见病和性状（冠心病、2 型糖尿病、中风、房颤、乳腺癌、前列腺癌、结直肠癌、身高）的评分在东亚参考人群里排在什么位置。全部只是线索，不给个人的患病概率 |
+| 多基因评分 | 17 项常见病和性状的评分在东亚参考人群里排在什么位置：心血管和代谢（冠心病、2 型糖尿病、中风、房颤、高血压、肥胖），癌症（乳腺癌、前列腺癌、结直肠癌、胃癌、食管癌、宫颈癌、卵巢癌），其他（骨质疏松、哮喘、胆结石），以及用来检验流程的身高。全部只是线索，不给个人的患病概率；血压、体重、骨密度这类能直接测量的，页面写明测出来的数值才是答案 |
 | 基因、位点查询 | 任意基因或 rsID 的基因型、覆盖情况、ClinVar 背景和人群频率 |
 | 提问 | 直接问问题，AI 查数据后回答，可以追问，回答可以存为笔记 |
 
@@ -91,8 +95,8 @@ bcftools 需要 1.25 或更新；Node.js 需要 22.22 或更新；Java 17 或更
 uv sync
 uv run genomemo setup              # 下载参考序列和知识库（约 23 GB），建好所有样本共用的表；中断后重跑会接着下
 uv run genomemo setup --ancestry   # 可选：再下载 1000 Genomes（3.7 GB）并建祖源参考
-uv run genomemo prs fetch          # 可选：多基因评分的权重文件（61 MB，来自 PGS Catalog）；需要先建好祖源参考
-uv run genomemo prs build          # 约 80 秒，峰值内存 2.6 GB
+uv run genomemo prs fetch          # 可选：多基因评分的权重文件（约 140 MB，来自 PGS Catalog）；需要先建好祖源参考
+uv run genomemo prs build          # 约 1.5 分钟，峰值内存约 2.5 GB
 ```
 
 **3. 用公开的测试基因组试一遍**
@@ -113,7 +117,7 @@ callable_bed = "raw/HG005/HG005_GRCh38_1_22_v4.2.1_benchmark.bed"
 
 ```
 uv run genomemo pipeline HG005   # 导入、注释、频率、临床筛查、用药、性状、线索、祖源、多基因评分
-                                 # 实测约 5 分钟、峰值内存 2.3 GB；建了多基因评分参考的话再多约 3 分钟
+                                 # 实测约 5 分钟、峰值内存 2.3 GB；建了多基因评分参考的话再多 3 到 3.5 分钟
 ```
 
 **4. 打开网页**
@@ -151,6 +155,23 @@ cram = "raw/me/me.cram"
 
 为什么需要这两项之一：VCF 只列出和参考序列不同的地方。没有可评估区域，程序无法区分「和参考序列一样」和「没测到」，
 所有「未携带」都会变成「无法判断」。目前只支持 GRCh38，CRAM 必须是按这份参考序列比对的（程序会核对校验和）。
+
+### 剪接预测（可选）
+
+罕见变异线索默认只看外显子两端各两个碱基上的剪接位点。装上 SpliceAI 之后，`genomemo ingest splice`（`pipeline` 会自动运行）
+在本机给你携带的、位于致病基因外显子边界附近的罕见变异打分，分数达到 0.2 的列进「罕见变异线索」，最多到「值得留意的线索」一级。
+变异不会发到任何地方。第一个基因组约 5 分钟，安装后占 1.3 GB。
+
+```
+uv venv --python 3.11 data/tools/spliceai/venv
+uv pip install --python data/tools/spliceai/venv/bin/python spliceai==1.3.1 tensorflow==2.15.1 \
+    'numpy<2' setuptools==80.9.0 pandas==2.2.3 biopython==1.86
+```
+
+- **许可**：SpliceAI 1.3.1 的代码是 GPLv3，训练好的模型是 CC BY-NC 4.0（只许个人和非商业使用）。本项目不附带它，详见 [DATA_SOURCES.md](DATA_SOURCES.md)。
+- **它看不到的**：内含子深处（离外显子超过 50 个碱基）和外显子中不编码蛋白质的部分不评估。
+- **分数低不等于剪接正常**：对照两批有实验结果的公开数据，评估范围内真实的剪接改变它找到 74% 和 38%。
+- **多数预测是无害的**：六个公开基因组里，每人有 10 到 18 个达到分数的罕见变异。只有 RNA 检测或临床实验室能确认剪接是否改变。
 
 ### 需要读段的分析
 

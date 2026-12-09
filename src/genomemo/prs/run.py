@@ -17,7 +17,7 @@ Rules
                 a measured choice, not a storage limit (prs/model.py docstring): after two, what is
                 left between the five reference groups is the size chance gives with about 100
                 people per group, and more components did not predict held-out people any better.
-  sex           a score for one sex (breast, prostate cancer) is computed only for samples
+  sex           a score for one sex (breast, prostate, cervical, ovarian cancer) is computed only for samples
                 registered with that sex: `not_applicable` or `sex_unknown` otherwise.
 
 status: ok | too_few_sites | reference_mismatch | not_applicable | sex_unknown | no_callable
@@ -40,6 +40,7 @@ from ..ancestry.panel import EAS_POPS
 from ..ancestry.run import EAST_ASIAN_SHARE, REFERENCE_PEOPLE, reference_is_current
 from ..config import get_sample
 from ..genotype import genotype_sites_from
+from ..i18n import get_lang
 from ..queries import has_table
 from . import model
 from .build import bed_blocks, people_fingerprint, ref_prefix, reference_columns
@@ -263,8 +264,8 @@ LIMITS = [
      "East Asia the position on two principal components is adjusted for, so a north-south shift does not read as risk. "
      "The differences left between the five reference groups after that are mostly the size chance gives with about "
      "100 people per group; adjusting for more components did not predict held-out people's scores any better."),
-    ("Published effect sizes come from the cohorts named next to each score (Chinese, Japanese, Taiwanese, Asian women "
-     "in Singapore and Malaysia, or UK Biobank East Asians); they may not carry over exactly to another group."),
+    ("Published effect sizes come from the cohorts named next to each score (Chinese, Korean, Japanese and Taiwanese "
+     "studies, mixed Asian samples, or UK Biobank East Asians); they may not carry over exactly to another group."),
     ("A score covers common variants only. Rare high-impact variants (for example in BRCA1/2, LDLR or MLH1) are "
      "assessed by the clinical screen, not here; a low score does not rule them out."),
     ("Lifestyle, age, family history and blood measurements usually matter more than these scores; doctors' risk "
@@ -290,10 +291,14 @@ def summarise(con, sample: str, points: bool = False) -> dict[str, Any]:
         return {"sample": sample, "available": False, "reason": "reference_missing"}
     if not has_table(con, TABLE):
         return {"sample": sample, "available": False, "reason": "not_run"}
+    # English: the panel entry with the English text, stored by `prs build` beside the Chinese one; a reference built
+    # before it has no such column, and then the Chinese stands (prs.plain falls back on the panel's English fields)
+    english = get_lang() == "en" and "panel_json_en" in {
+        c for (c,) in con.execute("SELECT column_name FROM (DESCRIBE prs_scores)").fetchall()}  # fmt: skip
     cur = con.execute(
         f"""SELECT p.*, s.position, s.trait_en, s.trait_zh, s.kind, s.sex, s.evidence, s.pgs_name, s.licence,
                    s.licence_source, s.licence_verdict, s.citation, s.hm_date, s.panel_json, s.matching_json,
-                   s.calibration_json, s.exactness_json, s.n_rows_file
+                   s.calibration_json, s.exactness_json, s.n_rows_file{", s.panel_json_en" if english else ""}
             FROM {TABLE} p JOIN prs_scores s USING (pgs_id) WHERE p.sample = ? ORDER BY s.position""",
         [sample],
     )
@@ -322,11 +327,14 @@ def summarise(con, sample: str, points: bool = False) -> dict[str, Any]:
     }  # fmt: skip
     for r in rows:
         panel = _json(r["panel_json"]) or {}
+        if english and (panel_en := _json(r["panel_json_en"])):
+            panel, r = panel_en, r | {"trait_zh": panel_en.get("trait_zh") or r["trait_zh"]}
         cal = _json(r["calibration_json"]) or {}
         exact = _json(r["exactness_json"]) or {}
         item = {
             "key": r["key"], "pgs_id": r["pgs_id"], "pgs_name": r["pgs_name"], "trait_en": r["trait_en"],
-            "trait_zh": r["trait_zh"], "kind": r["kind"], "sex": r["sex"], "evidence": r["evidence"],
+            "trait_zh": r["trait_zh"], "group": panel.get("group"), "measurement": panel.get("measurement_zh"),
+            "kind": r["kind"], "sex": r["sex"], "evidence": r["evidence"],
             "status": r["status"], "notes": list(r["notes"] or []),
             "coverage": {"n_variants": r["n_variants"], "n_rows_file": r["n_rows_file"],
                          "n_sites_matched": r["n_sites_matched"], "n_sites_assessed": r["n_sites_assessed"],

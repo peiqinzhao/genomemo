@@ -14,6 +14,21 @@ Allowed: the catalog's default terms (cite the publication; EBI Terms of Use) an
 licences (CC0, CC BY, including NonCommercial and NoDerivatives: the score is used locally for
 one person, not sold, changed or redistributed). Left out: terms limited to research or academic
 use (reading one's own genome is neither) and any wording the rule does not recognise.
+
+Evaluation numbers. A hazard or odds ratio is read from the catalog's HR / OR column, or from the column named by
+`evaluation.catalog_column` (only "Beta": a few papers' per-SD odds ratios were entered there, without the confidence
+interval). Such an entry takes its `ci` from the paper, marked `ci_source: paper`, and `unit_note` quotes the paper's
+interval: validate checks that both bounds are written there and that the catalog still lists none. R2 is read from "Other
+Metric(s)". `group` (cardiometabolic | cancer | other | check) places a score on the page and in the report, and the
+panel lists its scores group by group; `measurement_zh` names what a routine check measures for a score of such a
+trait (prs/plain.py then says that the measurement, not the score, is the answer).
+
+Two languages. The schema is checked on the Chinese file. `load_panel(lang="en")` (default: the language of the
+current request) lays panels/en/prs.yaml over it, matched by `key` (`i18n.localise`), and parses the
+result again: `trait_zh`, `measurement_zh`, `evaluation.population_zh` and `evaluation.design_zh` then hold the English text where the
+English file has it, the Chinese elsewhere. An English file that adds a score or a key, or changes anything but
+text, is a PanelError. Everything that builds or checks (`build`, `fetch`, `validate`, `catalog_files`) reads the
+Chinese file; `prs build` stores the English version beside it (`prs_scores.panel_json_en`, `english_scores`).
 """
 
 from __future__ import annotations
@@ -30,6 +45,7 @@ import yaml
 
 from .. import config
 from ..config import ROOT
+from ..i18n import english_path, localise
 
 PANEL_PATH = ROOT / "panels" / "prs.yaml"
 FTP = "https://ftp.ebi.ac.uk/pub/databases/spot/pgs/scores"
@@ -38,22 +54,29 @@ SOURCE_VERSION = "GRCh38"
 METADATA = ("scores", "performance_metrics", "evaluation_sample_sets", "publications")
 
 SCORE_FIELDS = {
-    "key", "pgs_id", "pgs_name", "trait_en", "trait_zh", "kind", "sex", "n_variants", "why", "publication",
-    "development", "evaluation", "context", "evidence", "unconfirmed",
+    "key", "pgs_id", "pgs_name", "trait_en", "trait_zh", "group", "kind", "sex", "n_variants", "why", "publication",
+    "development", "evaluation", "context", "measurement_zh", "evidence", "unconfirmed",
 }  # fmt: skip
-OPTIONAL_FIELDS = {"context"}
+OPTIONAL_FIELDS = {"context", "measurement_zh"}
 PUBLICATION_FIELDS = {"first_author", "year", "journal", "pmid", "doi"}
 DEVELOPMENT_FIELDS = {"method", "gwas_ancestry", "training"}
 EVALUATION_FIELDS = {
     "ppm", "pss", "cohorts", "population", "population_zh", "design", "design_zh", "n", "cases", "follow_up",
-    "metric", "estimate", "ci", "per_sd", "unit_note", "covariates", "discrimination", "independent",
+    "metric", "estimate", "ci", "per_sd", "unit_note", "covariates", "discrimination", "independent", "catalog_column",
+    "ci_source", "caveat_zh",
 }  # fmt: skip
-EVALUATION_OPTIONAL = {"follow_up", "discrimination"}
+EVALUATION_OPTIONAL = {"follow_up", "discrimination", "catalog_column", "ci_source", "caveat_zh"}
+# Where the catalog puts a hazard or odds ratio that is not in its HR / OR column. Only "Beta": some papers' per-SD
+# odds ratios were entered there (the paper's table then has to say that it is an odds ratio; unit_note quotes it).
+CATALOG_COLUMNS = {"Beta"}
 CONTEXT_FIELDS = {"kind", "top", "bottom", "to_age", "source"}
 METRICS = {"HR", "OR", "R2"}
 KINDS = {"disease", "quantitative"}
 SEXES = {"any", "female", "male"}
 EVIDENCE = ("strong", "moderate", "limited")
+# Groups of the page and the report, in the order they are shown; the panel lists its scores in this order, so the
+# stored `position` is already grouped. `check` holds the pipeline check (height), never a health item.
+GROUPS = ("cardiometabolic", "cancer", "other", "check")
 
 DEFAULT_TERMS = "PGS obtained from the Catalog should be cited appropriately"
 RESTRICTED = re.compile(r"research (use|purposes?|only)|academic|non-?profit|not-for-profit", re.IGNORECASE)
@@ -71,6 +94,7 @@ class Score:
     pgs_name: str
     trait_en: str
     trait_zh: str
+    group: str
     kind: str
     sex: str
     n_variants: int
@@ -81,6 +105,7 @@ class Score:
     evidence: str
     unconfirmed: list[str] = field(default_factory=list)
     context: dict[str, Any] | None = None
+    measurement_zh: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -103,6 +128,7 @@ def parse_panel(raw: dict[str, Any]) -> tuple[dict[str, Any], list[Score]]:
         raise PanelError("expected `schema: 1` and a `scores:` list")
     scores: list[Score] = []
     seen: set[str] = set()
+    last_group = 0
     for i, e in enumerate(raw["scores"]):
         where = f"scores[{i}] ({e.get('key', '?') if isinstance(e, dict) else '?'})"
         _keys(where, e, SCORE_FIELDS, OPTIONAL_FIELDS)
@@ -115,6 +141,16 @@ def parse_panel(raw: dict[str, Any]) -> tuple[dict[str, Any], list[Score]]:
         if e["kind"] not in KINDS or e["sex"] not in SEXES or e["evidence"] not in EVIDENCE:
             raise PanelError(f"{where}: kind must be one of {sorted(KINDS)}, sex one of {sorted(SEXES)}, "
                              f"evidence one of {list(EVIDENCE)}")  # fmt: skip
+        if e["group"] not in GROUPS:
+            raise PanelError(f"{where}: group must be one of {list(GROUPS)}")
+        if GROUPS.index(e["group"]) < last_group:
+            raise PanelError(f"{where}: scores are listed group by group, in the order {list(GROUPS)}")
+        last_group = GROUPS.index(e["group"])
+        if e["group"] == "check" and e["kind"] != "quantitative":
+            raise PanelError(f"{where}: the pipeline check is a quantitative trait")
+        m = e.get("measurement_zh")
+        if m is not None and (not isinstance(m, str) or not m.strip()):
+            raise PanelError(f"{where}: measurement_zh names what a routine check measures (text), or is left out")
         _keys(f"{where}.publication", e["publication"], PUBLICATION_FIELDS)
         _keys(f"{where}.development", e["development"], DEVELOPMENT_FIELDS)
         ev = e["evaluation"]
@@ -125,6 +161,14 @@ def parse_panel(raw: dict[str, Any]) -> tuple[dict[str, Any], list[Score]]:
             raise PanelError(f"{where}: a hazard or odds ratio is shown per standard deviation; set per_sd")
         if ev["ci"] is not None and (len(ev["ci"]) != 2 or not ev["ci"][0] <= ev["estimate"] <= ev["ci"][1]):
             raise PanelError(f"{where}: evaluation.ci must be [low, high] around the estimate")
+        if ev.get("catalog_column") is not None and (ev["catalog_column"] not in CATALOG_COLUMNS
+                                                     or ev["metric"] not in ("HR", "OR")):
+            raise PanelError(f"{where}: evaluation.catalog_column is one of {sorted(CATALOG_COLUMNS)}, "
+                             "for a hazard or odds ratio only")  # fmt: skip
+        if ev.get("ci_source") is not None and (ev["ci_source"] != "paper" or not ev.get("catalog_column") or ev["ci"] is None):
+            raise PanelError(f"{where}: evaluation.ci_source is 'paper', with a ci, for an entry with catalog_column only")
+        if ev.get("caveat_zh") is not None and (not isinstance(ev["caveat_zh"], str) or not ev["caveat_zh"].strip()):
+            raise PanelError(f"{where}: evaluation.caveat_zh is a sentence for the reader, or is left out")
         if e["kind"] == "disease" and ev["metric"] == "R2":
             raise PanelError(f"{where}: a disease score needs a hazard or odds ratio")
         if e.get("context") is not None:
@@ -136,8 +180,19 @@ def parse_panel(raw: dict[str, Any]) -> tuple[dict[str, Any], list[Score]]:
     return header, scores
 
 
-def load_panel(path: Path = PANEL_PATH) -> tuple[dict[str, Any], list[Score]]:
-    return parse_panel(yaml.safe_load(path.read_text(encoding="utf-8")))
+def load_panel(path: Path = PANEL_PATH, lang: str | None = None) -> tuple[dict[str, Any], list[Score]]:
+    """(header, scores) in `lang` (default: the language of the current request); module docstring, "Two languages"."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    parsed = parse_panel(raw)  # the Chinese file, checked as it always was
+    english = localise(path, raw, lang, PanelError)
+    return parsed if english is raw else parse_panel(english)
+
+
+def english_scores(path: Path = PANEL_PATH) -> dict[str, Score] | None:
+    """The scores with the English text, by key; None when there is no English file (then nothing English is stored)."""
+    if not english_path(path).exists():
+        return None
+    return {s.key: s for s in load_panel(path, lang="en")[1]}
 
 
 # --- files ---------------------------------------------------------------------------------
@@ -157,7 +212,7 @@ def metadata_file(pgs_id: str, name: str, root: Path | None = None) -> Path:
 
 def catalog_files(path: Path = PANEL_PATH) -> dict[str, str]:
     """Relative path -> URL of everything the panel needs from the PGS Catalog (for `genomemo fetch`)."""
-    _, scores = load_panel(path)
+    _, scores = load_panel(path, lang="zh")
     out: dict[str, str] = {}
     for s in scores:
         p = s.pgs_id
@@ -292,13 +347,25 @@ def check_score(s: Score, root: Path | None = None) -> tuple[list[str], list[str
     if pm.get("Evaluated Score") != s.pgs_id or pm.get("PGS Sample Set (PSS)") != ev["pss"]:
         problems.append(f"{s.pgs_id}: {ev['ppm']} evaluates {pm.get('Evaluated Score')} on {pm.get('PGS Sample Set (PSS)')}")
     if ev["metric"] in _METRIC_COLUMN:
-        got = _numbers(pm.get(_METRIC_COLUMN[ev["metric"]]))
+        column = ev.get("catalog_column") or _METRIC_COLUMN[ev["metric"]]
+        got = _numbers(pm.get(column))
+        if ev.get("catalog_column"):
+            notes.append(f"{s.pgs_id}: {ev['metric']} read from the catalog's {column} column (catalog_column)")
+            if _numbers(pm.get(_METRIC_COLUMN[ev["metric"]])):
+                problems.append(f"{s.pgs_id}: the catalog now has an {ev['metric']} in its own column; drop catalog_column")
         if not got:
-            problems.append(f"{s.pgs_id}: {ev['ppm']} has no {ev['metric']}")
+            problems.append(f"{s.pgs_id}: {ev['ppm']} has no {ev['metric']}" + (f" in its {column} column" if ev.get("catalog_column") else ""))
         else:
             if not _same(ev["estimate"], got[0]):
                 problems.append(f"{s.pgs_id}: {ev['metric']} panel {ev['estimate']}, catalog {got[0]}")
-            if ev["ci"] is not None and (len(got) < 3 or not (_same(ev["ci"][0], got[1]) and _same(ev["ci"][1], got[2]))):
+            if ev.get("ci_source") == "paper":
+                if len(got) >= 3:
+                    problems.append(f"{s.pgs_id}: the catalog now gives a CI {got[1:3]}; drop ci_source and compare")
+                elif not all(f"{b:.2f}" in ev["unit_note"] for b in ev["ci"]):
+                    problems.append(f"{s.pgs_id}: CI {ev['ci']} is marked as the paper's, but unit_note does not quote it")
+                else:
+                    notes.append(f"{s.pgs_id}: CI {ev['ci']} from the paper (unit_note); the catalog lists none")
+            elif ev["ci"] is not None and (len(got) < 3 or not (_same(ev["ci"][0], got[1]) and _same(ev["ci"][1], got[2]))):
                 problems.append(f"{s.pgs_id}: CI panel {ev['ci']}, catalog {got[1:3]}")
             if ev["ci"] is None and len(got) >= 3:
                 notes.append(f"{s.pgs_id}: the catalog now gives a CI {got[1:3]}; the panel has none")
@@ -332,9 +399,13 @@ def check_score(s: Score, root: Path | None = None) -> tuple[list[str], list[str
 
 def validate(path: Path = PANEL_PATH, root: Path | None = None) -> dict[str, Any]:
     """Check the panel's schema and every number against the downloaded catalog files."""
-    header, scores = load_panel(path)
+    header, scores = load_panel(path, lang="zh")
     problems: list[str] = []
     notes: list[str] = []
+    try:  # the English file may change the words only
+        load_panel(path, lang="en")
+    except PanelError as e:
+        problems.append(str(e))
     for s in scores:
         p, n = check_score(s, root)
         problems += p

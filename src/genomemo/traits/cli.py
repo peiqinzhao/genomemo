@@ -1,7 +1,7 @@
 """Traits panel: validate the panel, evaluate a sample, check a trio.
 
-validate          REF vs GRCh38, normalisation, rsID -> stored allele, palindromic SNVs
-run <sample>      evaluate every entry and write data/lake/traits/sample=<id>/
+validate          REF vs GRCh38, normalisation, rsID -> stored allele, palindromic SNVs; the English file
+run <sample>      evaluate every entry and write data/lake/traits/sample=<id>/ (Chinese and English text)
 trio <child>      Mendelian consistency of panel genotypes against the registered parents
 """
 
@@ -48,9 +48,9 @@ def _print(columns: list[str], rows: list[list[Any]], as_json: bool = False) -> 
     console.print(table)
 
 
-def _load(path: Path):
+def _load(path: Path, lang: str = "zh"):
     try:
-        return load_panel(path)
+        return load_panel(path, lang=lang)
     except PanelError as e:
         console.print(f"[red]Panel schema error:[/red] {e}")
         raise typer.Exit(2) from e
@@ -62,12 +62,13 @@ def validate(
     offline: Annotated[bool, typer.Option(help="Resolve rsIDs from local tables only.")] = False,
     as_json: JsonOpt = False,
 ) -> None:
-    """Check the panel against GRCh38 and dbSNP (via Ensembl); exit 1 on any failure."""
-    from .checks import validate_panel
+    """Check the panel against GRCh38 and dbSNP (via Ensembl), and its English file; exit 1 on any failure."""
+    from .checks import english_findings, validate_panel
 
     p = _load(panel)
     findings = validate_panel(db.connect(), p, offline=offline)
-    rows = [[f.level, f.entry_id, f.rsid, f.check, f.message] for f in findings]
+    english = english_findings(panel)  # listed after the Chinese checks, counted on their own line
+    rows = [[f.level, f.entry_id, f.rsid, f.check, f.message] for f in [*findings, *english]]
     _print(["level", "entry", "rsid", "check", "message"], rows, as_json)
     n_sites = sum(len(e.sites) for e in p.entries)
     n_fail = sum(f.level == "fail" for f in findings)
@@ -77,7 +78,9 @@ def validate(
         console.print(f"{p.id} v{p.version}: {len(p.entries)} entries, {n_sites} sites; "
                       f"{n_fail} failure(s), {n_pal} palindromic site(s) to check by hand")  # fmt: skip
         console.print("by category: " + ", ".join(f"{c} {n}" for c, n in cats.items()))
-    if n_fail:
+        if not any(f.level == "info" for f in english):  # with no English file the info row above says so
+            console.print(f"English text: {sum(f.level == 'fail' for f in english)} problem(s)")
+    if n_fail or any(f.level == "fail" for f in english):
         raise typer.Exit(1)
 
 
@@ -91,7 +94,7 @@ def run(
     from .run import run_sample
 
     get_sample(sample)
-    out = run_sample(sample, _load(panel))
+    out = run_sample(sample, _load(panel), _load(panel, "en"))
     rows = out.pop("rows")
     if as_json:
         print(json.dumps({**out, "rows": rows}, ensure_ascii=False, default=str))

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { LANG_HEADERS, t } from "../lib/i18n";
 
 /** An error from the local API, or the API not being reachable at all. */
 export class ApiError extends Error {
@@ -35,10 +36,10 @@ function detailOf(body: unknown, fallback: string): string {
 export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { signal, headers: { Accept: "application/json" } });
+    res = await fetch(path, { signal, headers: { Accept: "application/json", ...LANG_HEADERS } });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
-    throw new ApiError(0, "无法连接本地 API", true);
+    throw new ApiError(0, t("无法连接本地 API", "Cannot connect to the local API"), true);
   }
   let body: unknown = null;
   const text = await res.text();
@@ -48,7 +49,13 @@ export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> 
     body = null;
   }
   if (!res.ok) throw new ApiError(res.status, detailOf(body, `${res.status} ${res.statusText}`));
-  if (body === null && text) throw new ApiError(res.status, "API 返回的不是 JSON（可能是前端开发服务器没有代理 /api）");
+  if (body === null && text) throw new ApiError(
+      res.status,
+      t(
+        "API 返回的不是 JSON（可能是前端开发服务器没有代理 /api）",
+        "The API did not return JSON (perhaps the frontend development server is not proxying /api)",
+      ),
+    );
   return body as T;
 }
 
@@ -58,11 +65,11 @@ export async function apiSend<T>(method: "POST" | "DELETE", path: string, payloa
   try {
     res = await fetch(path, {
       method,
-      headers: { Accept: "application/json", ...(payload === undefined ? {} : { "Content-Type": "application/json" }) },
+      headers: { Accept: "application/json", ...LANG_HEADERS, ...(payload === undefined ? {} : { "Content-Type": "application/json" }) },
       body: payload === undefined ? undefined : JSON.stringify(payload),
     });
   } catch {
-    throw new ApiError(0, "无法连接本地 API", true);
+    throw new ApiError(0, t("无法连接本地 API", "Cannot connect to the local API"), true);
   }
   const text = await res.text();
   let body: unknown = null;

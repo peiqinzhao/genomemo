@@ -1,0 +1,2187 @@
+# panels/en/traits.yaml: the English text of panels/traits.yaml (traits and well-known variants, curated
+# for a Han Chinese adult).
+#
+# Only the text fields are here: the panel title, the evidence grades, the categories and, per entry, the
+# title, every reading's label and text, the effect, population and caveat notes. Everything else (genes,
+# sites, haplotypes, eas_af, pmids, evidence, sensitive) comes from the Chinese file;
+# genomemo.i18n.localise lays this file over it. Entries match by `id`, readings by key.
+#
+# Keep it in step with panels/traits.yaml (panel version 2026.12.08): a change to a Chinese text needs the
+# same change here, in the same words of evidence and caution. Check with
+#   uv run python -m genomemo.i18n panels/traits.yaml
+# Where the Chinese counts people in units of ten thousand (a "16 x 10,000" style), the English gives the full
+# figure (160,000); the check reads the two as the same number.
+#
+# This file is sample-independent: it lists what each genotype means, never anyone's genotype.
+#
+# This is not a clinical test. Results that could change medical care say so and recommend
+# confirmation in a clinical laboratory and a discussion with a doctor.
+
+panel:
+  title: Traits and well-known common variants
+
+evidence_grades:
+  strong: >-
+    The mechanism is established, or the association has been confirmed again and again in several large
+    studies and several populations; the size of the effect is clear.
+  moderate: >-
+    Replicated, but the effect is small, comes mainly from a single population, or its link to everyday
+    experience is weaker than its link to a lab measurement.
+  limited: >-
+    The evidence comes from a few or small studies whose results do not fully agree; for reference only.
+
+categories:
+  alcohol_diet: Alcohol and food metabolism
+  taste_smell: Taste and smell
+  appearance: Appearance and physical features
+  blood_type: Blood group and secretor status
+  caffeine_sleep: Caffeine and sleep
+  exercise_weight: Exercise and weight
+  nutrition: Nutrition and vitamins
+  health: Common variants related to health
+  hereditary: Variants linked to inherited diseases, and carrier status
+
+entries:
+
+  # ------------------------------------------------------------------ alcohol and diet
+  - id: aldh2_rs671
+    title: "Alcohol flush and acetaldehyde metabolism"
+    readings:
+      hom_ref:
+        label: "Normal acetaldehyde metabolism (ALDH2*1/*1)"
+        text: >-
+          Both copies of ALDH2 are the active form, so the acetaldehyde made from alcohol is cleared normally,
+          and this gene generally does not make you flush noticeably when you drink.
+          This does not mean a high tolerance for alcohol or that drinking is safe: the effects of alcohol itself
+          on the liver, blood pressure and cancer risk have nothing to do with this genotype.
+      het:
+        label: "Markedly reduced acetaldehyde metabolism (ALDH2*1/*2, flushes easily when drinking)"
+        text: >-
+          You carry one copy of the inactive ALDH2*2. Because the enzyme is built from four subunits, one inactive
+          copy makes the overall activity drop sharply; after drinking, acetaldehyde builds up, and flushing, a
+          racing heart and headache are common.
+          Acetaldehyde is a cancer-causing substance: carriers who drink regularly have a much higher risk of
+          oesophageal cancer than non-carriers, and "training up" a tolerance for alcohol does not remove that risk.
+          The safest choice is to drink little or not at all.
+      hom_alt:
+        label: "Almost unable to metabolise acetaldehyde (ALDH2*2/*2)"
+        text: >-
+          Both copies are the inactive form and ALDH2 activity is almost zero: even a little alcohol brings strong
+          flushing, palpitations and nausea, so most people of this type hardly drink at all.
+          If you do drink, the acetaldehyde exposure is very high; avoid alcohol.
+    effect: >-
+      ALDH2*2 suppresses the enzyme's activity dominantly (Crabb 1989): heterozygotes have sharply reduced
+      activity, homozygotes almost none.
+      Carriers who drink regularly have a markedly raised risk of oesophageal squamous cell carcinoma; estimates
+      vary between studies from several-fold to higher (Brooks 2009 review).
+      A Mendelian randomisation study of about 160,000 people in the China Kadoorie Biobank (Millwood 2019), using
+      rs671 and rs1229984, found that the more people drank, the higher their blood pressure and stroke risk, with
+      no evidence that "moderate drinking protects the heart and the blood vessels of the brain".
+    population: >-
+      The inactive allele A is found almost only in East Asian populations: about 22% in gnomAD East Asians; in
+      1000 Genomes about 16% in Han Chinese in Beijing (CHB) and about 27% in Southern Han Chinese (CHS); European
+      and African populations have essentially none. Estimated from the frequency, about four in ten East Asians
+      carry at least one copy.
+
+  - id: adh1b_rs1229984
+    title: "How fast ethanol is converted"
+    readings:
+      hom_ref:
+        label: "Fast ethanol conversion (ADH1B*2/*2)"
+        text: >-
+          Both copies are the fast form ADH1B*2 (His48): ethanol is turned into acetaldehyde relatively quickly.
+          This is the most common type in East Asians.
+          It is linked to a lower risk of alcohol dependence, partly because the brief rise in acetaldehyde after
+          drinking is unpleasant; if you also carry ALDH2*2, the discomfort is stronger.
+      het:
+        label: "Fairly fast ethanol conversion (ADH1B*1/*2)"
+        text: >-
+          One fast copy and one slow copy (Arg48); overall, ethanol is still converted fairly quickly.
+          The risks of alcohol dependence and of drinking-related cancers lie between those of the two homozygous
+          types.
+      hom_alt:
+        label: "Slow ethanol conversion (ADH1B*1/*1)"
+        text: >-
+          Both copies are the slow form ADH1B*1 (Arg48): drinking causes less discomfort, which makes it easier to
+          drink more.
+          In studies, this type had a clearly higher risk of alcohol dependence in East Asian populations, and
+          drinkers of this type also had a higher risk of cancers of the mouth, throat and oesophagus, so it is all
+          the more worth keeping your drinking in check.
+    effect: >-
+      Li 2011 meta-analysis (about 9,600 cases): the slow form Arg48 is associated with alcohol dependence with an
+      OR of about 2.1 per copy; in Asian populations Arg/Arg against the other genotypes has an OR of about 4.1.
+      Guo 2012 meta-analysis (about 24,000 people): compared with His/His, the ORs for upper aerodigestive tract
+      cancer are about 1.7 for His/Arg and 3.5 for Arg/Arg, and the risk is highest in Arg/Arg people who drink.
+      The effect works mainly through drinking behaviour; it is not a definite prediction for one person.
+    population: >-
+      In East Asian populations the fast form T (His48) predominates: the slow form C is about 30% in gnomAD East
+      Asians (CHB 29%, CHS 24%); estimated from the frequency, about one in ten East Asians is homozygous for the
+      slow form. In European populations the slow form predominates (C about 97%).
+
+  - id: lct_rs4988235
+    title: "Lactose tolerance in adulthood (lactase persistence)"
+    readings:
+      hom_ref:
+        label: "Lactase activity declines in adulthood (most common in East Asia)"
+        text: >-
+          You do not have the lactase persistence allele that is common in Europe; the great majority of East Asian
+          adults are this type: lactase activity falls naturally after weaning, and drinking a lot of milk at once
+          may cause bloating or diarrhoea.
+          How strong the symptoms are varies from person to person; small amounts at a time, yoghurt or low-lactose
+          milk are usually tolerated.
+      het:
+        label: "Probably keeps lactase activity (one persistence allele)"
+        text: >-
+          You carry one copy of the -13910T persistence allele. Its effect is dominant: one copy usually keeps
+          lactase active into adulthood.
+          This allele is very rare in East Asians.
+      hom_alt:
+        label: "Probably keeps lactase activity (two persistence alleles)"
+        text: >-
+          Two copies of the -13910T persistence allele: as an adult you can usually still digest the lactose in
+          milk fairly well.
+    effect: >-
+      Enattah 2002 found in Finnish families and several populations that -13910T matches adult lactase
+      persistence almost perfectly. It is the main persistence allele in European populations; African and Middle
+      Eastern populations have other persistence alleles as well, which this entry does not read.
+    population: >-
+      The persistence allele A is almost absent in East Asian populations (gnomAD East Asian about 0.2%, CHB/CHS
+      0), so G/G is the usual state in Han Chinese, not an abnormality; in European populations about half of the
+      alleles are A.
+    caveat: >-
+      G/G only means that -13910T is absent; it cannot rule out other, rarer persistence alleles. Whether you are
+      intolerant is decided by your actual symptoms.
+
+  # ------------------------------------------------------------------ taste and smell
+  - id: tas2r38
+    title: "Sensitivity to bitter taste (PTC/PROP)"
+    readings:
+      PAV/PAV:
+        label: "Very sensitive to the bitterness of PTC/PROP"
+        text: >-
+          Two copies of the "taster" PAV: bitter substances with a thiourea structure, such as PTC and PROP, usually
+          taste distinctly bitter.
+          Cruciferous vegetables (such as broccoli, Chinese kale and mustard greens) contain similar compounds and
+          may taste more bitter, but the effect on food preferences varies from person to person.
+      PAV/AVI:
+        label: "Moderately sensitive to the bitterness of PTC/PROP"
+        text: >-
+          One sensitive PAV and one insensitive AVI: most people of this type can taste the bitterness of PTC/PROP,
+          but usually less strongly than PAV homozygotes.
+          Individual differences are large.
+      AVI/AVI:
+        label: "Not sensitive to the bitterness of PTC/PROP"
+        text: >-
+          Two copies of the "non-taster" AVI: this receptor barely responds to PTC/PROP, and many people of this
+          type cannot taste them or find them only slightly bitter.
+          This concerns only this class of bitter substances; it does not mean you are insensitive to every bitter
+          taste.
+    effect: >-
+      Kim 2003 found that the haplotypes formed by three missense sites of TAS2R38 explain 55–85% of the variation
+      in the ability to taste PTC; Bufe 2005 confirmed in cell experiments that the PAV receptor responds strongly
+      to PTC/PROP and AVI hardly at all. The effect on everyday food choices is weak and inconsistent.
+    population: >-
+      The three sites are almost completely linked. In gnomAD East Asians PAV is about 67% and AVI about 33%;
+      estimated from the frequencies, about 45% of East Asians are PAV/PAV, about 44% PAV/AVI and about 11%
+      AVI/AVI. In European populations AVI is more common (slightly over half).
+    caveat: >-
+      Read from the GRCh38 reference sequence, the three sites code for alanine, alanine and isoleucine (written
+      AAI), a combination that is rare in the population, so "same as the reference" does not mean the common
+      type; this entry reads by haplotype. When all three sites are heterozygous, PAV/AVI is assumed; combinations other than
+      PAV and AVI get no reading and are shown as "does not fit a known haplotype combination".
+
+  - id: or7d4
+    title: "Smelling androstenone (part of the odour of boar meat and of sweat)"
+    readings:
+      RT/RT:
+        label: "Fairly sensitive to androstenone"
+        text: >-
+          Two copies of the functional RT receptor. To people of this type, androstenone (a component of the
+          "taint" smell of boar meat and of sweat odour) usually smells fairly strong, and it is often described as
+          sweaty or like urine.
+      RT/WM:
+        label: "Slightly reduced sensitivity to androstenone"
+        text: >-
+          You carry one copy of the WM receptor, whose function is clearly impaired. In studies this group as a
+          whole found the smell of androstenone weaker and less unpleasant.
+          Individual differences are large.
+      WM/WM:
+        label: "Reduced sensitivity to androstenone"
+        text: >-
+          Two copies of the WM receptor. In studies this group was the least sensitive to androstenone; some can
+          hardly smell it, or find the smell rather neutral.
+    effect: >-
+      Keller 2007 found that the two amino-acid changes R88W/T133M of OR7D4 severely weaken the receptor's response
+      to androstenone; the RT/WM and WM/WM groups were on average less sensitive and found the smell less
+      unpleasant. Li 2022 replicated the association in 1,000 Han Chinese. The genotype explains only part of the
+      variation.
+    population: >-
+      The two sites are almost completely linked. WM is about 23% in gnomAD East Asians (CHB 18%, CHS 21%), close
+      to European populations (about 20%).
+    caveat: >-
+      When both sites are heterozygous, RT/WM is assumed (the other arrangement would need a rare haplotype).
+
+  - id: or5a1_rs6591536
+    title: "Smelling β-ionone (a floral scent)"
+    readings:
+      hom_ref:
+        label: "Very sensitive to β-ionone"
+        text: >-
+          Two copies of the Asp183 form of the OR5A1 receptor. β-ionone is part of the aroma of violets, osmanthus,
+          raspberries, green tea and more; people of this type can usually smell it at very low concentrations and
+          mostly describe it as "floral".
+      het:
+        label: "Fairly sensitive to β-ionone"
+        text: >-
+          One sensitive Asp183 and one insensitive Asn183: you can usually smell β-ionone, and your sensitivity may
+          lie between that of the two homozygous types.
+      hom_alt:
+        label: "Not sensitive to β-ionone"
+        text: >-
+          Two copies of the Asn183 receptor: the threshold for smelling β-ionone is much higher, it often cannot be
+          smelled at low concentrations, and foods with this aroma are described differently from how sensitive
+          people describe them.
+          This affects only this one odour molecule and is very common in East Asians.
+    effect: >-
+      Jaeger 2013 established, by a genome-wide association study and laboratory experiments, that rs6591536 is the
+      causal site for sensitivity to the smell of β-ionone; it explains more than 96% of the variation, close to a
+      single-gene trait. Li 2022 replicated it in Han Chinese. The original abstract does not say which base
+      belongs to the sensitive form; based on Razafindrazaka 2021 (African ancestry carries more of the functional
+      form, East Asian ancestry more specific anosmia) and Li 2022 (derived alleles are mostly
+      associated with lower odour intensity), this panel infers that the ancestral G (Asp183) is the sensitive
+      form. This is an inference.
+    population: >-
+      The insensitive A is the majority in East Asian populations: about 74% in gnomAD East Asians (CHB 73%, CHS
+      76%); estimated from the frequency, more than half of East Asians are A/A. In African populations A is about
+      45%.
+
+  # ------------------------------------------------------------------ appearance
+  - id: abcc11_rs17822931
+    title: "Earwax type and underarm odour"
+    readings:
+      hom_ref:
+        label: "Wet earwax; underarm odour usually noticeable"
+        text: >-
+          Two functional copies of ABCC11 (538G): earwax is usually the wet, sticky type, the apocrine sweat glands
+          release the odour precursors normally, and underarm odour is usually fairly noticeable.
+          This is the most common type in European and African populations and less common in Han Chinese.
+      het:
+        label: "Wet earwax (the functional form is dominant)"
+        text: >-
+          One functional and one inactive copy. As long as one copy is functional, earwax is usually the wet type,
+          and underarm odour is usually present too.
+      hom_alt:
+        label: "Dry earwax; very faint underarm odour"
+        text: >-
+          Two inactive copies of ABCC11 (538A): earwax is dry and flaky, and the apocrine sweat glands release almost
+          none of the precursors that form typical underarm odour, so underarm odour is usually very faint.
+          This is the most common type in East Asians.
+    effect: >-
+      Yoshiura 2006 showed that 538G>A determines earwax type: AA is dry, GA/GG wet. Martin 2010 found that the
+      typical odour compounds are almost completely missing from the underarm sweat of AA homozygotes. Earwax type
+      is determined essentially by this one site.
+    population: >-
+      The dry-type allele T is the majority in East Asian populations: gnomAD East Asian about 84%, Han Chinese in
+      Beijing (CHB) about 97%, Southern Han Chinese (CHS) about 84%; European populations about 14%.
+    caveat: >-
+      A few East Asians carry another inactivating mutation of ABCC11 (a 27-bp deletion), which this entry does
+      not read.
+
+  - id: edar_rs3827760
+    title: "Hair thickness, shovel-shaped incisors and sweat glands (EDAR 370A)"
+    readings:
+      hom_ref:
+        label: "EDAR ancestral type (370V/V)"
+        text: >-
+          Two copies of the ancestral 370V. This is the common type in European and African populations and less
+          common in Han Chinese.
+          Compared with 370A carriers, hair is on average slightly finer and the incisors less "shovel-shaped".
+      het:
+        label: "Carries one copy of EDAR 370A"
+        text: >-
+          One copy of 370A, which is common in East Asia. In studies its effect adds up roughly with the number of
+          copies: on average thicker hair, upper incisors more likely to be "shovel-shaped", and slightly more active
+          sweat glands.
+          For one person the difference may not be noticeable.
+      hom_alt:
+        label: "Two copies of EDAR 370A (most common in East Asia)"
+        text: >-
+          Two copies of 370A, the most common type in Han Chinese, linked to the thick straight hair and
+          shovel-shaped incisors common in East Asians.
+          This is a normal difference between populations and has no meaning for health.
+    effect: >-
+      Fujimoto 2008 found 370A associated with greater hair diameter in East Asians; Kimura 2009 found that each
+      extra copy of 370A increases the degree of incisor shovelling, explaining about 19% of the variation;
+      Kamberov 2013 confirmed in a mouse model that it makes hair thicker, and observed more active sweat glands in
+      Han Chinese.
+    population: >-
+      370A (G) is about 89% in gnomAD East Asians (CHB 94%, CHS 90%) and about 1% in European populations. It is
+      estimated to have arisen about 30,000 years ago in central China and then spread rapidly through East Asian
+      populations.
+
+  - id: oca2_rs1800414
+    title: "Skin colour (an OCA2 variant found only in East Asians)"
+    readings:
+      hom_ref:
+        label: "OCA2 615His ancestral type"
+        text: >-
+          Two copies of the ancestral 615His. In studies, East Asians of this type had on average slightly more
+          melanin in the skin than 615Arg carriers.
+          Skin colour is shaped by many genes together with sun exposure; a single site has a limited effect.
+      het:
+        label: "Carries one copy of 615Arg (linked to lighter skin)"
+        text: >-
+          One copy of 615Arg, found only in East Asians. In studies each extra copy goes with slightly less skin
+          melanin on average, but the effect is small.
+      hom_alt:
+        label: "Two copies of 615Arg (linked to lighter skin)"
+        text: >-
+          Two copies of 615Arg. In studies of East Asian populations this type had the lowest average skin melanin.
+          This is a small difference on average; actual skin colour depends mainly on sun exposure and many other
+          genes.
+    effect: >-
+      Edwards 2010 found 615Arg associated with lower skin melanin in a sample of Canadians of East Asian descent
+      and replicated it in a Han Chinese sample; the results support the view that light skin evolved independently
+      in East Asian and European populations. A single site explains only a very small part of the variation in
+      skin colour.
+    population: >-
+      615Arg (C) is found only in East Asia: about 58% in gnomAD East Asians (CHB 59%, CHS 60%), essentially 0 in
+      European and African populations.
+
+  # ------------------------------------------------------------------ blood type and secretor status
+  - id: abo_blood_group
+    title: "ABO blood group (inferred from genes; no substitute for blood typing)"
+    readings:
+      A/A:
+        label: "Inferred group A (two copies of A)"
+        text: >-
+          Two A alleles; from these three sites the blood group is inferred to be A.
+          This is inferred from genes, not a blood-type test: transfusion, reserving blood, pregnancy and assessing
+          the risk of haemolytic disease of the newborn must all go by a blood-group test at a hospital.
+      A/B:
+        label: "Inferred group AB"
+        text: >-
+          One A and one B: both the A and the B antigen are made, and the blood group is inferred to be AB.
+          This is inferred from genes, not a blood-type test: transfusion, reserving blood, pregnancy and assessing
+          the risk of haemolytic disease of the newborn must all go by a blood-group test at a hospital.
+      A/O:
+        label: "Inferred group A (one copy each of A and O)"
+        text: >-
+          One A and one O (the O allele makes no antigen); the blood group is inferred to be A. This O copy can be
+          passed on to children.
+          This is inferred from genes, not a blood-type test: transfusion, reserving blood, pregnancy and assessing
+          the risk of haemolytic disease of the newborn must all go by a blood-group test at a hospital.
+      B/B:
+        label: "Inferred group B (two copies of B)"
+        text: >-
+          Two B alleles; the blood group is inferred to be B.
+          This is inferred from genes, not a blood-type test: transfusion, reserving blood, pregnancy and assessing
+          the risk of haemolytic disease of the newborn must all go by a blood-group test at a hospital.
+      B/O:
+        label: "Inferred group B (one copy each of B and O)"
+        text: >-
+          One B and one O; the blood group is inferred to be B. This O copy can be passed on to children.
+          This is inferred from genes, not a blood-type test: transfusion, reserving blood, pregnancy and assessing
+          the risk of haemolytic disease of the newborn must all go by a blood-group test at a hospital.
+      O/O:
+        label: "Inferred group O (two copies of O)"
+        text: >-
+          Two O alleles, both with the single-base deletion that inactivates the enzyme; the blood group is
+          inferred to be O (the GRCh38 reference sequence happens to be type O).
+          This is inferred from genes, not a blood-type test: transfusion, reserving blood, pregnancy and assessing
+          the risk of haemolytic disease of the newborn must all go by a blood-group test at a hospital.
+    effect: >-
+      Yamamoto 1990 explained the molecular basis of the ABO blood groups: the O allele carries a key single-base
+      deletion and makes an inactive protein; A and B differ by only a few bases, which change four amino acids
+      and decide whether the enzyme adds the A or the B sugar. Lane 2018 noted that the changes that tell A from B
+      lie in exon 7 (c.526, c.703, c.796, c.803) and the O deletion (c.261) in exon 6; their whole-genome blood
+      typing (MedSeq 110 people, INTERVAL 200 people) agreed with serological and array typing for 38 red-cell
+      antigens and 22 platelet antigens at 99.2–99.8%, but the phase between the two exons could only be inferred
+      from population haplotype frequencies, and ABO subtypes and hybrid alleles were not tested. Wolpin 2010 (a US
+      cohort of 187 people): the blood group inferred from two sites agreed with the self-reported blood group in
+      92% (self-reported blood group itself agrees with the laboratory test in about 91%). Dentali 2012
+      meta-analysis (38 studies, 10,305 cases): people of group O have lower von Willebrand factor and factor
+      VIII, and the odds ratio of venous thrombosis for non-O is about 2.09.
+    population: >-
+      In East Asian populations the O allele is the most common: in gnomAD East Asians, O with the c.261 deletion
+      is about 62%, B (rs8176746 T) about 18%, and the remaining about 20% is A; in 1000 Genomes B is about 23% in
+      CHB and about 18% in CHS. c.1061delC, which tells A1 from A2, is about 0.04% in gnomAD East Asians and about
+      7% in European populations.
+    caveat: >-
+      Inferred from three sites; not a blood-type test. The O deletion lies about 1.6 kb from the sites that tell
+      A from B, and short-read sequencing cannot directly tell whether they sit on the same chromosome; when O and
+      B are both heterozygous, the result is assumed to be B/O, the combination common in the population (Lane
+      2018 did the same), and the assumption is noted in the result. The AB reading likewise assumes that the two
+      B sites (7 bases apart) are on the same chromosome; when read-based phasing has been run, the reads can
+      usually confirm this. This entry cannot recognise: ABO subtypes such as A2 and subtypes with weakened antigen
+      expression, hybrid ABO alleles, other rare alleles, and the few O alleles without the c.261 deletion (such as
+      c.802G>A, not seen in gnomAD East Asian samples; one would be misread as A). A result that fits none of the
+      A, B and O combinations is shown as "does not fit a known haplotype combination". The entry does not cover
+      the Rh blood group: RhD involves structural changes and the copy number of the RHD gene (Lane 2018), which
+      this variant list cannot assess. The GRCh38 reference sequence is type O at this locus, so all three sites
+      "same as the reference" means O/O.
+
+  - id: fut2_secretor
+    title: "Secretor status (FUT2, blood-group substances in saliva and other secretions)"
+    readings:
+      Se/Se:
+        label: "Secretor (two normal copies of FUT2)"
+        text: >-
+          Going by these two sites, both copies of FUT2 are the normal form: saliva, intestinal mucus and other
+          secretions contain ABH blood-group substances. This is called being a "secretor", and most people are
+          this type.
+      Se/Sew:
+        label: "Secretor (also carries one copy of the weak-secretor 385T)"
+        text: >-
+          Secretor status is dominant: one normal copy of FUT2 is enough for the secretions to contain ABH
+          blood-group substances.
+          The other copy is the weak-secretor 385T, common in East Asians, which can be passed on to children.
+      Se/se428:
+        label: "Secretor (also carries one copy of the inactive 428A)"
+        text: >-
+          One normal copy of FUT2 is enough to be a secretor. The other copy is the inactive 428A, common in
+          Europeans and rare in East Asians, which can be passed on to children.
+      Sew/Sew:
+        label: "Weak secretor (common in East Asia)"
+        text: >-
+          Two copies of 385T. This FUT2 enzyme keeps only part of its activity (about a quarter of normal in cell
+          experiments), and the secretions contain clearly less ABH blood-group substance: some studies call this
+          type "partial secretor", and in Japanese studies this type tested as non-secretor.
+          Estimated from the frequency, about 15–20% of East Asians are this type; it is a normal difference
+          between people, not a health problem.
+      Sew/se428:
+        label: "Weak secretor (one copy each of 385T and 428A)"
+        text: >-
+          One weak-secretor 385T and one fully inactive 428A. This combination usually shows as a weak secretor,
+          with less ABH blood-group substance in the secretions.
+          It is a normal difference between people, not a health problem.
+      se428/se428:
+        label: "Non-secretor (two copies of 428A)"
+        text: >-
+          Two fully inactive copies of FUT2: the secretions contain no ABH blood-group substances.
+          In a volunteer infection study, not one person of this type was infected by Norwalk virus (a norovirus),
+          but the study covered only this one virus strain; a study of American women also found that people
+          homozygous for an allele tightly linked to 428A had on average higher vitamin B12 in the blood. This type
+          is rare in East Asians.
+    effect: >-
+      Kelly 1995 showed that FUT2 is the secretor gene and that homozygosity for W143X (428A) is why many people
+      are non-secretors. Kudo 1996 (226 Japanese people) found that 385T (Ile129Phe) inactivates the enzyme and
+      that people with two copies of it tested as non-secretors in Lewis blood-group tests; Henry 1996 found in
+      Polynesians that 385T corresponds to "partial secretor", with a maximum enzyme activity in cell experiments
+      of about a quarter of normal (Vmax 230 versus 1030). Soejima 2021 (summarised in its introduction): secretor
+      status is dominant; weak secretors are homozygous for 385T, or carry one copy each of 385T and an inactive
+      allele. Lindesmith 2003 (volunteer infection study): none of the people homozygous for inactive FUT2 was
+      infected with Norwalk virus. Hazra 2008 (US Nurses' Health Study): people homozygous for an allele linked to
+      W143X had higher plasma vitamin B12. Two genome-wide studies in China (Lin 2012 in men, Yao 2024 in women
+      preparing for pregnancy) found rs1047781 to be one of the strongest genetic sites for serum B12, but the
+      abstracts available do not give the direction, so this panel does not interpret the relation between 385T
+      and B12. Evidence grade "moderate": the secretor mechanism is clear, but studies in different populations
+      describe 385T homozygotes differently, as weak secretors or as non-secretors, and the health associations
+      come mainly from non-East Asian populations.
+    population: >-
+      The weak-secretor 385T (rs1047781 T) is about 45% in gnomAD East Asians (CHB 38%, CHS 39%, Japanese 40%) and
+      almost absent in European and African populations; the inactive 428A (rs601338 A) is about 0.4% in East Asia
+      and about 48% in Europe.
+    caveat: >-
+      Only the two most common FUT2 variants are read. Other inactive alleles reported in Taiwan and other
+      populations (such as 571C>T, 628C>T, 849G>A; see Soejima 2021) are not read, so "secretor" only means that
+      these two variants are absent. Secretor status is ultimately decided by a saliva test or Lewis blood-group
+      typing; this entry is not a blood-type test and must not be used for transfusion or pregnancy care. When both sites are heterozygous, Sew/se428 is assumed (the other arrangement would need a rare
+      haplotype).
+
+  # ------------------------------------------------------------------ caffeine and sleep
+  - id: cyp1a2_rs762551
+    title: "Caffeine metabolism (CYP1A2)"
+    readings:
+      hom_ref:
+        label: "Possibly on the slow side (-163C/C)"
+        text: >-
+          Two copies of -163C. In smokers, CYP1A2 of this type is harder to induce, so caffeine is cleared
+          relatively slowly; in non-smokers the three genotypes do not differ clearly.
+          One case-control study suggested that C carriers who drink 4 or more cups of coffee a day have a higher
+          risk of heart attack, but this has not been widely replicated.
+      het:
+        label: "Intermediate (-163C/A)"
+        text: >-
+          One -163C and one -163A. In non-smokers this differs little from A/A; some studies class C carriers as
+          "slow metabolisers".
+      hom_alt:
+        label: "Possibly faster, especially in smokers (-163A/A)"
+        text: >-
+          Two copies of -163A. In smokers CYP1A2 activity is more easily induced and caffeine is cleared faster; in
+          non-smokers the difference is not clear.
+    effect: >-
+      Sachse 1999: among 185 non-smokers the caffeine-metabolism index did not differ significantly between the
+      three genotypes; only among 51 smokers was it clearly higher in A/A. Cornelis 2006 (2,014 case-control pairs
+      in Costa Rica): C carriers who drank 4 or more cups of coffee a day had an OR of about 1.6 for non-fatal
+      heart attack, with no rise in A/A people. In large genome-wide studies, the sites with clearer effects on
+      caffeine metabolism and intake are rs2472297 between CYP1A1 and CYP1A2 (which East Asians hardly carry) and
+      a site near AHR (see the next entry).
+    population: >-
+      -163A is about 65% in gnomAD East Asians (CHB 64%, CHS 64%), similar to European populations.
+    caveat: >-
+      The names are easily confused: pharmacogenomic databases call -163A *1F, while some studies (such as
+      Cornelis 2006) call A/A the "fast" type and C carriers the "slow" type. This entry reads by the base only.
+
+  - id: ahr_rs4410790
+    title: "Habitual coffee intake (AHR)"
+    readings:
+      hom_ref:
+        label: "Genotype linked to lower habitual coffee intake"
+        text: >-
+          Two copies of T. In large studies T is associated with slightly lower habitual intake of coffee and tea,
+          possibly related to how caffeine-metabolising enzymes are regulated.
+          The effect is very small; a person's drinking habits are decided mainly by surroundings and taste.
+      het:
+        label: "Intermediate"
+        text: >-
+          One T and one C: the average effect lies between the two homozygous types, and it is very small.
+      hom_alt:
+        label: "Genotype linked to slightly higher habitual coffee intake"
+        text: >-
+          Two copies of C. In studies each extra copy of C goes with about 0.1 more cups of coffee a day on
+          average, and slightly faster caffeine metabolism.
+          The effect is very small.
+    effect: >-
+      The genome-wide meta-analyses of Cornelis 2011 and of the Coffee and Caffeine Genetics Consortium 2015 found
+      rs4410790 near AHR associated with habitual caffeine intake, about 0.1 cups/day more per copy of C; a study
+      of about 165,000 people in BioBank Japan (Matoba 2020) also found the AGR3–AHR region associated with coffee
+      drinking in East Asian populations. AHR regulates the expression of CYP1A2 and other metabolic enzymes.
+    population: >-
+      C is about 42% in gnomAD East Asians (CHB 41%, CHS 44%) and about 62% in European populations.
+
+  - id: adora2a_rs5751876
+    title: "Sensitivity to caffeine-induced anxiety and to caffeine's effect on sleep"
+    readings:
+      hom_ref:
+        label: "Possibly more sensitive to caffeine-induced anxiety"
+        text: >-
+          Two copies of T. In small double-blind experiments, T/T people reported a larger rise in anxiety after a
+          moderate dose of caffeine.
+          If coffee makes your heart race or spoils your sleep, cutting down in the afternoon and evening is more
+          reliable than going by the genotype.
+      het:
+        label: "Moderate sensitivity to caffeine"
+        text: >-
+          One T and one C; in the studies so far this group usually falls between the two homozygous types.
+      hom_alt:
+        label: "Possibly less sensitive to caffeine-induced anxiety"
+        text: >-
+          Two copies of C. In small studies this type showed a smaller rise in anxiety after caffeine.
+          Caffeine still affects sleep; how you feel is more reliable than the genotype.
+    effect: >-
+      Double-blind experiments by Alsene 2003 (94 people) and Childs 2008 (102 people) found that 1976T/T people
+      had a larger rise in anxiety scores after 150 mg of caffeine; Rétey 2007 found the site associated with
+      self-rated caffeine sensitivity and with caffeine's effect on the sleep EEG. The samples were all small and
+      mostly European; the size of the effect is uncertain.
+    population: >-
+      T is about 51% in gnomAD East Asians (CHB 48%, CHS 53%) and about 39% in European populations.
+
+  # ------------------------------------------------------------------ exercise and weight
+  - id: actn3_rs1815739
+    title: "Fast-twitch muscle protein α-actinin-3 (ACTN3 R577X)"
+    readings:
+      hom_ref:
+        label: "RR: α-actinin-3 present in fast-twitch fibres"
+        text: >-
+          Two copies of 577R: α-actinin-3 is made normally in fast-twitch muscle fibres. This type is more common
+          among elite sprinters and power athletes.
+          For ordinary people the effect on athletic ability is very small; training is the main factor.
+      het:
+        label: "RX: α-actinin-3 present"
+        text: >-
+          One copy of 577R is enough to make α-actinin-3; in function this type is usually close to RR.
+      hom_alt:
+        label: "XX: no α-actinin-3"
+        text: >-
+          Two copies of 577X: the muscles make no α-actinin-3. This is very common in the population and is not a
+          disease; its function is mostly taken over by α-actinin-2.
+          XX is rare among elite sprinters and may be a slight disadvantage in explosive-power events, but it has no
+          practical effect on ordinary people's training or health.
+    effect: >-
+      North 1999 found R577X to be a common nonsense mutation, with XX homozygotes completely lacking
+      α-actinin-3; Yang 2003 found 577R significantly enriched in elite sprinters. The effect on athletic
+      performance in the general population is very small, and it is not suitable for choosing a sport.
+    population: >-
+      577X (T) is about 47% in gnomAD East Asians (CHB 42%, CHS 40%); estimated from the frequency, about one in
+      five East Asians is XX. In European populations it is about 43%.
+
+  - id: fto_rs9939609
+    title: "Body weight and tendency to obesity (FTO)"
+    readings:
+      hom_ref:
+        label: "Does not carry the FTO weight-gain allele"
+        text: >-
+          Two copies of T: this site adds no tendency to obesity.
+          Body weight is determined mainly by diet, exercise, sleep and thousands upon thousands of other genetic
+          sites together.
+      het:
+        label: "Carries one copy of the FTO weight-gain allele (very small effect)"
+        text: >-
+          One copy of A. In large studies each copy of A raises body mass index (BMI) by about 0.3–0.4 on average,
+          roughly 1 kg of body weight.
+          In people who exercise regularly the effect is about a quarter weaker.
+      hom_alt:
+        label: "Two copies of the FTO weight-gain allele (effect still small)"
+        text: >-
+          Two copies of A. In European populations A/A people weigh on average about 3 kg more than T/T, and their
+          odds of obesity are about 1.7 times those of T/T; in East Asian populations the direction is the same and the
+          effect slightly smaller.
+          Regular exercise can weaken this effect.
+    effect: >-
+      Frayling 2007: A/A homozygotes weigh about 3 kg more on average, obesity OR about 1.67. Kilpeläinen 2011
+      (218,000 adults): obesity OR about 1.23 per copy of A, with the effect about 27% weaker in physically active
+      people. Wen 2012 replicated the FTO association in East Asian populations. A single site explains only a
+      tiny part of the variation in body weight.
+    population: >-
+      A is about 15% in gnomAD East Asians (CHB 16%, CHS 14%), much less than in European populations (about 41%).
+
+  # ------------------------------------------------------------------ nutrition
+  - id: mthfr_c677t
+    title: "Folate metabolism (MTHFR C677T)"
+    readings:
+      hom_ref:
+        label: "MTHFR 677CC: normal enzyme activity"
+        text: >-
+          Two copies of 677C: MTHFR enzyme activity is normal.
+      het:
+        label: "MTHFR 677CT: mildly reduced enzyme activity"
+        text: >-
+          One copy of 677T: enzyme activity is mildly reduced, which generally does not raise homocysteine
+          noticeably.
+          A balanced diet is enough; there is no need to take extra supplements because of this result.
+      hom_alt:
+        label: "MTHFR 677TT: clearly reduced enzyme activity"
+        text: >-
+          Two copies of 677T: the enzyme's heat stability and activity are clearly reduced, and when folate intake
+          is too low, blood homocysteine tends to run high. Getting enough folate (leafy greens, beans, and the
+          routine supplement when preparing for pregnancy) is usually all that is needed.
+          The American College of Medical Genetics and Genomics holds that the risk of blood clots or of
+          cardiovascular disease cannot be judged from this genotype alone, and advises against extra tests or
+          medicines on its basis; if in doubt, ask a doctor.
+    effect: >-
+      Frosst 1995 found that 677C>T makes the enzyme heat-labile and less active, and that TT homozygotes have
+      markedly raised plasma homocysteine; this site is the strongest genetic factor for homocysteine levels. But
+      in large meta-analyses its association with venous thrombosis and coronary heart disease has been refuted or
+      found to be very weak, and the ACMG 2013 guideline advises against MTHFR testing to assess the risk of
+      thrombosis. The evidence grade "strong" applies to enzyme activity and homocysteine, not to disease.
+    population: >-
+      677T (A) differs greatly between north and south among Chinese people: Han Chinese in Beijing (CHB) about
+      47%, Southern Han Chinese (CHS) about 29%, gnomAD East Asians overall about 30%; TT is more common in
+      northern populations (about two in ten, estimated from the frequency).
+
+  - id: gc_vitamin_d
+    title: "Vitamin D binding protein (GC) and measured vitamin D"
+    readings:
+      Gc1F/Gc1F:
+        label: "Gc1F/1F: measured vitamin D may be on the low side"
+        text: >-
+          Two copies of Gc1F. This type has less vitamin D binding protein in the blood, so the total
+          25-hydroxyvitamin D measured at a check-up may be somewhat lower.
+          But the free vitamin D the body can use is not necessarily lower; your actual status depends mainly on
+          sun exposure, diet and supplements.
+      Gc1F/Gc1S:
+        label: "Gc1F/1S: measured vitamin D intermediate"
+        text: >-
+          One copy each of Gc1F and Gc1S, a common combination; measured total 25-hydroxyvitamin D is generally at
+          an intermediate level.
+      Gc1F/Gc2:
+        label: "Gc1F/2: measured vitamin D may be on the low side"
+        text: >-
+          One Gc1F and one Gc2, both linked to lower levels of the binding protein; measured total
+          25-hydroxyvitamin D may be on the low side.
+          Whether you are truly deficient depends on the test values and your doctor's opinion.
+      Gc1S/Gc1S:
+        label: "Gc1S/1S: measured vitamin D usually higher"
+        text: >-
+          Two copies of Gc1S. This type has the highest level of binding protein, and measured total
+          25-hydroxyvitamin D is usually higher too.
+      Gc1S/Gc2:
+        label: "Gc1S/2: measured vitamin D intermediate"
+        text: >-
+          One Gc1S and one Gc2; measured total 25-hydroxyvitamin D is generally at an intermediate level.
+      Gc2/Gc2:
+        label: "Gc2/2: measured vitamin D lowest on average"
+        text: >-
+          Two copies of Gc2. In large studies this type had the lowest measured total 25-hydroxyvitamin D on
+          average and is more easily judged "vitamin D insufficient".
+          Part of the reason is that there is less binding protein to begin with; free vitamin D is not necessarily
+          low as well. Whether you need a supplement should go by your test results and your doctor's advice.
+    effect: >-
+      GC is the strongest genetic factor for blood 25-hydroxyvitamin D levels (Wang 2010, about 34,000
+      Europeans, p≈10⁻¹⁰⁹); each copy of Gc2 (rs4588 T) lowers the measured value. Powe 2013 found that these two
+      sites explain about 79% of the variation in the concentration of vitamin D binding protein, but people with
+      little binding protein do not have lower bioavailable vitamin D, which suggests that a "low measured value"
+      does not necessarily mean true deficiency. The difference between Gc1F and Gc1S is smaller, and studies do
+      not fully agree on it.
+    population: >-
+      In gnomAD East Asians, rs7041 C (Gc1S) is about 29% and rs4588 T (Gc2) about 26%; the remaining about 45% is
+      Gc1F. Gc1F is more common in East Asian and African populations, Gc1S most common in European populations.
+    caveat: >-
+      When both sites are heterozygous, Gc1S/Gc2 is assumed (the other arrangement would need a rare haplotype).
+
+  - id: tmprss6_rs855791
+    title: "Iron metabolism and haemoglobin (TMPRSS6)"
+    readings:
+      hom_ref:
+        label: "Tendency to lower iron measures (736V/V)"
+        text: >-
+          Two copies of 736V. In large studies this type had slightly lower serum iron, transferrin saturation and
+          haemoglobin on average.
+          The difference is very small and usually still within the normal range; whether you are short of iron
+          depends on actual tests such as a full blood count and ferritin.
+      het:
+        label: "Intermediate (736V/A)"
+        text: >-
+          One 736V and one 736A; the average iron measures lie between the two homozygous types.
+      hom_alt:
+        label: "Tendency to higher iron measures (736A/A)"
+        text: >-
+          Two copies of 736A. In studies this type had slightly higher serum iron and haemoglobin on average.
+          The difference is very small.
+    effect: >-
+      The genome-wide studies of Benyamin 2009 and Chambers 2009 found TMPRSS6 V736A associated with serum iron,
+      transferrin saturation and haemoglobin, with haemoglobin about 0.13 g/dL lower per copy of A (Val736).
+      TMPRSS6 controls iron absorption by regulating hepcidin. The effect is small and of limited diagnostic value
+      for one person.
+    population: >-
+      Val736 (A) is about 55% in gnomAD East Asians (CHB 54%, CHS 53%) and about 39% in European populations.
+
+  - id: fads1_rs174547
+    title: "Conversion of polyunsaturated fatty acids (FADS1)"
+    readings:
+      hom_ref:
+        label: "Higher fatty-acid conversion"
+        text: >-
+          Two copies of T. The FADS1 enzyme converts linoleic acid and α-linolenic acid from plant oils into
+          long-chain polyunsaturated fatty acids such as arachidonic acid and EPA; this type converts them
+          relatively efficiently.
+      het:
+        label: "Intermediate"
+        text: >-
+          One T and one C: conversion efficiency lies between the two homozygous types.
+      hom_alt:
+        label: "Lower fatty-acid conversion (common in East Asia)"
+        text: >-
+          Two copies of C. This type has lower FADS1 activity: linoleic acid and α-linolenic acid in the blood run
+          higher, and long-chain fatty acids such as arachidonic acid and EPA lower.
+          Long-chain omega-3 (EPA/DHA) depends more on getting it directly from foods such as fish, but there is
+          currently no evidence that this type needs special supplements.
+    effect: >-
+      Tanaka 2009 found the FADS1 region (rs174537, tightly linked to this site) to be the strongest genetic factor
+      for plasma arachidonic acid, explaining about 19% of the variation; the CHARGE consortium (Lemaitre 2011)
+      found the minor allele associated with higher α-linolenic acid and lower EPA and DPA, with similar results
+      in an ethnic Chinese sample. The evidence grade applies to blood fatty-acid levels; the net effect on
+      cardiovascular and other diseases is still unclear.
+    population: >-
+      C is about 55% in gnomAD East Asians (CHB 35%, CHS 59%) and about 35% in European populations.
+
+  - id: bco1_rs6564851
+    title: "Blood β-carotene and lutein levels (BCO1)"
+    readings:
+      hom_ref:
+        label: "Type with lower β-carotene and higher lutein (T/T)"
+        text: >-
+          Two copies of T. In studies this type had lower blood β-carotene and higher lutein and zeaxanthin.
+          This may mean that BCO1 converts β-carotene into vitamin A more efficiently, but that is an inference;
+          blood vitamin A levels are not related to this site.
+      het:
+        label: "Intermediate (T/G)"
+        text: >-
+          One T and one G: the average blood levels of the various carotenoids lie between the two homozygous
+          types. The difference is very small.
+      hom_alt:
+        label: "Type with higher β-carotene and lower lutein (G/G, most common in East Asia)"
+        text: >-
+          Two copies of G. In studies this type had higher blood β-carotene and α-carotene and lower lutein,
+          zeaxanthin and lycopene, which may mean that β-carotene is converted into vitamin A more slowly (an
+          inference).
+          But blood vitamin A levels are not related to this site; the common claim that "slow conversion means you
+          need extra vitamin A" has no research behind it, and a balanced diet is enough.
+    effect: >-
+      Ferrucci 2009 (a genome-wide study of 1,190 people in Italy, replicated in two further cohorts of about
+      2,750 people in total): rs6564851 G is associated with higher β-carotene (P = 1.6×10⁻²⁴) and α-carotene and
+      with lower lycopene, zeaxanthin and lutein, 0.10–0.28 standard deviations per copy; it has no significant
+      effect on plasma retinol (vitamin A). Saying that G means lower conversion efficiency is an inference from
+      what BCO1 does; the original paper is an association study. No direct data in East Asian populations were
+      found.
+    population: >-
+      G is about 82% in gnomAD East Asians (CHB 82%, CHS 82%) and about 51% in European populations; estimated
+      from the frequency, about two thirds of East Asians are G/G.
+
+  # ------------------------------------------------------------------ health-relevant common variants
+  - id: apoe
+    title: "APOE genotype (Alzheimer's disease risk and blood lipids)"
+    readings:
+      e3/e3:
+        label: "APOE e3/e3 (the most common type)"
+        text: >-
+          Two copies of e3. This is the most common combination and is often the baseline for comparison in
+          studies; Alzheimer's disease risk and blood lipids are at the population average.
+          That does not mean no risk: age, blood pressure, blood sugar, education and lifestyle matter more.
+      e2/e3:
+        text: >-
+          One e2 and one e3. In studies, e2 carriers had lower low-density lipoprotein cholesterol (LDL-C) on
+          average, about a fifth lower risk of coronary heart disease, and an odds ratio for Alzheimer's disease of
+          about 0.6.
+          This is a difference on average; it does not mean other risk factors can be ignored.
+      e2/e2:
+        text: >-
+          Two copies of e2. LDL-C is usually the lowest, and the risk of Alzheimer's disease is no higher than with
+          e3/e3, but triglycerides may run high, and a few people develop a special type of lipid disorder that
+          needs treatment.
+          Have your blood lipids checked regularly, and discuss any abnormal result with a doctor.
+      e3/e4:
+        label: "APOE e3/e4 (carries one copy of e4)"
+        text: >-
+          One copy of e4. e4 is the strongest common genetic risk factor for late-onset Alzheimer's disease: in
+          case-control studies the odds ratio for e3/e4 is about 3 in European populations and about 5.6 in
+          Japanese populations, but most carriers never develop the disease in their lifetime.
+          An odds ratio is not a lifetime risk; keeping blood pressure, blood sugar and blood lipids under control
+          and keeping up exercise, social contact and sleep benefits everyone. If you are worried, you can discuss
+          it with a doctor or a genetic counsellor.
+      e4/e4:
+        label: "APOE e4/e4 (two copies of e4)"
+        text: >-
+          Two copies of e4. This is the common combination with the highest genetic risk of Alzheimer's disease:
+          in case-control studies the odds ratio is about 15 (European populations) to 33 (Japanese populations),
+          and the disease also starts earlier on average.
+          It is still not a diagnosis that the disease will certainly come, and preventive medication based on the
+          genotype alone is not currently recommended.
+          Discuss this result with a doctor or a genetic counsellor, and pay attention to the factors that can be
+          changed, such as blood pressure, blood sugar, blood lipids, exercise and sleep.
+      e2/e4:
+        text: >-
+          One e2 and one e4. The protective effect of e2 does not fully cancel out e4: in studies of European
+          populations the odds ratio for Alzheimer's disease is about 2.6.
+          For blood lipids the two partly cancel each other out and LDL-C is close to average; you can discuss what
+          this means with a doctor.
+      e1/e1:
+        label: "APOE e1/e1 (extremely rare)"
+        text: >-
+          e1 is an extremely rare APOE type with almost no research data, so no reliable reading can be given; a
+          result this rare is more likely a testing problem and needs to be confirmed by a clinical laboratory.
+      e1/e2:
+        label: "APOE e1/e2 (extremely rare)"
+        text: >-
+          e1 is an extremely rare APOE type with very few studies, so no reliable risk reading can be given; we
+          recommend having it confirmed by a clinical laboratory.
+      e1/e3:
+        label: "APOE e1/e3 (extremely rare)"
+        text: >-
+          e1 is an extremely rare APOE type (it carries both the Arg130 of e4 and the Cys176 of e2), with very few
+          studies, so no reliable risk reading can be given.
+      e1/e4:
+        label: "APOE e1/e4 (extremely rare)"
+        text: >-
+          e1 is an extremely rare APOE type with very few studies; for the risk reading of the e4 part, see e3/e4.
+          We recommend having the whole result confirmed by a clinical laboratory.
+      e2/e4|e1/e3:
+        label: "APOE e2/e4 or e1/e3 (phase unknown, needs confirming)"
+        text: >-
+          Both sites are heterozygous, and this data does not tell us which two bases sit on the same chromosome,
+          so it could be e2/e4 or e1/e3.
+          e1 is extremely rare, so e2/e4 is far more likely than e1/e3, but confirming it needs phase from the reads
+          (CRAM) or the parents' genotypes; if it is e2/e4, the odds ratio for Alzheimer's disease in studies of
+          European populations is about 2.6.
+          Please do not draw conclusions from this before it is confirmed; you can discuss it with a doctor or a
+          genetic counsellor.
+    effect: >-
+      Farrer 1997 meta-analysis (about 5,900 patients, 8,600 controls) gives the odds ratio for Alzheimer's
+      disease of each genotype against e3/e3: in European populations e2/e3 0.6, e2/e4 2.6, e3/e4 3.2, e4/e4
+      14.9; in Japanese populations e3/e4 5.6, e4/e4 33.1. The effect of e4 is present at ages 40–90 and weakens
+      after 70. These are odds ratios from case-control studies, not lifetime risks. Bennet 2007: APOE genotype is
+      roughly linearly related to LDL-C; e2 carriers have about 20% lower risk of coronary heart disease, e4
+      carriers slightly higher (OR about 1.06).
+    population: >-
+      In gnomAD East Asians e4 (rs429358 C) is about 10% and e2 (rs7412 T) about 8% (CHB about 10%/11%, CHS about
+      6%/8%); e3 makes up the majority, and e1 is extremely rare.
+    caveat: >-
+      APOE is determined by two sites together; when both are heterozygous, phasing is needed (see the reading).
+      Alzheimer's disease has many causes: besides APOE there are many other genetic and non-genetic factors.
+
+  - id: abcg2_rs2231142
+    title: "Uric acid excretion and gout (ABCG2 Q141K)"
+    readings:
+      hom_ref:
+        label: "Normal uric acid excretion (141Q/Q)"
+        text: >-
+          Two copies of 141Q: ABCG2 transports uric acid normally.
+          Uric acid levels are still affected by diet (high-purine foods, sugary drinks, alcohol), body weight,
+          kidney function and other genes.
+      het:
+        label: "Reduced uric acid excretion (carries one copy of Q141K)"
+        text: >-
+          One copy of the less functional 141K. ABCG2 is an important transporter that removes uric acid through
+          the gut and the kidneys; 141K cuts its transport capacity by about half, and in studies each extra copy
+          multiplied the risk of gout by about 1.7.
+          Keep an eye on blood uric acid at check-ups; limiting alcohol, sugary drinks and high-purine food matters
+          more.
+      hom_alt:
+        label: "Clearly reduced uric acid excretion (two copies of Q141K)"
+        text: >-
+          Two copies of 141K: ABCG2 function is clearly reduced. Combining about 1.7-fold per copy, the risk of gout
+          is estimated at about 2–3 times that of non-carriers; have your blood uric acid checked regularly, and
+          see a doctor if it is high or your joints hurt.
+          ABCG2 also affects the level of rosuvastatin in the body; if you take this drug, you can tell your doctor.
+    effect: >-
+      Woodward 2009: Q141K lowers the uric acid transport rate of ABCG2 by 53%; the gout OR is about 1.68 per risk
+      allele, and at least 10% of gout cases in European populations can be attributed to it. Matsuo 2009
+      confirmed in Japanese people that ABCG2 dysfunction is the main genetic cause of gout. The CPIC 2022 statin
+      guideline lists ABCG2 rs2231142 as a reference for rosuvastatin dosing.
+    population: >-
+      141K (T) is very common in East Asian populations: about 31% in gnomAD East Asians (CHB 31%, CHS 26%);
+      estimated from the frequency, about half of East Asians carry at least one copy. In European populations it
+      is about 9%.
+
+  - id: pnpla3_rs738409
+    title: "Tendency to fatty liver (PNPLA3 I148M)"
+    readings:
+      hom_ref:
+        label: "Does not carry PNPLA3 148M"
+        text: >-
+          Two copies of 148I: this site adds no tendency to fatty liver.
+          Fatty liver is mainly linked to body weight, diet, alcohol and blood sugar.
+      het:
+        label: "Carries one copy of PNPLA3 148M (slightly higher tendency to fatty liver)"
+        text: >-
+          One copy of 148M. In studies it increases liver fat and is associated with higher risks of fatty-liver
+          hepatitis and liver fibrosis; the effect adds up with the number of copies.
+          The tendency shows more easily with weight gain or drinking; at check-ups you can keep an eye on liver
+          function and liver ultrasound.
+      hom_alt:
+        label: "Two copies of PNPLA3 148M (higher tendency to fatty liver and liver fibrosis)"
+        text: >-
+          Two copies of 148M. In a meta-analysis GG homozygotes had on average about 73% more liver fat than CC,
+          and about 3 times the risk of fatty-liver hepatitis and liver fibrosis.
+          This does not mean you will certainly get the disease, but controlling your weight, limiting alcohol and
+          regular exercise matter especially; have liver function and a liver ultrasound checked regularly, and see
+          a doctor if anything is abnormal.
+    effect: >-
+      Romeo 2008: 148M is strongly associated with increased liver fat; GG homozygotes have more than twice the
+      liver fat of non-carriers. Sookoian 2011 meta-analysis (16 studies): compared with CC, GG has about 73% more
+      liver fat, about 3.2 times the risk of a higher necroinflammatory score and of fibrosis, and about 28% higher
+      ALT.
+    population: >-
+      148M (G) is about 39% in gnomAD East Asians (CHB 38%, CHS 39%), higher than in European populations (about
+      23%); estimated from the frequency, about 15% of East Asians are GG.
+
+  - id: apoa5_rs662799
+    title: "Triglyceride levels (APOA5 -1131T>C)"
+    readings:
+      hom_ref:
+        label: "Two copies of APOA5 -1131C (clearer tendency to higher triglycerides)"
+        text: >-
+          Two copies of -1131C (the GRCh38 reference sequence happens to be this triglyceride-raising allele).
+          Triglycerides are higher on average: adding up about 16% per copy, they are estimated to be about a
+          third higher.
+          Have your blood lipids checked regularly, cut down on alcohol and refined carbohydrates, and see a doctor
+          if anything is abnormal.
+      het:
+        label: "Carries one copy of APOA5 -1131C (tendency to higher triglycerides)"
+        text: >-
+          One copy of -1131C. In studies each copy raised blood triglycerides by about 16% on average.
+          Refined carbohydrates in the diet, alcohol and body weight have a bigger effect on triglycerides.
+      hom_alt:
+        label: "This site does not raise triglycerides (-1131T/T)"
+        text: >-
+          Two copies of -1131T: at this site there is no allele that raises triglycerides. This is the most common
+          type in East Asians.
+    effect: >-
+      Pennacchio 2001 found APOA5 to be an important regulator of triglycerides. Triglyceride Coronary Disease
+      Genetics Consortium 2010 (about 20,000 cases of coronary heart disease): each copy of -1131C raises
+      triglycerides by about 16%, coronary heart disease OR about 1.18. In a genome-wide study of Chinese people
+      (Lu 2016) the APOA1-C3-A4-A5 region was one of the strongest signals for changes in blood lipids and for
+      hyperlipidaemia.
+    population: >-
+      -1131C (G) is about 30% in gnomAD East Asians (CHB 26%, CHS 27%), far higher than in European populations
+      (about 8%); estimated from the frequency, about 9% of East Asians are G/G.
+    caveat: >-
+      The GRCh38 reference base G is the triglyceride-raising -1131C, so in this entry "same as the reference"
+      (G/G) is in fact the higher-risk type.
+
+  - id: cad_9p21_rs1333049
+    title: "A common risk site for coronary heart disease (9p21)"
+    readings:
+      hom_ref:
+        label: "9p21: no risk allele"
+        text: >-
+          Two copies of G: no risk allele at this common risk site for coronary heart disease.
+          Coronary heart disease risk depends mainly on blood pressure, blood lipids, blood sugar, smoking and body
+          weight; genes are only part of it.
+      het:
+        label: "9p21: one risk allele (slightly raised risk)"
+        text: >-
+          One copy of C. In studies each copy of C raised the risk of coronary heart disease by about 20–30%.
+          About half of people carry it; its predictive value for one person is limited, and controlling the usual
+          risk factors matters more than the genotype.
+      hom_alt:
+        label: "9p21: two risk alleles (moderately raised risk)"
+        text: >-
+          Two copies of C. In studies C/C people had about 1.6 times the risk of heart attack of G/G people, and
+          about 2 times among those with early onset; about one in four people are this type.
+          It does not act through blood lipids or blood pressure, so focus all the more on the factors you can
+          control: not smoking, keeping blood pressure and blood lipids in check, regular exercise. You can discuss
+          a cardiovascular risk assessment with a doctor.
+    effect: >-
+      9p21 is the earliest and most consistent finding of the genome-wide studies of coronary heart disease
+      (Helgadottir 2007, Samani 2007): OR about 1.2–1.4 per risk allele, about 1.64 times the risk of heart attack
+      in homozygotes, and about 2 times for early heart attack. The mechanism is independent of blood lipids and
+      blood pressure and not yet fully understood. The main evidence comes from European populations.
+    population: >-
+      The risk allele C is about 51% in gnomAD East Asians (CHB 48%, CHS 51%), similar to European populations
+      (about 47%).
+
+  - id: ugt1a1
+    title: "Bilirubin metabolism (UGT1A1, Gilbert syndrome)"
+    readings:
+      "*1/*1":
+        label: "UGT1A1 *1/*1: normal bilirubin metabolism"
+        text: >-
+          Neither of these two common sites has a variant that lowers UGT1A1 activity; bilirubin metabolism is
+          usually normal.
+      "*1/*6":
+        label: "UGT1A1 *1/*6: mildly reduced enzyme activity"
+        text: >-
+          You carry one copy of *6 (Gly71Arg), which is common in East Asians. It usually causes no symptoms;
+          bilirubin may be slightly raised, and the risk of jaundice as a newborn may be slightly higher.
+      "*1/*28":
+        label: "UGT1A1 *1/*28: mildly reduced enzyme activity"
+        text: >-
+          You carry one copy of *28 (one extra TA repeat in the promoter): the gene is expressed slightly less,
+          which usually causes no symptoms; bilirubin may be slightly raised.
+      "*6/*6":
+        label: "UGT1A1 *6/*6: tendency to Gilbert syndrome"
+        text: >-
+          Two copies of *6: UGT1A1 activity is clearly reduced, and indirect (unconjugated) bilirubin is fairly
+          likely to show up high at check-ups, more so when fasting, staying up late or having a cold. This is
+          called Gilbert syndrome and is a benign condition.
+          UGT1A1 also breaks down drugs such as irinotecan; please tell your doctor when you are given medicines.
+      "*6/*28":
+        label: "UGT1A1 *6/*28: tendency to Gilbert syndrome"
+        text: >-
+          One *6 and one *28: together they clearly reduce enzyme activity, bilirubin usually rises about as much
+          as in *28 homozygotes, and a benign rise in indirect bilirubin (Gilbert syndrome) is likely.
+          UGT1A1 also breaks down drugs such as irinotecan; please tell your doctor when you are given medicines.
+      "*28/*28":
+        label: "UGT1A1 *28/*28: tendency to Gilbert syndrome"
+        text: >-
+          Two copies of *28, the most common genetic basis of Gilbert syndrome in European populations; a raised
+          indirect bilirubin at check-ups is fairly common, and it is a benign condition.
+          UGT1A1 also breaks down drugs such as irinotecan; please tell your doctor when you are given medicines.
+    effect: >-
+      Bosma 1995: patients with Gilbert syndrome are homozygous for (TA)7, and (TA)7 lowers promoter activity.
+      Akaba 1998: Gly71Arg (*6) is common in Japanese, Korean and Chinese populations and is associated with
+      neonatal hyperbilirubinaemia. Hsieh 2001: among patients with Gilbert syndrome in Taiwan, *28 and *6 are the
+      main causes, and people heterozygous for both *6 and *28 have bilirubin close to that of *28 homozygotes. A
+      mild rise in bilirubin is usually harmless in itself.
+    population: >-
+      In gnomAD East Asians *6 (rs4148323 A) is about 15% (CHB 23%, CHS 16%) and *28 about 13%; in European
+      populations *6 is very rare (<1%) and *28 is about 30%.
+    caveat: >-
+      *28 is a variant in the length of a TA repeat, and short reads may detect such repeat regions unreliably;
+      other lengths such as (TA)5 and (TA)8 show as "another allele detected" and cannot be read. When both sites
+      are heterozygous, *6 and *28 are assumed to be on different chromosomes (not checked by phasing). For the
+      UGT1A1 reading that bears on drug doses, the pharmacogenomics (PGx) module is the one to go by.
+
+  - id: f5_leiden
+    title: "Inherited tendency to venous blood clots (Factor V Leiden)"
+    readings:
+      hom_ref:
+        label: "Does not carry Factor V Leiden"
+        text: >-
+          No Factor V Leiden. This variant is almost absent in East Asian populations, so this is the expected
+          result.
+          It cannot rule out a tendency to clots from other causes (such as protein C, protein S or antithrombin
+          deficiency).
+      het:
+        label: "Carries one copy of Factor V Leiden (raised risk of venous blood clots)"
+        text: >-
+          One copy of Factor V Leiden: clotting factor V is not easily switched off by activated protein C, and the
+          risk of venous blood clots rises several-fold. It is extremely rare in East Asians, so first have it
+          confirmed by a clinical laboratory.
+          If it is real, tell your doctor before surgery, long periods of immobility, pregnancy, or taking
+          medicines that contain oestrogen.
+      hom_alt:
+        label: "Two copies of Factor V Leiden (clearly raised risk of venous blood clots)"
+        text: >-
+          Two copies of Factor V Leiden: the risk of venous blood clots is clearly higher than in heterozygotes.
+          This almost never occurs in East Asians; it must first be confirmed by a clinical laboratory, and if it
+          is real, discuss it with a haematologist.
+    effect: >-
+      Bertina 1994 found that resistance to activated protein C is caused by F5 R506Q, and this resistance is
+      associated with about 7 times the risk of deep vein thrombosis. Most heterozygous carriers never have a
+      thrombosis in their lifetime.
+    population: >-
+      Almost absent in East Asian populations (gnomAD East Asian <0.01%, CHB/CHS 0); about 1–2% in European
+      populations.
+
+  - id: f2_g20210a
+    title: "Inherited tendency to venous blood clots (prothrombin G20210A)"
+    readings:
+      hom_ref:
+        label: "Does not carry prothrombin G20210A"
+        text: >-
+          You do not have this variant, which is almost absent in East Asian populations.
+          This result cannot rule out other risk factors for clots.
+      het:
+        label: "Carries one copy of prothrombin G20210A (raised risk of venous blood clots)"
+        text: >-
+          One copy of 20210A: plasma prothrombin runs high, and the risk of venous blood clots is about 3 times that of non-carriers.
+          It is extremely rare in East Asians, so first have it confirmed by a clinical laboratory.
+          If it is real, tell your doctor before surgery, long periods of immobility, pregnancy, or taking
+          oestrogen-type medicines.
+      hom_alt:
+        label: "Two copies of prothrombin G20210A"
+        text: >-
+          Two copies of 20210A: extremely rare, with a higher risk of clots. It must first be confirmed by a
+          clinical laboratory and discussed with a doctor.
+    effect: >-
+      Poort 1996: carriers of 20210A have about 2.8 times the risk of venous thrombosis of non-carriers, and it is associated with higher
+      prothrombin levels (87% of carriers were in the top quartile).
+    population: >-
+      Almost absent in East Asian populations (gnomAD East Asian <0.01%); about 1% in European populations.
+
+  - id: rnf213_r4810k
+    title: "Moyamoya disease susceptibility variant (RNF213 p.R4810K)"
+    readings:
+      hom_ref:
+        label: "Does not carry RNF213 p.R4810K"
+        text: >-
+          You do not have this moyamoya disease susceptibility variant, which is found only in East Asian
+          populations.
+          Moyamoya disease itself is rare and also has other causes.
+      het:
+        label: "Carries one copy of RNF213 p.R4810K (moyamoya disease susceptibility variant)"
+        text: >-
+          One copy of R4810K. It is the main genetic susceptibility factor for moyamoya disease in East Asians (a
+          rare disease in which the arteries at the base of the brain gradually narrow) and is also associated with
+          narrowing of the arteries inside the skull, but the great majority of carriers never develop the disease
+          in their lifetime.
+          Without symptoms no extra tests are needed; if you have recurring headaches, brief weakness of a limb or
+          difficulty speaking, or someone in your family has moyamoya disease, see a doctor and tell them about
+          this result.
+      hom_alt:
+        label: "Two copies of RNF213 p.R4810K"
+        text: >-
+          Two copies of R4810K. In studies of patients, homozygotes fell ill earlier (mostly in early childhood)
+          and had more ischaemic symptoms, but not all homozygotes develop the disease.
+          Discuss this result with a neurologist or a genetic counsellor, and see a doctor promptly if neurological
+          symptoms appear.
+    effect: >-
+      Kamada 2011 (Japan): the variant was found in 95% of familial and 73% of sporadic moyamoya patients and in
+      1.4% of controls, OR about 190; Liu 2011, in East Asian case-control samples, OR about 112. A meta-analysis
+      by Wang 2018 found it also associated with stenosis/occlusion of the large arteries inside the skull; a
+      meta-analysis by Wang 2021 showed that homozygous patients mostly fall ill before age 4. The odds ratio is
+      very large, but the disease is rare and carriers are relatively many, so the absolute risk is still low.
+    population: >-
+      Found only in East Asian populations: about 0.3% in gnomAD East Asian genomes and about 0.6% in exomes
+      (about 1.4% in Japanese controls); not detected in the 1000 Genomes Han Chinese samples; 0 in European
+      populations.
+
+  - id: lrrk2_g2385r
+    title: "Parkinson's disease risk variant (LRRK2 G2385R)"
+    readings:
+      hom_ref:
+        label: "Does not carry LRRK2 G2385R"
+        text: >-
+          You do not have this Parkinson's disease risk variant, which is found only in East Asian populations.
+          Parkinson's disease has many other genetic and non-genetic factors; not having this variant does not mean
+          you will not get Parkinson's disease.
+      het:
+        label: "Carries one copy of LRRK2 G2385R (Parkinson's disease risk variant)"
+        text: >-
+          One copy of G2385R, a common Parkinson's disease risk variant in East Asian populations: in case-control
+          studies the odds ratio of the disease for carriers is about 2.
+          In a community study in Shanghai, about 10% of carriers had Parkinson's disease by age 80, while about 4%
+          of non-carriers in the same study developed parkinsonism; in other words, most carriers never develop
+          the disease in their lifetime.
+          It is not a disease-causing LRRK2 mutation (such as G2019S). There is currently no proven way to prevent
+          Parkinson's disease, and without symptoms there is no need for extra tests because of this result;
+          if you notice a tremor at rest, slowed movement or stiff limbs, see a neurologist.
+      hom_alt:
+        label: "Two copies of LRRK2 G2385R"
+        text: >-
+          Two copies of G2385R, which is rare. The studies had too few homozygotes for a separate risk estimate, so
+          it can only be understood by reference to carrying one copy (odds ratio about 2, most carriers do not
+          develop the disease), with less certainty.
+          Without symptoms no extra tests are needed; if you notice a tremor at rest, slowed movement or stiff
+          limbs, see a neurologist.
+    effect: >-
+      Di Fonzo 2006 (Taiwan, 608 patients, 373 controls): adjusted odds ratio of the disease for heterozygous
+      carriers 2.24 (95% CI 1.29–3.88). Tan 2007 (ethnic Chinese in Singapore, 989 people): carriers were 7.3% of
+      patients and 3.6% of controls, adjusted odds ratio 2.67 (1.43–4.99). Xie 2014 meta-analysis (23 studies,
+      12,915 patients, 12,451 controls): carrier odds ratio 2.4 (1.97–2.92), 2.69 in ethnic Chinese and 2.17 in
+      others, holding in both early-onset and late-onset patients. Ross 2011 (multicentre; Asian samples of 1,376
+      patients and 962 controls): 1.73 (1.20–2.49). Wan 2026 (China, 7,562 patients, 9,880 controls,
+      sequencing): log odds ratio from logistic regression 0.574, that is, an odds ratio of about 1.8. Wang 2022
+      (Shanghai community cohort: 396 carriers and 415 matched non-carriers among 6,386 people over 50): the
+      cumulative proportion of carriers with Parkinson's disease was 1.6%, 10.3% and 18.5% by ages 70, 80 and 90,
+      and 25.9% by 95; the proportion of non-carriers with parkinsonism was 0%, 3.7% and 9.7% by ages 70, 80 and
+      90. In 10 years of follow-up of the same cohort, 26 of 329 carriers (7.9%) and 9 of 345 non-carriers (2.6%)
+      fell ill, hazard ratio 3.3 (1.55–7.08). These are all population statistics, not one person's probability
+      of disease.
+    population: >-
+      Found only in East Asia: about 2.4% in gnomAD East Asian genomes and about 2.7% in exomes (CHB 5.3%, CHS
+      1.9%, Japanese JPT 2.9%); 0 in European populations. Estimated from the gnomAD frequency, about one in 20
+      East Asians is a carrier; among ethnic Chinese controls in Singapore, carriers were 3.6% (Tan 2007). Farrer
+      2007 inferred that carriers descend from a single ancestor who lived about 4,800 years ago.
+    caveat: >-
+      The cumulative proportions come from a single community cohort in Shanghai and have not been replicated in
+      other populations; the figures for non-carriers count parkinsonism, which is broader than Parkinson's
+      disease. Another risk variant of the same gene, R1628P, has its own entry; a person can carry both, and
+      there is no reliable estimate of the risk when both are carried.
+
+  - id: lrrk2_r1628p
+    title: "Parkinson's disease risk variant (LRRK2 R1628P)"
+    readings:
+      hom_ref:
+        label: "Does not carry LRRK2 R1628P"
+        text: >-
+          You do not have this Parkinson's disease risk variant, which is found mainly in ethnic Chinese.
+          Parkinson's disease has many other genetic and non-genetic factors; not having this variant does not mean
+          you will not get Parkinson's disease.
+      het:
+        label: "Carries one copy of LRRK2 R1628P (Parkinson's disease risk variant)"
+        text: >-
+          One copy of R1628P. In several case-control studies and meta-analyses of ethnic Chinese, the odds ratio
+          of Parkinson's disease for carriers is about 2; but the Asian samples of one multicentre study did not
+          show this association, so the evidence is less consistent than for G2385R of the same gene.
+          No study has directly measured what proportion of carriers develop the disease; working from the odds
+          ratio of about 2, it is estimated that most carriers never develop it in their lifetime (for reference:
+          in a community study in Shanghai, about 4% of ordinary older people developed parkinsonism by age 80).
+          It is not a disease-causing LRRK2 mutation (such as G2019S). There is currently no proven way to prevent
+          Parkinson's disease, and without symptoms there is no need for extra tests because of this result;
+          if you notice a tremor at rest, slowed movement or stiff limbs, see a neurologist.
+      hom_alt:
+        label: "Two copies of LRRK2 R1628P"
+        text: >-
+          Two copies of R1628P, which is rare (3 of 600 patients in a mainland China study, none of 459 controls).
+          There is no risk estimate for homozygotes; it can only be understood by reference to carrying one copy,
+          with less certainty.
+          Without symptoms no extra tests are needed; if you notice a tremor at rest, slowed movement or stiff
+          limbs, see a neurologist.
+    effect: >-
+      Ross 2008 (3 centres in Taiwan and Singapore, 1,986 people in all): odds ratio 1.84 (95% CI 1.20–2.83).
+      Lu 2008 (Taiwan, 834 patients, 543 controls): allele frequency 3.8% in patients and 1.8% in controls, odds
+      ratio 2.13 (1.29–3.52), age at onset similar to non-carriers. Tan 2008 (ethnic Chinese): carriers were 8.4%
+      of patients and 3.4% of controls, odds ratio 2.5 (1.1–5.6). Zhang 2009 (Han Chinese in mainland China, 600
+      patients, 459 controls): odds ratio 3.14 (1.60–6.17), with the difference seen only in patients whose
+      disease began after 50. Wang 2016 meta-analysis (14 studies, 5,736 patients, 4,786 controls): carrier odds
+      ratio 1.97 (1.63–2.39), 1.96 (1.60–2.41) in ethnic Chinese; Zhang 2016 meta-analysis (Han Chinese): 1.86.
+      Wan 2026 (China, 7,562 patients, 9,880 controls, sequencing): log odds ratio from logistic regression 0.493,
+      that is, an odds ratio of about 1.6, independent of G2385R. Counter-example: Ross 2011 (multicentre; Asian
+      samples of 1,376 patients and 962 controls) saw no association (odds ratio 0.62, 0.36–1.07). No study has
+      directly measured the proportion of carriers who develop the disease in their lifetime; the "most do not
+      develop it" of the reading is estimated from the odds ratio and from the figures for non-carriers of G2385R
+      in Wang 2022.
+    population: >-
+      Found mainly in ethnic Chinese and Southeast Asian populations: CHB 1.9%, CHS 3.3%, not detected in the
+      Japanese JPT sample, about 0.06% in European populations. gnomAD East Asian genomes about 2.4%, exomes about
+      0.8%; the two differ a lot, possibly because the samples come from different populations (this is a guess).
+      Estimated from the CHB and CHS frequencies, about one in 15–25 Han Chinese is a carrier; among Han Chinese
+      controls in mainland China, heterozygous carriers were 2.4% (Zhang 2009). Ross 2008 inferred that carriers
+      descend from a single ancestor who lived about 2,500 years ago.
+    caveat: >-
+      This site has other, rare changes too (such as p.Arg1628His), which this entry does not interpret. Another
+      risk variant of the same gene, G2385R, has its own entry; a person can carry both, and there is no reliable
+      estimate of the risk when both are carried.
+
+  - id: cetp_d442g
+    title: "Higher high-density lipoprotein cholesterol (CETP D442G)"
+    readings:
+      hom_ref:
+        label: "Does not carry CETP D442G"
+        text: >-
+          Two copies of the common form of CETP: this site does not affect high-density lipoprotein cholesterol
+          (HDL-C). This is the type of the great majority of people.
+      het:
+        label: "Carries one copy of CETP D442G (HDL-C on the high side)"
+        text: >-
+          One copy of D442G: CETP activity is partly reduced, and HDL-C (the so-called "good cholesterol") usually
+          comes out on the high side at check-ups; in a study of about 150,000 people in China, each copy raised it
+          by about 6 mg/dL (about 0.16 mmol/L) on average.
+          But the same study found no lowering of LDL-C, and no link with coronary heart disease, stroke or carotid
+          plaque, so a high HDL-C cannot be taken as evidence that the heart and blood vessels are safer; managing
+          blood lipids still goes by LDL-C and the other risk factors.
+      hom_alt:
+        label: "Two copies of CETP D442G (HDL-C on the high side)"
+        text: >-
+          Two copies of D442G: HDL-C is usually on the high side; in a Japanese study the 4 homozygotes had an
+          average HDL-C of about 86 mg/dL, similar to heterozygotes (about 91 mg/dL), because this variant only
+          partly inactivates the protein.
+          As with heterozygotes, there is currently no evidence that this lowers the risk of cardiovascular disease;
+          managing blood lipids still goes by LDL-C and the other risk factors.
+    effect: >-
+      Inazu 1994: D442G is a common cause of high HDL-C in Japanese people, with about 7% heterozygotes among
+      Japanese men in the general population; it is a partly inactive allele, and one copy already has a clear
+      effect. Millwood 2018 (China Kadoorie Biobank, 151,217 people, followed for about 9 years): each copy of G
+      raised HDL-C by 6.1 mg/dL on average but did not lower LDL-C, and it had no association with any vascular
+      disease (including coronary heart disease events, heart attack and stroke) or with carotid plaque; the only
+      unexpected finding was a higher risk of eye disease (OR 1.43), which awaits replication. Zhong 1996, by
+      contrast, observed slightly more coronary heart disease in carriers among Japanese-American men in Hawaii
+      (relative risk about 1.4–1.7); Hsu 2002 found in Taiwanese Chinese that the HDL-C-raising effect was weaker
+      in people who were obese or had high triglycerides. The evidence grade "strong" applies to HDL-C; current
+      evidence does not support a protective effect against cardiovascular disease.
+    population: >-
+      G is found only in East Asia: about 2.7% in gnomAD East Asians (CHB 2.4%, CHS 3.3%, Japanese 3.4%), almost
+      absent in European and African populations; estimated from the frequency, about one in 20 East Asians is a
+      carrier, and carriers were 6.7% of a Taiwanese Chinese sample.
+
+  - id: pcsk9_r93c
+    title: "Lower low-density lipoprotein cholesterol (PCSK9 R93C)"
+    readings:
+      hom_ref:
+        label: "Does not carry PCSK9 R93C"
+        text: >-
+          Two copies of the common form of PCSK9: this site does not affect low-density lipoprotein cholesterol
+          (LDL-C). This is the type of the great majority of people.
+      het:
+        label: "Carries one copy of PCSK9 R93C (tendency to lower LDL-C)"
+        text: >-
+          One copy of R93C: PCSK9 works less well, so low-density lipoprotein cholesterol in the blood (LDL-C, the
+          so-called "bad cholesterol") is cleared more easily by the liver.
+          In a study of about 18,000 people in Japan, carriers had LDL-C about 12 mg/dL (about 0.3 mmol/L) lower on
+          average, and fewer heart attacks.
+          This is a favourable variant, but its effect is modest; blood lipids should still be checked as usual.
+      hom_alt:
+        label: "Two copies of PCSK9 R93C"
+        text: >-
+          Two copies of R93C: very rare; LDL-C may be lower still. This panel found no research data on
+          homozygotes.
+    effect: >-
+      Miyake 2008 (sequencing of the people at both ends of the LDL-C range among 3,655 people of the Japanese
+      general population): R93C is associated with low LDL-C. Tajima 2018 (9,956 heart-attack cases and 8,373
+      controls in Japan): carriers had LDL-C 12.4 mg/dL lower on average (95% CI 6.4–18.5) and, in single-variant
+      analysis, protection against heart attack; the authors placed it in the loss-of-function group. Age at heart
+      attack did not differ significantly. Lee 2017 also found R93C in Koreans whose LDL-C was in the lowest 1% of
+      the country. The evidence comes mainly from Japanese populations.
+    population: >-
+      T is found only in East Asia: about 0.8% in gnomAD East Asian genomes and about 1.0% in exomes (CHB 1.9%,
+      CHS 1.4%, Japanese 1.9%), 0 in European and African populations; estimated from the frequency, about one in
+      50–60 East Asians is a carrier.
+
+  - id: gckr_p446l
+    title: "Triglycerides and fasting blood sugar (GCKR P446L)"
+    readings:
+      hom_ref:
+        label: "Tendency to slightly higher triglycerides and slightly lower blood sugar (446Leu/Leu)"
+        text: >-
+          Two copies of 446Leu (the GRCh38 reference sequence happens to be this allele). In this type glucokinase
+          in the liver is more active: in studies fasting blood sugar and insulin resistance were slightly lower,
+          while blood triglycerides and C-reactive protein were slightly higher, with triglycerides about 4 mg/dL
+          (about 0.05 mmol/L) higher on average per copy of 446Leu.
+          The effect is very small; triglycerides depend mainly on diet, alcohol and body weight.
+      het:
+        label: "Intermediate (446Pro/Leu)"
+        text: >-
+          One 446Pro and one 446Leu: average triglycerides and blood sugar lie between the two homozygous types;
+          the effect is very small.
+      hom_alt:
+        label: "Tendency to slightly lower triglycerides and slightly higher blood sugar (446Pro/Pro)"
+        text: >-
+          Two copies of 446Pro. Compared with 446Leu carriers, studies show slightly lower triglycerides and
+          slightly higher fasting blood sugar on average. The effect is very small.
+    effect: >-
+      Orho-Melander 2008 (12 cohorts, more than 45,000 people, including ethnic Chinese, Malays and Indians in
+      Singapore): the GCKR locus raises fasting triglycerides and lowers fasting blood sugar (opposite
+      directions), and fine-mapping showed Pro446Leu (rs1260326) to be the strongest signal; estimated with
+      rs780094, which is tightly linked to it, each triglyceride-raising allele raises triglycerides by about
+      4.2 mg/dL on average. Beer 2009: the 446Leu form of the regulatory protein inhibits glucokinase less, so
+      glycolysis and fat synthesis in the liver increase, which explains the combination "high triglycerides,
+      low blood sugar". Shen 2013 (Chinese children and adults): the same allele is associated with higher
+      triglycerides, and in children the odds ratio of insulin resistance per copy is about 0.85.
+    population: >-
+      In East Asian populations the two alleles are about half each: gnomAD East Asian 446Leu (T) about 50% (CHB
+      59%, CHS 50%); European populations about 41%.
+    caveat: >-
+      The GRCh38 reference base T is the triglyceride-raising 446Leu, so "same as the reference" (T/T) is
+      precisely the type that tends to higher triglycerides.
+
+  - id: tm6sf2_e167k
+    title: "Tendency to fatty liver, and blood lipids (TM6SF2 E167K)"
+    readings:
+      hom_ref:
+        label: "Does not carry TM6SF2 167K"
+        text: >-
+          Two copies of 167Glu: this site adds no tendency to fatty liver. Fatty liver is mainly linked to body
+          weight, diet, alcohol and blood sugar.
+      het:
+        label: "Carries one copy of TM6SF2 167K (more liver fat, lower blood lipids)"
+        text: >-
+          One copy of 167K: the liver is less able to pack fat into lipoproteins and send it into the blood, so
+          more fat stays in the liver, while cholesterol and triglycerides in the blood are, on the contrary, lower.
+          In a meta-analysis carriers had an odds ratio for non-alcoholic fatty liver disease of about 2.1, and
+          total cholesterol about 8 mg/dL (about 0.2 mmol/L) lower on average.
+          Lower blood lipids do not mean the liver is in good shape; at check-ups you can keep an eye on liver
+          function and liver ultrasound.
+      hom_alt:
+        label: "Two copies of TM6SF2 167K (higher tendency to fatty liver)"
+        text: >-
+          Two copies of 167K: the effect goes in the same direction as in heterozygotes and may be stronger: more
+          liver fat, lower blood lipids.
+          Keep your weight under control, limit alcohol, keep an eye on liver function and liver ultrasound at
+          check-ups, and see a doctor if anything is abnormal.
+    effect: >-
+      Kozlitina 2014 (an exome-wide association study, validated in 3 independent populations with more than
+      80,000 people in all): 167K is associated with higher liver fat and ALT and with lower LDL-C, triglycerides
+      and alkaline phosphatase; in cells about 50% less 167K protein is made, and knocking down Tm6sf2 in mice
+      made liver triglycerides rise to three times their level and halved VLDL secretion. Pirola 2015 meta-analysis (101,326
+      people, several populations): carriers have total cholesterol, LDL-C and triglycerides about 8.4, 3.7 and
+      9.4 mg/dL lower respectively and less cardiovascular disease, but an odds ratio for non-alcoholic fatty liver
+      disease of about 2.13. Li 2019 also found T associated with fatty liver in a case-control study of Han
+      Chinese.
+    population: >-
+      167K (T) is about 7.5% in gnomAD East Asians (CHB 4.4%, CHS 11.4%), similar to European populations (about
+      7%); estimated from the frequency, about one in 7 East Asians is a carrier.
+
+  - id: hsd17b13_rs72613567
+    title: "A protective variant against chronic liver disease (HSD17B13)"
+    readings:
+      hom_ref:
+        label: "Does not carry the HSD17B13 protective variant"
+        text: >-
+          Two copies of the common form of HSD17B13: this site gives no extra protection to the liver. This is the
+          type most people have.
+          The risk of chronic liver disease depends mainly on alcohol, body weight, blood sugar and viral hepatitis.
+      het:
+        label: "Carries one copy of the HSD17B13 protective variant (lower risk of chronic liver disease)"
+        text: >-
+          One copy of rs72613567 TA, which makes the HSD17B13 protein in the liver shorter and non-functional. In
+          studies, carriers had slightly lower liver enzymes (transaminases) and lower risks of alcohol-related and
+          non-alcohol-related liver disease and of cirrhosis: in a US study heterozygotes had about 42% lower risk
+          of alcohol-related liver disease, and in a Han Chinese study the risk was about 19% lower per copy.
+          This protection is not enough to offset the harm of heavy drinking, obesity or viral hepatitis.
+      hom_alt:
+        label: "Two copies of the HSD17B13 protective variant (lower risk of chronic liver disease)"
+        text: >-
+          Two copies of TA: the protection is stronger. In a US study homozygotes had about 73% lower risk of
+          alcohol-related cirrhosis and about 49% lower risk of non-alcohol-related cirrhosis.
+          But this does not mean you cannot get liver disease; alcohol, body weight and hepatitis remain the
+          deciding factors.
+    effect: >-
+      Abul-Husn 2018 (46,544 people of the US DiscovEHR study, validated in several independent cohorts):
+      rs72613567:TA lowers ALT and AST; heterozygotes and homozygotes have 42% and 53% lower risk of
+      alcohol-related liver disease, 17% and 30% of non-alcohol-related liver disease, 42% and 73% of
+      alcohol-related cirrhosis, and 26% and 49% of non-alcohol-related cirrhosis; it lowers the risk of
+      steatohepatitis but not of simple steatosis, and lessens the liver injury linked to PNPLA3 148M. Chen 2020
+      (Han Chinese, 769 patients with alcohol-related liver disease and 767 controls): about 19% lower risk per
+      copy of TA, and an association with lower ALT, AST and GGT, but the interaction with PNPLA3 was not
+      replicated. Ting 2021 (a multi-ethnic biopsy cohort in Malaysia): TA is associated with a lower risk of
+      non-alcoholic fatty liver disease (OR 0.59), and in ethnic Chinese with milder ballooning of liver cells.
+    population: >-
+      TA is about 34% in gnomAD East Asians (CHB 34%, CHS 27%) and about 27% in European populations; estimated
+      from the frequency, more than half of East Asians carry at least one copy.
+
+  - id: kcnq1_rs2237892
+    title: "A common risk site for type 2 diabetes (KCNQ1)"
+    readings:
+      hom_ref:
+        label: "Two copies of the KCNQ1 risk allele (most common in East Asia)"
+        text: >-
+          Two copies of C (the GRCh38 reference sequence happens to be this risk allele). In studies this type had
+          a slightly higher risk of type 2 diabetes and slightly lower insulin secretion.
+          About four in ten East Asians are this type; a single site has a limited effect, and body weight, diet
+          and exercise matter much more.
+      het:
+        label: "Carries one copy of the KCNQ1 risk allele"
+        text: >-
+          One copy of C: the risk lies between the two homozygous types; in a meta-analysis of Asian populations
+          each copy of C raised the risk of type 2 diabetes by about 35% (odds ratio about 1.35). The effect is
+          still small.
+      hom_alt:
+        label: "Does not carry the KCNQ1 risk allele"
+        text: >-
+          Two copies of T: at this site there is no allele that raises the risk of type 2 diabetes. About one in
+          ten East Asians are this type.
+          This does not mean your diabetes risk is low; other sites and lifestyle play a bigger part.
+    effect: >-
+      Yasuda 2008 (a Japanese genome-wide study, replicated in Korean, Chinese and European populations, 19,930
+      people in all): odds ratio about 1.40 per risk allele of rs2237892, and an association with impaired insulin
+      secretion in controls; Unoki 2008 independently found the same gene in Japanese people. Li 2014 Asian
+      meta-analysis (15,736 patients): odds ratio about 1.35 per copy of C, significant in Chinese, Korean and
+      Malaysian populations, not significant in Indian populations.
+    population: >-
+      The risk allele C is about 66% in gnomAD East Asians (CHB 66%, CHS 65%) and about 94% in European
+      populations.
+    caveat: >-
+      The GRCh38 reference base C is the risk allele, so "same as the reference" (C/C) is the higher-risk type.
+
+  - id: pax4_r192h
+    title: "A type 2 diabetes risk variant found only in East Asians (PAX4 R192H)"
+    readings:
+      hom_ref:
+        label: "Does not carry PAX4 R192H"
+        text: >-
+          Two copies of 192Arg: you do not have this diabetes risk variant, which is found only in East Asians.
+          This is the type most East Asians have.
+      het:
+        label: "Carries one copy of PAX4 R192H (raised risk of type 2 diabetes)"
+        text: >-
+          One copy of 192His. In a study of about 14,000 people in Korea each copy raised the risk of type 2
+          diabetes by about half (odds ratio about 1.5), and in Chinese studies it was also associated with an
+          earlier age at diagnosis.
+          Keeping a healthy weight, exercising regularly and having your blood sugar checked regularly matter more
+          than the genotype.
+      hom_alt:
+        label: "Two copies of PAX4 R192H (raised risk of type 2 diabetes, possibly earlier onset)"
+        text: >-
+          Two copies of 192His. Among ethnic Chinese diabetes patients in Singapore, this type was diagnosed at
+          42.6 years on average, about 4–5 years earlier than non-carriers (47.1 years).
+          Start regular checks of fasting blood sugar or glycated haemoglobin earlier, and see a doctor if anything
+          is abnormal.
+    effect: >-
+      Cheung 2017 (ethnic Chinese in Hong Kong and Guangzhou, 7,189 type 2 diabetes cases and 10,813 controls in
+      all): this Asian-specific missense variant is associated with type 2 diabetes (combined P = 3.7×10⁻¹⁵), and
+      the risk allele T with earlier diagnosis. Cho 2021 (14,026 Koreans): odds ratio about 1.48 per copy of T.
+      Ang 2019 (ethnic Chinese type 2 diabetes patients in Singapore): age at diagnosis CC 47.1, CT 46.0 and TT
+      42.6 years. The evidence comes only from East Asian populations.
+    population: >-
+      T is found only in East Asia: about 9% in gnomAD East Asians (CHB 7%, CHS 9%, Japanese 11%), 0 in European
+      and African populations; estimated from the frequency, about one in 5–6 East Asians is a carrier.
+
+  - id: mtnr1b_rs10830963
+    title: "Fasting blood sugar (MTNR1B melatonin receptor)"
+    readings:
+      hom_ref:
+        label: "Does not carry the MTNR1B glucose-raising allele"
+        text: >-
+          Two copies of C: this site does not raise fasting blood sugar.
+      het:
+        label: "Carries one copy of MTNR1B G (slightly higher fasting blood sugar)"
+        text: >-
+          One copy of G. In studies each copy of G raised fasting blood sugar by about 0.07 mmol/L on average, with
+          a slightly higher risk of type 2 diabetes (odds ratio about 1.16 in a study of Han Chinese in Shanghai).
+          The effect is very small.
+      hom_alt:
+        label: "Two copies of MTNR1B G (slightly higher fasting blood sugar)"
+        text: >-
+          Two copies of G: adding up per copy, fasting blood sugar is estimated to be about 0.14 mmol/L higher on
+          average, with a slightly higher risk of type 2 diabetes.
+          The effect is still very small; body weight and lifestyle matter much more.
+    effect: >-
+      Prokopenko 2009 (10 genome-wide studies, 36,610 Europeans): each copy of G raises fasting blood sugar by
+      0.07 mmol/L and lowers β-cell function (HOMA-B); type 2 diabetes odds ratio 1.09. Rönn 2009 (Southern Han
+      Chinese living in Shanghai, 1,165 type 2 diabetes cases, 1,105 controls): odds ratio 1.16, fasting blood
+      sugar 0.068 mmol/L higher per copy. MTNR1B encodes melatonin receptor 1B.
+    population: >-
+      G is about 43% in gnomAD East Asians (CHB 44%, CHS 39%) and about 28% in European populations.
+
+  - id: tcf7l2_rs7903146
+    title: "A type 2 diabetes risk site (TCF7L2; common in Europe, rare in East Asia)"
+    readings:
+      hom_ref:
+        label: "Does not carry the TCF7L2 risk allele (the usual state in East Asia)"
+        text: >-
+          Two copies of C. The T of rs7903146 is very common in Europeans (about 29%) and is one of the most
+          studied risk alleles for type 2 diabetes, but in East Asians it is only about 3%, so C/C is the usual
+          state in Han Chinese.
+          This does not mean your diabetes risk is low: in East Asians diabetes risk comes more from other sites
+          and from lifestyle.
+      het:
+        label: "Carries one copy of the TCF7L2 risk allele (raised risk of type 2 diabetes)"
+        text: >-
+          One copy of T. In a meta-analysis of East Asian studies each copy of T raised the risk of type 2 diabetes
+          by about 37% (odds ratio about 1.37).
+          It is uncommon in East Asians; keep a healthy weight, exercise regularly, and have your blood sugar
+          checked regularly.
+      hom_alt:
+        label: "Two copies of the TCF7L2 risk allele"
+        text: >-
+          Two copies of T. In a meta-analysis of several populations TT had about 1.8 times the risk of type 2
+          diabetes of CC (odds ratio).
+          This is very rare in East Asians (fewer than one in a thousand, estimated from the frequency); have your
+          blood sugar checked regularly.
+    effect: >-
+      Ding 2018 meta-analysis (28 studies, 56,628 people): odds ratio about 1.35 per copy of T, about 1.37 in the
+      East Asian subgroup (5 studies), about 1.81 for TT against CC. Luo 2009 East Asian meta-analysis: the TCF7L2
+      locus is significantly associated in East Asian populations, but because the risk allele is uncommon, it
+      contributes little to the total burden of diabetes in East Asia (population attributable risk 2–7%).
+    population: >-
+      T is about 2.7% in gnomAD East Asians (CHB 2.4%, CHS 2.9%) and about 29% in European populations.
+
+  - id: proc_k193del
+    title: "A venous blood clot risk variant of East Asian populations (protein C, PROC p.Lys193del)"
+    readings:
+      hom_ref:
+        label: "Does not carry PROC p.Lys193del"
+        text: >-
+          You do not have this venous blood clot risk variant, which is relatively common in Chinese people.
+          It cannot rule out a tendency to clots from other causes (such as other variants of protein C, protein S
+          or antithrombin, or acquired factors such as surgery or immobility).
+      het:
+        label: "Carries one copy of PROC p.Lys193del (raised risk of venous blood clots)"
+        text: >-
+          One copy of p.Lys193del: the anticlotting action of protein C is partly reduced (about 44% of normal in
+          laboratory tests). In Chinese case-control studies carriers had about 2.7 times (Wuhan) to 4.4 times
+          (Shanghai) the risk of venous blood clots of non-carriers; in the Shanghai study about seven in ten clot
+          patients carrying this kind of variant also had other risk factors.
+          Tell your doctor before surgery, long periods of immobility (long-haul flights, bed rest), pregnancy, or
+          taking medicines that contain oestrogen. This is not a clinical test; we recommend having it confirmed by
+          a clinical laboratory (protein C activity can be tested).
+      hom_alt:
+        label: "Two copies of PROC p.Lys193del"
+        text: >-
+          Two copies of p.Lys193del: very rare; the anticlotting activity of protein C may be clearly reduced. This
+          panel found no research data on homozygotes.
+          It must first be confirmed by a clinical laboratory; if it is real, discuss it with a haematologist.
+    effect: >-
+      Tang 2012 (Wuhan, 1,003 venous thrombosis cases, 1,031 controls): carrier rate 6.8% against 2.4%, adjusted
+      odds ratio 2.71 (1.68–4.36); the mutant protein C had 43.6% of normal anticoagulant activity in vitro, and
+      the authors called it the most common genetic risk factor for venous thrombosis in Chinese people found up
+      to then. Li 2023 (Shanghai, 490 cases, 410 controls): carrier rate 8.8% against 1.7%, adjusted odds ratio
+      4.37; about seven in ten carrier patients also had other genetic or acquired risk factors, and the authors
+      considered its independent effect limited, and larger when combined with other factors. Tsuda 2020 (seven
+      centres in five countries): found only in East and Southeast Asian populations, and not significantly
+      associated with venous thrombosis in the Japanese and Korean samples.
+    population: >-
+      gnomAD East Asian about 0.7% (CHB 0.5%, CHS 0.5%, Japanese 1.0%), 0 in European and African populations;
+      carriers were about 1.7–2.4% of the controls of the Chinese studies.
+    caveat: >-
+      Factor V Leiden and prothrombin G20210A are almost absent in East Asian populations; this variant and PROC
+      p.Arg189Trp are the most common inherited thrombosis risk variants in Chinese studies, but each is still
+      only one of many causes.
+
+  - id: proc_r189w
+    title: "A venous blood clot risk variant of East Asian populations (protein C, PROC p.Arg189Trp)"
+    readings:
+      hom_ref:
+        label: "Does not carry PROC p.Arg189Trp"
+        text: >-
+          You do not have this protein C deficiency variant, which is relatively common in Chinese people.
+          It cannot rule out a tendency to clots from other causes (such as other variants of protein C, protein S
+          or antithrombin, or acquired factors such as surgery or immobility).
+      het:
+        label: "Carries one copy of PROC p.Arg189Trp (raised risk of venous blood clots)"
+        text: >-
+          One copy of p.Arg189Trp, one of the most common variants behind protein C deficiency in Chinese people.
+          In case-control studies in Taiwan and Shanghai carriers had about 5–6 times the risk of venous blood
+          clots of non-carriers, but there were very few carriers among the controls, so the estimate is
+          imprecise; most patients also had other risk factors.
+          Tell your doctor before surgery, long periods of immobility (long-haul flights, bed rest), pregnancy, or
+          taking medicines that contain oestrogen. This is not a clinical test; we recommend having it confirmed by
+          a clinical laboratory (protein C activity can be tested).
+      hom_alt:
+        label: "Two copies of PROC p.Arg189Trp"
+        text: >-
+          Two copies of p.Arg189Trp: very rare; protein C activity may be clearly reduced. This panel found no
+          research data on homozygotes.
+          It must first be confirmed by a clinical laboratory; if it is real, discuss it with a haematologist.
+    effect: >-
+      Tsay 2004 (Taiwanese Chinese): R147W (the old numbering of p.Arg189Trp) was found in 43% of families with
+      inherited protein C deficiency and thrombosis; the carrier rate in healthy people was about 0.85%, the odds
+      ratio of thrombosis 5.1 (1.7–14.8); it is a type II (functional) deficiency, and the haplotypes suggest a
+      founder effect. Li 2023 (Shanghai, 490 venous thrombosis cases, 410 controls): carrier rate 5.5% against
+      0.7% (only 3 people among the controls), adjusted odds ratio 5.78; the authors considered its independent
+      effect smaller than that of rare PROC mutations, with the effects adding up when other risk factors are
+      present. Tsuda 2020: relatively common among ethnic Chinese and Malay patients with venous thrombosis in
+      Singapore, not seen in the European and Brazilian samples. That "R147W and p.Arg189Trp are the same
+      variant" is inferred from the difference in numbering (42 amino acids of signal peptide and propeptide
+      together); Li 2023 also cites Tsay 2004 for this variant.
+    population: >-
+      gnomAD East Asian about 0.9% (CHB 1.0%, CHS 1.0%), not seen in the Japanese sample, almost 0 in European and
+      African populations.
+    caveat: >-
+      Factor V Leiden and prothrombin G20210A are almost absent in East Asian populations; this variant and PROC
+      p.Lys193del are the most common inherited thrombosis risk variants in Chinese studies, but each is still
+      only one of many causes.
+
+  - id: arms2_a69s
+    title: "Risk of age-related macular degeneration (ARMS2 A69S)"
+    readings:
+      hom_ref:
+        label: "Does not carry ARMS2 69S"
+        text: >-
+          Two copies of 69Ala: this site does not add to the risk of age-related macular degeneration (AMD, a
+          disease of the "macula" at the centre of the retina that comes with age). Age and other genes still have
+          an effect.
+      het:
+        label: "Carries one copy of ARMS2 69S (raised risk of macular degeneration)"
+        text: >-
+          One copy of 69S. In a meta-analysis this type had about 2.4 times the AMD risk of the GG type (odds
+          ratio), and it is also associated with polypoidal choroidal vasculopathy (PCV, a related disease of the
+          blood vessels at the back of the eye).
+          An odds ratio is not one person's probability of disease. After age 50 you can have the back of your eye
+          examined regularly; if things look distorted or your central vision gets worse, see a doctor promptly.
+      hom_alt:
+        label: "Two copies of ARMS2 69S (clearly raised risk of macular degeneration)"
+        text: >-
+          Two copies of 69S. In a meta-analysis this type had about 7.5 times the AMD risk of the GG type (odds
+          ratio). This is a relative risk from population studies; it does not mean you will certainly get the
+          disease.
+          Have the back of your eye examined regularly after age 50, and see a doctor as early as possible if
+          things look distorted or your central vision gets worse.
+    effect: >-
+      Tong 2010 meta-analysis (including East Asian and European studies): odds ratio about 2.7 per copy of T
+      (Asian 2.69, European 2.79), about 2.35 and 7.51 for TG and TT against GG; T was about 39% in Asian
+      controls. Chen 2012 meta-analysis: rs10490924 is associated with polypoidal choroidal vasculopathy (odds
+      ratio 2.27 per copy), and the risk genotype with larger lesions, more vitreous haemorrhage and a poorer
+      response to treatment. Liang 2012 (ethnic Chinese in Hong Kong): associated with both wet AMD and PCV.
+      Variants of ARMS2 and the neighbouring HTRA1 are tightly correlated, and studies often treat them as one
+      locus (ARMS2/HTRA1).
+    population: >-
+      T is about 41% in gnomAD East Asians (CHB 43%, CHS 39%), higher than in European populations (about 22%);
+      estimated from the frequency, about 17% of East Asians are TT.
+
+  - id: psca_rs2294008
+    title: "Stomach cancer and duodenal ulcer (PSCA)"
+    readings:
+      hom_ref:
+        label: "PSCA C/C: the lower-risk type for stomach cancer, higher risk of duodenal ulcer"
+        text: >-
+          Two copies of C. In large Japanese studies C/C people had a higher risk of duodenal ulcer (about 1.8
+          times) and a lower risk of stomach cancer.
+          Both diseases are affected by many other factors; a single site has a limited effect.
+      het:
+        label: "PSCA C/T: intermediate"
+        text: >-
+          One C and one T: the risks of stomach cancer and of duodenal ulcer both lie between the two homozygous
+          types.
+          T is very common in the population, and it alone cannot tell whether one person will get the disease;
+          taking part in routine stomach cancer screening is enough.
+      hom_alt:
+        label: "PSCA T/T: higher risk of stomach cancer (especially the diffuse type)"
+        text: >-
+          Two copies of T. In Japanese and Korean studies (measured with a site almost completely linked to T) the
+          odds ratio of diffuse-type stomach cancer per risk allele was about 1.6–1.9, and in a study in southern
+          China people carrying T had an odds ratio of stomach cancer of about 1.4; the risk of duodenal ulcer, on
+          the other hand, is lower.
+          T is very common in the population, and it alone cannot tell whether one person will get the disease;
+          take part in routine stomach cancer screening (gastroscopy), and see a doctor promptly if you have
+          long-lasting stomach discomfort.
+    effect: >-
+      Sakamoto 2008 (a two-stage Japanese genome-wide study): the PSCA intronic site rs2976392 is associated with
+      diffuse-type stomach cancer (odds ratio 1.62 per risk allele, 1.90 for the same risk allele in a Korean
+      sample) and is almost completely linked to rs2294008 (r² = 0.995); the T of rs2294008 lowers the
+      transcriptional activity of the upstream fragment; the association with intestinal-type stomach cancer is
+      much weaker. Zeng 2011 (southern China, 460 cases, 549 controls): odds ratio 1.42 for carriers of T, and in
+      this Chinese group intestinal-type stomach cancer was also significant. Tanikawa 2012 (Japan, 7,035 duodenal
+      ulcer cases, 25,323 controls): C is associated with duodenal ulcer (odds ratio 1.84 under a recessive model)
+      and inversely associated with stomach cancer (odds ratio 0.79 per copy of C); T creates an upstream start
+      codon, which changes where the PSCA protein sits in the cell.
+    population: >-
+      T is about 35% in gnomAD East Asian genomes (about 50% in the exome data), about a quarter in 1000 Genomes
+      Han Chinese (CHB 25%, CHS 27%) and clearly higher in Japanese (about 63%); about 45% in European
+      populations.
+
+  - id: ccr5_delta32
+    title: "The HIV-related CCR5-Δ32 deletion (common in Europe, almost absent in East Asia)"
+    readings:
+      hom_ref:
+        label: "Does not carry CCR5-Δ32 (the usual state in East Asia)"
+        text: >-
+          This deletion, common in Europeans, is almost absent in East Asians, so this is the expected result; it
+          means you do not have this natural resistance to some HIV strains.
+          Measures to prevent HIV infection matter equally for everyone.
+      het:
+        label: "Carries one copy of CCR5-Δ32"
+        text: >-
+          One inactive copy of CCR5. In studies the proportion of heterozygotes among people with HIV was about 35%
+          lower than in the general population, suggesting possible partial protection, but it is far from enough
+          to rely on for preventing infection.
+          It is extremely rare in East Asians; we recommend having it confirmed by a clinical laboratory.
+      hom_alt:
+        label: "Two copies of CCR5-Δ32 (resistant to most HIV-1 strains)"
+        text: >-
+          Two copies of Δ32: there is no functional CCR5 on the cell surface. In studies the white blood cells of
+          this type were highly resistant to HIV-1 strains that need CCR5 to enter cells (the main strains in a new
+          infection), but there is no protection against strains that use other receptors, so the usual prevention
+          is still needed.
+          This almost never occurs in East Asians; it must first be confirmed by a clinical laboratory.
+    effect: >-
+      Samson 1996: the 32-base deletion in CCR5 causes a frameshift and a non-functional receptor, which does not
+      support infection by macrophage-tropic and dual-tropic HIV-1 strains; the allele frequency is 0.092 in white
+      Europeans, and the deletion was not seen in Black people from West and Central Africa or in Japanese people;
+      no homozygotes were found among people infected with HIV-1, and the proportion of heterozygotes was 35%
+      lower than in the general population; the white blood cells of homozygotes are highly resistant to
+      macrophage-tropic strains, and CCR5 is the main co-receptor of primary HIV-1 strains.
+    population: >-
+      gnomAD East Asian about 0.06%; not detected in the 1000 Genomes Han Chinese and Japanese samples; about 11%
+      in European populations.
+
+  # ------------------------------------------------------------------ hereditary / carrier
+  - id: hfe
+    title: "Hereditary haemochromatosis (HFE C282Y / H63D)"
+    readings:
+      wt/wt:
+        label: "Does not carry HFE C282Y or H63D"
+        text: >-
+          Both common HFE sites are the normal form.
+          Hereditary haemochromatosis is rare in Han Chinese and is mostly linked to genes other than HFE or to
+          other causes, which this entry cannot reflect.
+      wt/H63D:
+        label: "HFE H63D carrier"
+        text: >-
+          One copy of H63D. Carried alone, it generally does not cause iron overload; it is a common, benign state.
+      wt/C282Y:
+        label: "HFE C282Y carrier"
+        text: >-
+          One copy of C282Y. A single copy usually does not cause iron overload; this is carrier status for a
+          recessive disease.
+          C282Y is extremely rare in East Asians; we recommend having it confirmed by a clinical laboratory.
+      H63D/H63D:
+        label: "HFE H63D homozygous"
+        text: >-
+          Two copies of H63D: iron measures may be slightly high, but this rarely develops into iron overload that
+          matters clinically; at check-ups you can keep an eye on ferritin and transferrin saturation.
+      H63D/C282Y:
+        label: "HFE C282Y/H63D compound heterozygous"
+        text: >-
+          One copy each of C282Y and H63D: a few people develop mild iron overload, and the share who go on to an
+          iron-overload-related disease is very low.
+          C282Y is extremely rare in East Asians; we recommend having it confirmed by a clinical laboratory, having
+          ferritin and transferrin saturation checked, and discussing it with a doctor.
+      C282Y/C282Y:
+        label: "HFE C282Y homozygous (the hereditary haemochromatosis genotype)"
+        text: >-
+          Two copies of C282Y, the main genotype behind hereditary haemochromatosis in Northern European
+          populations. In a large cohort about 28% of male and about 1% of female homozygotes developed an
+          iron-overload-related disease; found early, it can be prevented effectively by treatment that removes
+          blood (venesection).
+          It is extremely rare in East Asians; first have it confirmed by a clinical laboratory, and discuss with a
+          doctor soon about having ferritin and transferrin saturation checked.
+    effect: >-
+      Feder 1996 discovered the HFE gene; 83% of Northern European haemochromatosis patients were C282Y
+      homozygotes. Allen 2008 (31,000 people of Northern European descent): among C282Y homozygotes,
+      iron-overload-related disease was seen in about 28% of men and about 1% of women; compound heterozygotes
+      very rarely fell ill. H63D alone has a very small effect.
+    population: >-
+      C282Y is almost absent in East Asian populations (gnomAD East Asian about 0.04%); H63D is about 2.7%
+      (CHB/CHS about 3%). In a survey of Han Chinese in Zhejiang about 4.6% carried H63D and C282Y was not seen;
+      C282Y was not found among ethnic Chinese haemochromatosis patients in Hong Kong either.
+    caveat: >-
+      When both sites are heterozygous, C282Y and H63D are assumed to be on different chromosomes (having both on
+      the same chromosome would need a rare haplotype). Iron overload in Han Chinese is mostly linked to causes
+      other than HFE, which this entry does not cover.
+
+  - id: serpina1
+    title: "α1-antitrypsin deficiency (SERPINA1 PI*Z / PI*S)"
+    readings:
+      M/M:
+        label: "Does not carry PI*S or PI*Z"
+        text: >-
+          Neither of the two most common deficiency variants is present.
+          α1-antitrypsin deficiency is rare in East Asians; deficiency caused by other, rare variants cannot be
+          detected by this entry.
+      M/S:
+        label: "PI*MS: S carrier"
+        text: >-
+          One copy of the S form: the α1-antitrypsin level is mildly reduced, generally with no effect on health.
+          It is very rare in East Asians; we recommend having it confirmed by a clinical laboratory.
+      M/Z:
+        label: "PI*MZ: Z carrier"
+        text: >-
+          One copy of the Z form: the blood α1-antitrypsin level is mildly to moderately reduced. Usually there are
+          no symptoms, but smoking may increase the risk of lung damage, so it is best not to smoke.
+          It is extremely rare in East Asians; we recommend having it confirmed by a clinical laboratory.
+      S/S:
+        text: >-
+          Two copies of the S form: the α1-antitrypsin level is moderately reduced, usually not enough to cause
+          disease.
+          It is extremely rare in East Asians; we recommend having it confirmed by a clinical laboratory.
+      S/Z:
+        label: "PI*SZ: α1-antitrypsin deficiency"
+        text: >-
+          One copy each of S and Z: the α1-antitrypsin level is clearly reduced, and smokers have a higher risk of
+          emphysema.
+          It is extremely rare in East Asians; first have it confirmed by a clinical laboratory, and discuss with a
+          doctor having your serum α1-antitrypsin level tested.
+      Z/Z:
+        label: "PI*ZZ: severe α1-antitrypsin deficiency"
+        text: >-
+          Two copies of the Z form, the typical genotype of severe α1-antitrypsin deficiency. It can lead to
+          early-onset emphysema and liver disease, and smoking markedly worsens the lung damage.
+          It almost never occurs in East Asians; it must first be confirmed by a clinical laboratory, and if it is
+          real, discuss it soon with a lung specialist or a liver specialist.
+    effect: >-
+      ATS/ERS 2003 standards: PI*ZZ is the main genotype of severe deficiency, SZ is moderate deficiency, and MZ
+      and MS are carrier states; smoking is the most important aggravating factor.
+    population: >-
+      Both variants are almost absent in East Asian populations (gnomAD East Asian <0.01% each); in European
+      populations Z is about 1–2% and S about 2–6%.
+    caveat: >-
+      When both sites are heterozygous, S/Z is assumed (having both on the same chromosome would need a rare
+      haplotype).
+
+  - id: gjb2_235delc
+    title: "Inherited deafness, GJB2 c.235delC (recessive)"
+    readings:
+      hom_ref:
+        label: "Does not carry GJB2 c.235delC"
+        text: >-
+          You do not have this variant, the most common inherited-deafness variant in Chinese people.
+          GJB2 has other pathogenic variants too (such as c.299_300delAT), which this entry does not read.
+      het:
+        label: "GJB2 c.235delC carrier (recessive inheritance)"
+        text: >-
+          One copy of c.235delC. GJB2-related deafness is autosomal recessive, and carriers usually hear normally.
+          If your partner also carries a pathogenic GJB2 variant, each child has a one in four chance of being born
+          deaf; when planning a pregnancy, you can consider having your partner tested and seeing a genetic
+          counsellor. First have this result confirmed by a clinical laboratory.
+      hom_alt:
+        label: "GJB2 c.235delC homozygous"
+        text: >-
+          Two copies of c.235delC, which usually cause severe to profound sensorineural deafness from birth.
+          If your hearing is normal, this result is more likely a testing error and must be confirmed by a clinical
+          laboratory.
+    effect: >-
+      c.235delC is a frameshift variant that truncates the protein. Dai 2009 sequenced 2,063 Chinese patients with
+      non-syndromic deafness: GJB2 mutations made up 17.9% of the mutant alleles, and c.235delC was the most
+      common of them (88% together with three others).
+    population: >-
+      About 0.9% in gnomAD East Asians (CHS 1.4%, CHB 0.5%); estimated from the frequency, about one in 55 East
+      Asians is a carrier; almost absent in European populations.
+
+  - id: gjb2_v37i
+    title: "Risk of mild to moderate hearing loss, GJB2 p.V37I"
+    readings:
+      hom_ref:
+        label: "Does not carry GJB2 p.V37I"
+        text: >-
+          You do not have this GJB2 variant, which is common in East Asian populations.
+      het:
+        label: "GJB2 p.V37I carrier (usually does not affect hearing)"
+        text: >-
+          One copy of p.V37I. A meta-analysis showed that being heterozygous for it alone does not increase the
+          risk of hearing loss.
+          If it occurs together with another pathogenic GJB2 variant (compound heterozygous), the risk goes up;
+          when planning a pregnancy this can serve as a reference for genetic counselling.
+      hom_alt:
+        label: "GJB2 p.V37I homozygous (raised risk of hearing loss, low penetrance)"
+        text: >-
+          Two copies of p.V37I. In studies homozygotes had about 7 times the risk of hearing loss of non-carriers,
+          mostly mild to moderate and possibly late in onset, but penetrance is low (about 17%), and many
+          homozygotes hear normally.
+          Have a standard hearing test once as a baseline, take care to avoid noise and drugs that can damage
+          hearing, and see an ear, nose and throat doctor if you have hearing problems.
+    effect: >-
+      Chai 2015 (three Han Chinese groups): p.V37I homozygotes made up 12.5% of people with mild to moderate
+      hearing loss and 0.32% of people with normal hearing, with an estimated penetrance of about 17%. Shen 2017
+      meta-analysis: OR about 7.1 for homozygotes and about 3.6 for compound heterozygotes with another
+      pathogenic GJB2 variant; heterozygosity alone does not raise the risk.
+    population: >-
+      Common in East Asian populations: about 7% in gnomAD East Asians (CHS 6.7%, CHB 3.9%); estimated from the
+      frequency, about one in 7 East Asians is a carrier and about 0.5% are homozygous; almost absent in European
+      populations.
+
+  - id: slc26a4_c919_2
+    title: "Inherited deafness, SLC26A4 c.919-2A>G (recessive)"
+    readings:
+      hom_ref:
+        label: "Does not carry SLC26A4 c.919-2A>G"
+        text: >-
+          You do not have this variant, the second most common inherited-deafness variant in Chinese people.
+          SLC26A4 has many other pathogenic variants, which this entry does not read.
+      het:
+        label: "SLC26A4 c.919-2A>G carrier (recessive inheritance)"
+        text: >-
+          One copy of c.919-2A>G. SLC26A4-related deafness (enlarged vestibular aqueduct syndrome) is autosomal
+          recessive, and carriers usually hear normally.
+          If your partner also carries a pathogenic SLC26A4 variant, a child has a one in four chance of being
+          affected; when planning a pregnancy, you can consider having your partner tested and seeing a genetic
+          counsellor. First have this result confirmed by a clinical laboratory.
+      hom_alt:
+        label: "SLC26A4 c.919-2A>G homozygous"
+        text: >-
+          Two copies of c.919-2A>G, which usually cause hearing loss linked to an enlarged vestibular aqueduct; it
+          may fluctuate or get worse after a blow to the head.
+          If your hearing is normal, the result needs to be confirmed by a clinical laboratory, and you should see
+          an ear, nose and throat doctor.
+    effect: >-
+      Dai 2008 (3,271 Chinese patients with moderate to severe sensorineural deafness): 12.5% carried at least one
+      copy of c.919-2A>G (4.8% homozygous), and the authors estimated that testing this one variant alone would
+      find the molecular cause for about 8–12% of Chinese patients with sensorineural deafness. The variant
+      destroys a splice acceptor site.
+    population: >-
+      About 0.5% in gnomAD East Asians; estimated from the frequency, about one in 90 East Asians is a carrier; it
+      varies clearly between regions and ethnic groups of China.
+
+  - id: mtrnr1_m1555
+    title: "Susceptibility to deafness from aminoglycoside drugs (mitochondrial MT-RNR1 m.1555A>G)"
+    readings:
+      hom_ref:
+        label: "MT-RNR1 m.1555A>G not detected"
+        text: >-
+          This variant was not detected in the mitochondrial 12S rRNA gene.
+          A heteroplasmic variant present in a very low share may not be detected.
+      het:
+        label: "Possible m.1555A>G heteroplasmy (needs confirming)"
+        text: >-
+          Part of the mitochondrial DNA was found to carry m.1555A>G (heteroplasmy). The share cannot be judged
+          reliably from this data, but even a share that is not high may raise the risk of deafness from
+          aminoglycoside drugs.
+          Have it confirmed by a clinical laboratory; until then, make a point of telling your doctor when you seek
+          care, and avoid aminoglycosides such as gentamicin, amikacin and streptomycin (except for
+          life-threatening infections).
+      hom_alt:
+        label: "MT-RNR1 m.1555A>G (high risk of deafness from aminoglycoside drugs)"
+        text: >-
+          Your mitochondrial DNA carries m.1555A>G. After aminoglycoside antibiotics such as gentamicin, amikacin,
+          streptomycin or tobramycin, permanent hearing loss may occur even at usual doses; the CPIC guideline
+          advises avoiding these drugs unless the infection is severe and there is no alternative.
+          Mitochondria are inherited from the mother, so your mother and your brothers and sisters very likely
+          carry it too; have it confirmed by a clinical laboratory, and make a point of mentioning this result
+          whenever you seek medical care.
+    effect: >-
+      Prezant 1993 found m.1555A>G in families with drug-induced deafness; it makes the mitochondrial ribosome more
+      like a bacterial ribosome and susceptible to aminoglycosides. The CPIC 2022 guideline lists m.1555A>G,
+      m.1494C>T and m.1095T>C as high-risk variants and recommends avoiding aminoglycosides.
+    population: >-
+      The frequency is low, but the consequences are serious, and it has been made one of the routine sites of
+      newborn genetic screening for deafness in China (for example Hao 2018, 140,000 newborns in Wuhan).
+    caveat: >-
+      Some VCFs (for example those of the public GIAB test samples) do not include mitochondrial chrM, and this
+      entry then shows as "cannot tell"; low-level heteroplasmy may not be detected. Other high-risk variants such as m.1494C>T and m.1095T>C are not read by this entry.
+
+  - id: g6pd_canton
+    title: "G6PD deficiency (favism): G6PD Canton"
+    readings:
+      hom_ref:
+        label: "Does not carry G6PD Canton"
+        text: >-
+          G6PD Canton was not detected, but G6PD deficiency is caused by many different variants, and this entry
+          cannot rule the deficiency out.
+          The most reliable test is G6PD enzyme activity.
+      het:
+        label: "Woman carrying one copy of G6PD Canton"
+        text: >-
+          Women have two X chromosomes. With one copy, G6PD activity may be close to normal or clearly deficient
+          (depending on random X inactivation); we recommend a G6PD enzyme activity test.
+          Until the result is clear, avoid eating broad beans (fava beans) and contact with mothballs
+          (naphthalene), and tell your doctor when you seek care or are given medicines (for example primaquine,
+          dapsone, rasburicase).
+      hom_alt:
+        label: "Two copies of G6PD Canton (G6PD deficiency)"
+        text: >-
+          Both X chromosomes carry the Canton variant, which usually means G6PD deficiency: eating broad beans,
+          contact with mothballs (naphthalene), or drugs such as primaquine, dapsone and rasburicase may trigger
+          acute haemolysis.
+          Confirm it with an enzyme activity test, and make a point of telling your doctor when you seek care.
+      hemi_alt:
+        label: "Man carrying G6PD Canton (G6PD deficiency)"
+        text: >-
+          Men have only one X chromosome, so carrying the Canton variant usually means G6PD deficiency (favism).
+          Most of the time there are no symptoms, but eating broad beans, contact with mothballs (naphthalene), some
+          infections, or drugs such as primaquine, dapsone and rasburicase may cause acute haemolysis.
+          Confirm it with a G6PD enzyme activity test, and make a point of telling your doctor when you seek care
+          or are given medicines.
+    effect: >-
+      Yan 2006 (4,704 people in Guangxi): G6PD deficiency in 7.43% of men; five variants, Kaiping, Canton, Gaohe,
+      Chinese-5 and Viangchan, made up 85% of the deficient alleles. The CPIC guideline holds that rasburicase
+      must not be used in people with G6PD deficiency.
+    population: >-
+      Found mainly in southern China and Southeast Asia: about 0.8% in gnomAD East Asians (CHB 0.6%); in Guangxi
+      and other southern regions G6PD deficiency in men can reach about 7%, and it is clearly lower in the north.
+    caveat: >-
+      Some data (for example the public GIAB test samples) have no chrX, and this entry then shows as "cannot
+      tell". Men are read as having one copy, which needs the sex to be recorded in the
+      sample registry. A negative result cannot rule out other G6PD variants.
+
+  - id: g6pd_kaiping
+    title: "G6PD deficiency (favism): G6PD Kaiping"
+    readings:
+      hom_ref:
+        label: "Does not carry G6PD Kaiping"
+        text: >-
+          G6PD Kaiping was not detected, but G6PD deficiency is caused by many different variants, and this entry
+          cannot rule the deficiency out.
+          The most reliable test is G6PD enzyme activity.
+      het:
+        label: "Woman carrying one copy of G6PD Kaiping"
+        text: >-
+          Women have two X chromosomes. With one copy, G6PD activity may be close to normal or clearly deficient
+          (depending on random X inactivation); we recommend a G6PD enzyme activity test.
+          Until the result is clear, avoid eating broad beans (fava beans) and contact with mothballs
+          (naphthalene), and tell your doctor when you seek care or are given medicines (for example primaquine,
+          dapsone, rasburicase).
+      hom_alt:
+        label: "Two copies of G6PD Kaiping (G6PD deficiency)"
+        text: >-
+          Both X chromosomes carry the Kaiping variant, which usually means G6PD deficiency: eating broad beans,
+          contact with mothballs (naphthalene), or drugs such as primaquine, dapsone and rasburicase may trigger
+          acute haemolysis.
+          Confirm it with an enzyme activity test, and make a point of telling your doctor when you seek care.
+      hemi_alt:
+        label: "Man carrying G6PD Kaiping (G6PD deficiency)"
+        text: >-
+          Men have only one X chromosome, so carrying the Kaiping variant usually means G6PD deficiency (favism).
+          Most of the time there are no symptoms, but eating broad beans, contact with mothballs (naphthalene), some
+          infections, or drugs such as primaquine, dapsone and rasburicase may cause acute haemolysis.
+          Confirm it with a G6PD enzyme activity test, and make a point of telling your doctor when you seek care
+          or are given medicines.
+    effect: >-
+      Yan 2006 (4,704 people in Guangxi): Kaiping is one of the most common G6PD deficiency variants there;
+      together with Canton and the others, five variants in all, it made up 85% of the deficient alleles. The CPIC
+      guideline holds that rasburicase must not be used in people with G6PD deficiency.
+    population: >-
+      Found mainly in southern China and Southeast Asia: about 0.5% in gnomAD East Asians (CHS 0.6%).
+    caveat: >-
+      Some data (for example the public GIAB test samples) have no chrX, and this entry then shows as "cannot
+      tell". Men are read as having one copy, which needs the sex to be recorded in the
+      sample registry. A negative result cannot rule out other G6PD variants.
+
+  - id: hbb_cd41_42
+    title: "β-thalassaemia, HBB CD41/42 (recessive)"
+    readings:
+      hom_ref:
+        label: "Does not carry β-thalassaemia CD41/42"
+        text: >-
+          This variant, the most common β-thalassaemia variant in Chinese people, was not detected; but
+          β-thalassaemia has other variants, which this entry does not read, and the more common α-thalassaemia is
+          mostly caused by large deletions, which this entry cannot see either: for those, see the α-thalassaemia
+          check made from the raw reads (in the carrier part of the report).
+          A full blood count (MCV, MCH) and haemoglobin electrophoresis are more reliable.
+      het:
+        label: "β-thalassaemia CD41/42 carrier"
+        text: >-
+          One copy of CD41/42. Carriers generally have no symptoms or only mild anaemia with small red blood cells
+          (low MCV and MCH), and do not need iron supplements unless they really are short of iron.
+          If your partner is also a β-thalassaemia carrier, a child has a one in four chance of having severe or
+          intermediate thalassaemia; when planning a pregnancy, both partners should be screened for thalassaemia
+          and see a genetic counsellor. First have this result confirmed by a clinical laboratory.
+      hom_alt:
+        label: "β-thalassaemia CD41/42 homozygous"
+        text: >-
+          Two copies of CD41/42, which usually cause severe β-thalassaemia that needs regular blood transfusions.
+          If you have no such medical history, this result is more likely a testing error and must be confirmed by
+          a clinical laboratory.
+    effect: >-
+      CD41/42 (-TTCT) is a frameshift variant that stops β-globin from being made (β⁰). Lai 2017 meta-analysis:
+      the β-thalassaemia carrier rate in mainland China is about 2.2%, falling from south to north, and the most
+      common β variant is CD41/42; Ko 1998: four variants, IVS-II-654, CD41/42, CD17 and -28, make up more than
+      nine in ten β-thalassaemia alleles in Chinese people.
+    population: >-
+      About 0.2% in gnomAD East Asians (CHS 0.5%), clearly higher in southern regions such as Guangdong and
+      Guangxi.
+
+  - id: hbb_ivs2_654
+    title: "β-thalassaemia, HBB IVS-II-654 (recessive)"
+    readings:
+      hom_ref:
+        label: "Does not carry β-thalassaemia IVS-II-654"
+        text: >-
+          This β-thalassaemia variant, common in Chinese people, was not detected; but β-thalassaemia has other
+          variants, which this entry does not read, and α-thalassaemia is mostly caused by large deletions, which
+          this entry cannot see either: for those, see the α-thalassaemia check made from the raw reads (in the
+          carrier part of the report).
+          A full blood count (MCV, MCH) and haemoglobin electrophoresis are more reliable.
+      het:
+        label: "β-thalassaemia IVS-II-654 carrier"
+        text: >-
+          One copy of IVS-II-654, which causes abnormal splicing and greatly reduces normal β-globin; carriers
+          generally have no symptoms or only mild anaemia with small red blood cells.
+          If your partner is also a β-thalassaemia carrier, a child has a one in four chance of having severe or
+          intermediate thalassaemia; when planning a pregnancy, both partners should be screened for thalassaemia
+          and see a genetic counsellor. First have this result confirmed by a clinical laboratory.
+      hom_alt:
+        label: "β-thalassaemia IVS-II-654 homozygous"
+        text: >-
+          Two copies of IVS-II-654, which usually cause severe or intermediate β-thalassaemia.
+          If you have no such medical history, this result is more likely a testing error and must be confirmed by
+          a clinical laboratory.
+    effect: >-
+      IVS-II-654 C>T creates an abnormal splice site in the intron, so that most β-globin mRNA is abnormal. Ko
+      1998: four variants, IVS-II-654, CD41/42, CD17 and -28, make up more than nine in ten β-thalassaemia alleles
+      in Chinese people; Lai 2017: the β-thalassaemia carrier rate in mainland China is about 2.2%.
+    population: >-
+      About 0.08% in gnomAD East Asians; one of the common β-thalassaemia variants in southern China.

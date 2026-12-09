@@ -122,7 +122,7 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
   "PharmCAT is a research tool and that they are using PharmCAT at their own risk."
 - **PGS Catalog**：Lambert et al., Nat Genet 2021;53:420 和 2024（doi:10.1038/s41588-024-01937-x），以及每个评分自己的论文。
   每个评分的许可读自权重文件头或元数据并存入数据湖；只限研究或学术用途的评分不收录（看自己的基因组不算研究）。
-  面板 `panels/prs.yaml` 里的 8 个评分各自的论文（PMID）也写在面板里。
+  面板 `panels/prs.yaml` 里的 17 个评分各自的论文（PMID）也写在面板里。
 - **GIAB**：Zook et al. 以及所用的 release（v4.2.1）。
 - **GIAB 基因组分层文件**：Dwarshuis, Kalra, McDaniel et al., The GIAB genomic stratifications resource for human reference
   genomes（bioRxiv 2023.10.27.563846）；所用的 release 是 v3.6。其中的片段重复来自 UCSC 的 genomicSuperDups，
@@ -206,6 +206,15 @@ OpenJDK（GPL-2.0 加 Classpath 例外）。它们作为独立程序运行，需
   仓库主分支在 2024 年 2 月把许可改成了 PolyForm Strict 1.0.0（只许个人和非商业使用，不许再分发和改动）。
   安装说明固定在 v1.0.2；本项目只把它当作独立程序调用，不导入它的代码；程序同样会读取你装的那份的 LICENSE 文件，
   并把许可名称和结果记在一起。
+
+罕见变异线索里的剪接预测调用下面这个，同样由你自己安装，本项目不附带、不修改它：
+
+- **SpliceAI 1.3.1**（Illumina）：预测一个变异会不会改变剪接。许可分两层，都对着原文核对过（2026-12-08）：
+  v1.3.1 这个版本的 LICENSE 和安装包的元数据写的是 GPLv3，没有单独提模型；仓库主分支后来把代码改成了 PolyForm Strict 1.0.0，
+  并写明训练好的模型按 CC BY-NC 4.0 提供，「供学术和非商业使用」，商业使用要向 Illumina 另行购买。
+  本项目按较严的那一层对待：只在自己的电脑上、对自己的基因组、非商业地运行；只把没有改动过的程序当作独立程序调用，
+  不导入它的代码，不附带、不再分发程序和模型，也不发布它打出的分数表。没有安装时这一步跳过，剪接保持「没有评估」。
+  Illumina 另外提供预先算好的全基因组分数表，需要注册且同样有非商业限制，本项目没有使用。
 
 母系和父系单倍群还会调用下面两个，同样由你自己安装，本项目不附带、不修改它们：
 

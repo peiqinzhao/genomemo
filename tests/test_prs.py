@@ -131,23 +131,32 @@ def test_percentile_is_a_mid_rank():
 
 def test_the_panel_in_git_follows_the_schema_and_the_brief():
     header, scores = panel.load_panel()
-    assert header["version"] and 6 <= len(scores) <= 10
-    assert len({s.pgs_id for s in scores}) == len(scores)
+    assert header["version"] and 6 <= len(scores) <= 24
+    assert len({s.pgs_id for s in scores}) == len(scores) and len({s.trait_en for s in scores}) == len(scores)
     assert {s.sex for s in scores} == {"any", "female", "male"}
     assert any(s.kind == "quantitative" for s in scores)
-    forbidden = ("educat", "cognit", "intellig", "depress", "schizo", "bipolar", "adhd", "autism", "behav", "personal")
+    forbidden = ("educat", "cognit", "intellig", "depress", "schizo", "bipolar", "adhd", "autism", "behav", "personal",
+                 # sensitive conditions are the owner's decision, never added here (adult-onset neurodegeneration)
+                 "alzheimer", "parkinson", "dementia", "amyotrophic", "huntington")  # fmt: skip
     assert not any(f in (s.trait_en + s.why).lower() for s in scores for f in forbidden)
+    groups = [s.group for s in scores]
+    assert groups == sorted(groups, key=panel.GROUPS.index) and [s.key for s in scores if s.group == "check"] == ["height"]
     for s in scores:
         e = s.evaluation
         assert e["ppm"].startswith("PPM") and e["pss"].startswith("PSS") and e["n"] > 0
         assert s.publication["pmid"] and s.evidence in panel.EVIDENCE
         if s.kind == "disease":
             assert e["metric"] in ("HR", "OR") and e["per_sd"]
+        if e.get("catalog_column"):  # the CI then comes from the paper, quoted in unit_note
+            assert e["ci_source"] == "paper" and all(f"{b:.2f}" in e["unit_note"] for b in e["ci"])
+    measured = {s.key for s in scores if s.measurement_zh}
+    assert {"hypertension", "obesity", "osteoporosis"} <= measured
 
 
 def _entry(**over):
     e = {
-        "key": "x", "pgs_id": "PGS999999", "pgs_name": "X", "trait_en": "X", "trait_zh": "某病", "kind": "disease",
+        "key": "x", "pgs_id": "PGS999999", "pgs_name": "X", "trait_en": "X", "trait_zh": "某病", "group": "cancer",
+        "kind": "disease",
         "sex": "any", "n_variants": 4, "why": "test", "evidence": "moderate", "unconfirmed": [],
         "publication": {"first_author": "Doe J", "year": 2020, "journal": "J", "pmid": 1, "doi": "10.0/x"},
         "development": {"method": "m", "gwas_ancestry": "a", "training": "t"},
@@ -172,6 +181,19 @@ def test_panel_schema_errors_are_caught():
             panel.parse_panel({"schema": 1, "version": "t", "scores": [bad]})
     with pytest.raises(panel.PanelError, match="duplicate"):
         panel.parse_panel({"schema": 1, "version": "t", "scores": [_entry(), _entry(key="y")]})
+    for bad in (_entry(group="lifestyle"), _entry(group="check"), _entry(measurement_zh=""),
+                _entry(**{"evaluation.catalog_column": "Odds"}),
+                _entry(kind="quantitative", **{"evaluation.metric": "R2", "evaluation.catalog_column": "Beta"}),
+                _entry(**{"evaluation.ci_source": "paper"}),  # only where the catalog's Beta column holds the ratio
+                _entry(**{"evaluation.metric": "OR", "evaluation.catalog_column": "Beta", "evaluation.ci": None,
+                          "evaluation.ci_source": "paper"}),
+                _entry(**{"evaluation.metric": "OR", "evaluation.catalog_column": "Beta", "evaluation.ci_source": "table"})):  # fmt: skip
+        with pytest.raises(panel.PanelError):
+            panel.parse_panel({"schema": 1, "version": "t", "scores": [bad]})
+    with pytest.raises(panel.PanelError, match="group by group"):  # the page and the stored position follow the file
+        panel.parse_panel({"schema": 1, "version": "t", "scores": [_entry(group="other"), _entry(key="y", pgs_id="PGS999998")]})
+    _, (s,) = panel.parse_panel({"schema": 1, "version": "t", "scores": [_entry(measurement_zh="血压")]})
+    assert s.measurement_zh == "血压" and s.group == "cancer"
 
 
 def test_licence_rule():
@@ -238,6 +260,31 @@ def test_validate_reads_the_numbers_back_from_the_downloaded_files(tmp_path):
     assert any("licence not usable" in p for p in problems)
 
 
+def test_validate_reads_an_odds_ratio_from_the_beta_column_only_when_told(tmp_path):
+    _downloaded(tmp_path)
+    (tmp_path / "PGS999999" / "PGS999999_metadata_performance_metrics.csv").write_text(
+        "PGS Performance Metric (PPM) ID,Evaluated Score,PGS Sample Set (PSS),Odds Ratio (OR),Beta,Other Metric(s)\n"
+        "PPM999999,PGS999999,PSS999999,,1.71261424270882,\n")  # fmt: skip
+    plain = {"evaluation.metric": "OR", "evaluation.estimate": 1.71, "evaluation.ci": None}
+    _, (s,) = panel.parse_panel({"schema": 1, "version": "t", "scores": [_entry(**plain)]})
+    assert any("has no OR" in p for p in panel.check_score(s, tmp_path)[0])  # never guessed from another column
+    _, (s,) = panel.parse_panel({"schema": 1, "version": "t", "scores": [_entry(**plain, **{"evaluation.catalog_column": "Beta"})]})
+    problems, notes = panel.check_score(s, tmp_path)
+    assert problems == [] and any("Beta column" in n for n in notes)
+    _, (s,) = panel.parse_panel({"schema": 1, "version": "t", "scores": [_entry(
+        **plain | {"evaluation.estimate": 1.8}, **{"evaluation.catalog_column": "Beta"})]})  # fmt: skip
+    assert any("OR panel 1.8" in p for p in panel.check_score(s, tmp_path)[0])
+    # the paper's interval: accepted only when unit_note quotes both bounds and the catalog still lists none
+    paper = plain | {"evaluation.ci": [1.67, 1.75], "evaluation.catalog_column": "Beta", "evaluation.ci_source": "paper"}
+    _, (s,) = panel.parse_panel({"schema": 1, "version": "t", "scores": [_entry(
+        **paper, **{"evaluation.unit_note": "paper, Table 2: OR 1.71 (95% CI 1.67-1.75)"})]})  # fmt: skip
+    problems, notes = panel.check_score(s, tmp_path)
+    assert problems == [] and any("from the paper" in n for n in notes)
+    _, (s,) = panel.parse_panel({"schema": 1, "version": "t", "scores": [_entry(
+        **paper, **{"evaluation.unit_note": "paper, Table 2: OR 1.71 (95% CI 1.66-1.75)"})]})  # fmt: skip
+    assert any("does not quote it" in p for p in panel.check_score(s, tmp_path)[0])
+
+
 def test_read_scoring_file_takes_the_harmonised_position_and_inferred_allele(tmp_path):
     rows = build.read_scoring_file(_downloaded(tmp_path))
     assert rows["pos"].to_list() == [110, 120, 130, 140]
@@ -247,6 +294,56 @@ def test_read_scoring_file_takes_the_harmonised_position_and_inferred_allele(tmp
                         "alt": ["G", "G"], "n_rec": [1, 2]}, schema_overrides={"n_rec": pl.UInt32})  # fmt: skip
     out = build.classify(rows, kgp)
     assert out["category"].to_list() == ["matched_same", "multi_record", "not_snv", "not_autosomal"]
+
+
+def test_a_study_caveat_follows_the_effect_size_in_both_languages():
+    from genomemo import i18n
+    from genomemo.prs import plain
+    eff = {"population_zh": "韩国人", "population": "Koreans", "design_zh": "队列内的病例对照", "design": "case-control within a cohort",
+           "n": 37185, "cases": 17073, "metric": "OR", "estimate": 1.71, "ci": [1.67, 1.75], "ppm": "PPM000001"}  # fmt: skip
+    score = {"trait_zh": "高血压", "trait_en": "Hypertension", "effect": eff}
+    without = plain._effect_text(score)
+    zh = plain._effect_text(score | {"effect": eff | {"caveat_zh": "对照只取了血压低于 120/80 的人。"}})
+    assert "PPM000001）。对照只取了血压低于 120/80 的人。1 个标准差" in zh and zh.replace("对照只取了血压低于 120/80 的人。", "") == without
+    with i18n.use_lang("en"):
+        en_eff = eff | {"population_zh": "Koreans", "design_zh": "case-control study within a cohort"}
+        en = plain._effect_text({"trait_zh": "Hypertension", "trait_en": "Hypertension",
+                                 "effect": en_eff | {"caveat_zh": "The controls had blood pressure below 120/80."}})  # fmt: skip
+        assert "PPM000001). The controls had blood pressure below 120/80. 1 standard deviation" in en
+        # a reference built before the English text was stored holds the Chinese only: nothing Chinese on an English page
+        old = plain._effect_text({"trait_zh": "Hypertension", "trait_en": "Hypertension",
+                                  "effect": en_eff | {"caveat_zh": "对照只取了血压低于 120/80 的人。"}})  # fmt: skip
+        assert not i18n.has_cjk(old) and "PPM000001). 1 standard deviation" in old
+
+
+def test_an_open_other_allele_is_settled_only_by_the_one_reference_record():
+    """The catalog inferred several other alleles ("C/T"): the 1000 Genomes record decides, on the plus strand only."""
+    def row(pos, ea, oa):
+        return {"row": pos, "rsid": f"rs{pos}", "chrom": "1", "pos": pos, "ea": ea, "oa": oa, "weight": 0.1, "f_file": None}
+    rows = pl.DataFrame([
+        row(10, "G", "A/T"),  # effect = ALT, the record's REF is among the inferred: settled
+        row(20, "A", "G/T"),  # effect = REF, the record's ALT is among the inferred: settled, sign -1
+        row(30, "G", "C/T"),  # the record's other base is not among the inferred
+        row(40, "C", "A/G"),  # the effect allele is neither REF nor ALT (as a file on the minus strand would be)
+        row(50, "G", "A/T"),  # two records at the position
+        row(60, "G", "A/T"),  # no record
+        row(70, "A", "T/G"),  # settles to A/T: palindromic, left to the frequency rule
+        row(80, "G", "A/TT"),  # not a list of single bases
+    ], schema_overrides={"pos": pl.Int64, "row": pl.Int32, "f_file": pl.Float64})  # fmt: skip
+    kgp = pl.DataFrame({"chrom": ["1"] * 6, "pos": [10, 20, 30, 40, 50, 70], "kgp_id": list("abcdeg"),
+                        "ref": ["A", "A", "A", "A", "A", "A"], "alt": ["G", "G", "G", "G", "G", "T"],
+                        "n_rec": [1, 1, 1, 1, 2, 1]}, schema_overrides={"n_rec": pl.UInt32})  # fmt: skip
+    out = build.classify(rows, kgp)
+    assert out["category"].to_list() == [
+        "matched_same", "matched_same", "other_allele_unresolved", "other_allele_unresolved", "multi_record",
+        "not_in_reference", "palindromic", "not_snv"]  # fmt: skip
+    assert out["sign"].to_list()[:2] == [1, -1]
+    assert out["oa"].to_list()[:2] == ["A", "G"]
+    assert out["oa_from_reference"].to_list() == [True, True, False, False, False, False, True, False]
+    # a row whose other allele the file gives is matched as before, and may still be a strand flip
+    plain = build.classify(pl.DataFrame([row(10, "C", "T")], schema_overrides={"pos": pl.Int64, "row": pl.Int32,
+                                                                              "f_file": pl.Float64}), kgp)  # fmt: skip
+    assert plain["category"].to_list() == ["matched_flip"] and plain["oa_from_reference"].to_list() == [False]
 
 
 # --- the reference and one sample, end to end on simulated people ----------------------------
@@ -306,9 +403,10 @@ def world():
                          "f_file": f})  # fmt: skip
     rows.append({"score": 0, "row": M, "rsid": "rsX", "chrom": "1", "pos": 999_999, "ea": "A", "oa": "G",
                  "weight": 0.01, "f_file": None})  # not in the reference  # fmt: skip
-    entries = [_entry(key="cad", pgs_id="PGS900001", n_variants=M + 1, trait_zh="冠心病"),
+    entries = [_entry(key="cad", pgs_id="PGS900001", n_variants=M + 1, trait_zh="冠心病", group="cardiometabolic"),
                _entry(key="breast", pgs_id="PGS900002", sex="female", n_variants=300, trait_zh="乳腺癌"),
                _entry(key="height", pgs_id="PGS900003", kind="quantitative", n_variants=M, trait_zh="身高（检验用）",
+                      group="check",
                       **{"evaluation.metric": "R2", "evaluation.estimate": 0.2, "evaluation.ci": None,
                          "evaluation.per_sd": False, "evaluation.cases": None})]  # fmt: skip
     entries[0]["context"] = {"kind": "lifetime_risk_by_quintile", "top": 16.0, "bottom": 6.0, "to_age": 80, "source": "t"}
@@ -334,7 +432,7 @@ def _independent_plink2(w):
     return score
 
 
-def _build_reference(root, w):
+def _build_reference(root, w, english=None):
     kgp = pl.DataFrame({"chrom": ["1"] * M, "pos": w["pos"].astype(np.int64), "kgp_id": [f"k{i}" for i in range(M)],
                         "ref": w["ref"], "alt": w["alt"], "n_rec": np.ones(M, dtype=np.uint32)})  # fmt: skip
     rows = build.classify(w["rows"], kgp)
@@ -348,7 +446,8 @@ def _build_reference(root, w):
             yield a, min(a + 128, len(br)), g[:, br[a : a + 128]]
 
     usable = [{"score": s, "licence": panel.DEFAULT_TERMS, "licence_source": "metadata", "licence_verdict": "default",
-               "citation": "Doe J et al.", "hm_date": "2026-01-01", "genome_build_original": "GRCh37"}
+               "citation": "Doe J et al.", "hm_date": "2026-01-01", "genome_build_original": "GRCh37",
+               **({"score_en": english[s.key]} if english else {})}
               for s in w["scores"]]  # fmt: skip
     out = build.assemble(rows, sites, usable, w["iids"], w["pops"], w["pcs"], blocks=blocks,
                          person=lambda br, i: g[i, br], plink2=_independent_plink2(w))  # fmt: skip
@@ -544,6 +643,10 @@ def test_plain_wording_never_says_normal():
     assert "正常" not in texts and "最高的 5%" in texts and "2.01" in texts and "PPM013072" in texts
     assert "500 位参考者" in out["hint_reason"] and "500 位东亚人" in out["reference"] and "近亲" in out["reference"]
     assert out["items"][1]["confidence"] == "unknown" and "90%" in out["items"][1]["text"]
+    # just under the threshold the share is not rounded up to it ("75% (at least 75% needed)")
+    near = prs_plain(base | {"scores": [s | {"status": "too_few_sites", "result": None,
+                                             "coverage": {"weight_share_assessed": 0.7496}}]})["items"][0]["text"]  # fmt: skip
+    assert "74.9%" in near and "75%（" not in near.split("至少")[0]
     low = prs_plain(base | {"scores": [s | {"result": {"percentile": 3.0, "z": -1.9}}]})
     assert "最低的 5%" in low["items"][0]["text"] and "正常" not in low["items"][0]["text"]
     # at the ends the wording counts people instead of printing "about 0%" or "about 100%"
@@ -559,3 +662,231 @@ def test_plain_wording_never_says_normal():
     assert "不是少做常规体检和筛查的理由" not in mid["text"]  # a mid-range score is not called low
     height = prs_plain(base | {"scores": [s | {"kind": "trait", "result": {"percentile": 0.2, "z": -2.6}}]})["items"][0]
     assert "筛查" not in height["text"]  # a low score for a trait such as height says nothing about screening
+
+
+def test_measured_traits_say_the_measurement_is_the_answer():
+    """Decision of 2026-12-08: a score of something a routine check measures says, at every percentile and in both
+    readings, that the measurement is the answer and a low score is no reason to skip it; never twice, never for
+    other scores."""
+    from genomemo.i18n import use_lang
+
+    base = {"sample": "X", "available": True, "reference": {"n": 500}, "min_weight_share": 0.75,
+            "ancestry": {"status": "ok", "share_eas": 0.99, "threshold": 0.8}, "scores": []}  # fmt: skip
+    eff = {"population_zh": "韩国人", "population": "Koreans", "design_zh": "队列内的病例对照",
+           "design": "case-control within a cohort", "n": 37185, "cases": 17073, "metric": "OR", "estimate": 1.71,
+           "ci": None, "ppm": "PPM022364"}  # fmt: skip
+    bp = {"key": "hypertension", "pgs_id": "P", "trait_zh": "高血压", "trait_en": "Hypertension", "group": "cardiometabolic",
+          "kind": "disease", "sex": "any", "evidence": "strong", "status": "ok", "context": None, "measurement": "血压",
+          "coverage": {"weight_share_assessed": 0.9}, "effect": eff}  # fmt: skip
+    ldl = bp | {"key": "ldl", "trait_zh": "LDL 胆固醇", "trait_en": "LDL cholesterol", "kind": "quantitative",
+                "measurement": "血脂（LDL 胆固醇）", "effect": eff | {"metric": "R2", "estimate": 0.072, "cases": None}}
+    plain = bp | {"key": "t2d", "trait_zh": "2 型糖尿病", "measurement": None}
+    zh_sentence, en_sentence = "测出来的数值才是答案", "the measured value is the answer"
+    for pct in (0.2, 3.0, 15.0, 50.0, 85.0, 97.0, 99.9):
+        for lang, sentence, skip in (("zh", zh_sentence, "评分低不是不去测量"), ("en", en_sentence, "A low score is no reason to skip")):
+            with use_lang(lang):
+                items = prs_plain(base | {"scores": [x | {"result": {"percentile": pct, "z": 0.1}}
+                                                     for x in (bp, ldl, plain)]})["items"]  # fmt: skip
+            m_bp, m_ldl, m_plain = items
+            for it in (m_bp, m_ldl):
+                assert it["text"].count(sentence) == 1 and it["short"].count(sentence) == 1
+                assert skip in it["text"] and skip in it["short"]
+            assert sentence not in m_plain["text"] and sentence not in m_plain["short"]
+            # the general "low score is no pass" line is not repeated next to the measurement sentence
+            assert "不是少做常规体检和筛查的理由" not in m_bp["text"] + m_ldl["text"]
+            assert "fewer routine check-ups" not in m_bp["text"] + m_ldl["text"]
+            assert ("研究" not in m_ldl["short"]) if lang == "zh" else ("In a study" not in m_ldl["short"])
+    with use_lang("zh"):
+        it = prs_plain(base | {"scores": [ldl | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]
+        assert "血脂（LDL 胆固醇）可以直接测量" in it["text"] and "约能解释 7% 的LDL 胆固醇差异" in it["text"]
+        assert "PGS Catalog 没有列出置信区间" in prs_plain(base | {"scores": [bp | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]["text"]
+    with use_lang("en"):
+        en_ldl = ldl | {"trait_zh": "LDL cholesterol", "measurement": "blood lipids (LDL cholesterol)"}
+        it = prs_plain(base | {"scores": [en_ldl | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]
+        assert "Blood lipids (LDL cholesterol) can be measured directly" in it["text"]
+        assert "of the differences in LDL cholesterol" in it["text"]  # an acronym keeps its capitals mid-sentence
+        assert it["group"] == "cardiometabolic"
+        # a reference built before the English text was stored holds only the Chinese measurement
+        old = prs_plain(base | {"scores": [ldl | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]
+        assert "This can be measured directly" in old["text"]
+
+
+# --- two languages ---------------------------------------------------------------------------
+
+
+def _strings(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(x, list | tuple):
+        for v in x:
+            yield from _strings(v)
+
+
+def _chinese(x) -> list[str]:
+    from genomemo.i18n import has_cjk
+
+    return [s for s in _strings(x) if has_cjk(s)]
+
+
+def _plain_inputs(english: bool):
+    """Every kind of input prs_plain words, with the trait and study in Chinese, or in English as `summarise` gives
+    them when the reader has chosen English."""
+    t2d, pop, design = ("Type 2 diabetes", "Han Chinese in Taiwan", "case-control study") if english else (
+        "2 型糖尿病", "台湾地区汉族", "病例对照")
+    base = {"sample": "X", "available": True, "reference": {"n": 500}, "min_weight_share": 0.75,
+            "ancestry": {"status": "ok", "share_eas": 0.99, "threshold": 0.8}, "scores": []}  # fmt: skip
+    s = {"key": "t2d", "pgs_id": "P", "trait_en": "Type 2 diabetes", "trait_zh": t2d, "kind": "disease", "sex": "any",
+         "evidence": "strong", "status": "ok", "coverage": {"weight_share_assessed": 0.9}, "context": None,
+         "result": {"percentile": 97.0, "z": 1.9},
+         "effect": {"population_zh": pop, "population": "Han Chinese (Taiwan)", "design_zh": design,
+                    "design": "case-control", "n": 54078, "cases": 2806, "metric": "OR", "estimate": 2.01,
+                    "ci": [1.93, 2.1], "ppm": "PPM013072"}}  # fmt: skip
+    hr = copy.deepcopy(s)
+    hr["effect"] |= {"metric": "HR", "estimate": 1.44, "ci": None, "cases": None}
+    height = copy.deepcopy(s) | {"key": "height", "kind": "quantitative", "trait_en": "Height",
+                                 "trait_zh": "Height (as a check)" if english else "身高（检验用）"}
+    height["effect"] |= {"metric": "R2", "estimate": 0.2}
+    ctx = {"kind": "lifetime_risk_by_quintile", "top": 15.9, "bottom": 5.8, "to_age": 80}
+    # something a routine check measures: a disease (hypertension) and a quantitative trait (LDL cholesterol)
+    bp = copy.deepcopy(s) | {"key": "hypertension", "group": "cardiometabolic", "trait_en": "Hypertension",
+                             "trait_zh": "Hypertension" if english else "高血压",
+                             "measurement": "blood pressure" if english else "血压"}  # fmt: skip
+    ldl = copy.deepcopy(height) | {"key": "ldl", "group": "cardiometabolic", "trait_en": "LDL cholesterol",
+                                   "trait_zh": "LDL cholesterol" if english else "LDL 胆固醇",
+                                   "measurement": "blood lipids (LDL cholesterol)" if english else "血脂（LDL 胆固醇）"}
+    out = []
+    for pct in (0.01, 0.2, 3.0, 10.0, 21.0, 50.0, 80.0, 95.0, 99.4, 99.97):
+        for sc in (s, hr, height, copy.deepcopy(s) | {"effect": None}, hr | {"context": ctx}, bp, ldl):
+            for n in (500, None):
+                out.append(base | {"reference": {"n": n}, "scores": [sc | {"result": {"percentile": pct, "z": 0.1}}]})
+    for st in ("no_callable", "sex_unknown", "too_few_sites", "reference_mismatch", "other", "not_applicable"):
+        for anc in ({}, {"status": None}, {"status": "ok", "share_eas": 0.4, "threshold": 0.8}, {"status": "failed"}):
+            for sex in ("female", "male"):
+                sc = copy.deepcopy(s) | {"status": st, "sex": sex, "result": None,
+                                         "coverage": {"weight_share_assessed": 0.3}}  # fmt: skip
+                out.append(base | {"ancestry": anc, "scores": [sc]})
+    out += [{"available": False, "reason": "reference_missing", "sample": "X"},
+            {"available": False, "reason": "not_run", "sample": "X"}]
+    return out
+
+
+def test_plain_wording_in_chinese_is_the_same_with_and_without_a_language_set(monkeypatch):
+    from genomemo.i18n import use_lang
+
+    monkeypatch.delenv("GENOMEMO_LANG", raising=False)
+    inputs = _plain_inputs(english=False)
+    plain = [prs_plain(copy.deepcopy(a)) for a in inputs]
+    with use_lang("zh"):
+        assert plain == [prs_plain(copy.deepcopy(a)) for a in inputs]
+    assert "身高评分" in plain[4]["items"][0]["text"]  # the Chinese name is cut at its full-width bracket
+
+
+def test_plain_wording_in_english_has_no_chinese():
+    from genomemo.i18n import use_lang
+
+    with use_lang("en"):
+        english = [prs_plain(copy.deepcopy(a)) for a in _plain_inputs(english=True)]
+        # a reference built before the English text was stored: the panel's own English fields stand in
+        fallback = [prs_plain(copy.deepcopy(a)) for a in _plain_inputs(english=False)]
+    assert _chinese(english) == [] and _chinese(fallback) == []
+    first = english[0]["items"][0]
+    assert first["title"] == "Type 2 diabetes"
+    assert first["text"].startswith("Type 2 diabetes: the score is lower than all 500 reference people, in the bottom 5%")
+    assert "In a study of Han Chinese in Taiwan (case-control study; 54,078 people, including 2,806 patients)" in first["text"]
+    height = next(i for a in english for i in a.get("items", []) if i["id"] == "height")
+    assert height["text"].startswith("Height: the score is")  # the English name is cut at " (", never re-cased
+    assert fallback[0]["items"][0]["title"] == "Type 2 diabetes"
+    assert "In a study of Han Chinese (Taiwan) (case-control;" in fallback[0]["items"][0]["text"]
+
+
+def test_prs_panel_in_english(tmp_path):
+    import yaml
+
+    from genomemo.i18n import use_lang
+
+    p = tmp_path / "prs.yaml"
+    p.write_text(yaml.safe_dump({"schema": 1, "version": "t", "catalog_release": "r",
+                                 "scores": [_entry(key="a", pgs_id="PGS900001"), _entry(key="b", pgs_id="PGS900002")]},
+                                allow_unicode=True))  # fmt: skip
+    assert panel.load_panel(p, lang="en")[1][0].trait_zh == "某病" and panel.english_scores(p) is None
+    (tmp_path / "en").mkdir()
+    (tmp_path / "en" / "prs.yaml").write_text(
+        "scores:\n  - key: b\n    trait_zh: Some disease\n    evaluation: {population_zh: Some people, design_zh: cohort}\n"
+        "  - key: a\n    trait_zh: Disease A\n    evaluation: {estimate: 9.9}\n")  # fmt: skip
+    _, en = panel.load_panel(p, lang="en")
+    by = {s.key: s for s in en}
+    assert by["b"].trait_zh == "Some disease" and by["b"].evaluation["population_zh"] == "Some people"
+    assert by["a"].trait_zh == "Disease A" and by["a"].evaluation["population_zh"] == "某人群"  # missing: Chinese
+    assert by["a"].evaluation["estimate"] == 1.5  # not text: never taken from the English file
+    assert panel.load_panel(p, lang="zh")[1][0].trait_zh == "某病"
+    with use_lang("en"):
+        assert panel.load_panel(p)[1][1].trait_zh == "Some disease"
+    assert set(panel.english_scores(p)) == {"a", "b"}
+    (tmp_path / "en" / "prs.yaml").write_text("scores:\n  - key: c\n    trait_zh: New\n")
+    with pytest.raises(panel.PanelError, match=r"\[c\]: not in the Chinese file"):
+        panel.load_panel(p, lang="en")
+    assert len(panel.load_panel(p, lang="zh")[1]) == 2
+    assert any("not in the Chinese file" in x for x in panel.validate(p, root=tmp_path / "none")["problems"])
+
+
+def test_shipped_english_prs_panel_is_complete():
+    from genomemo.i18n import panel_problems
+
+    assert panel_problems(panel.PANEL_PATH) == []
+
+
+def test_scores_read_back_in_either_language(tmp_path, monkeypatch, world):
+    import dataclasses
+
+    from genomemo.i18n import use_lang
+
+    english = {s.key: dataclasses.replace(s, trait_zh={"cad": "Coronary heart disease", "breast": "Breast cancer",
+                                                       "height": "Height (as a check)"}[s.key],
+                                          evaluation=s.evaluation | {"population_zh": "Some people",
+                                                                     "design_zh": "cohort"})
+               for s in world["scores"]}  # fmt: skip
+    root = synthetic_lake.use(tmp_path, monkeypatch)
+    (root / "lake").mkdir()
+    out = _build_reference(root, world, english)
+    chs = np.clip(world["base"] + SHIFT["CHS"] * world["direction"], 0.03, 0.97)
+    person = np.random.default_rng(11).binomial(2, chs).astype(np.int8)
+    con = duckdb.connect()
+    _write_sample(con, root / "lake", "F1", person, world, int(world["pos"].max()) + 10)
+    (root / "samples.toml").write_text('[F1]\nvcf = "raw/F1.vcf.gz"\nsex = "female"\n')
+    ancestry_run.write_row("F1", {"status": "ok", "share_eas": 0.99, "pc1": -0.005, "pc2": 0.0})
+    run.run_sample("F1")
+
+    con = db.connect()
+    zh = run.summarise(con, "F1")
+    with use_lang("zh"):
+        assert run.summarise(con, "F1") == zh
+    assert [s["trait_zh"] for s in zh["scores"]] == ["冠心病", "乳腺癌", "身高（检验用）"]
+    assert zh["scores"][0]["effect"]["population_zh"] == "某人群"
+    with use_lang("en"):
+        en = run.summarise(con, "F1")
+        plain = prs_plain(en)
+    assert [s["trait_zh"] for s in en["scores"]] == ["Coronary heart disease", "Breast cancer", "Height (as a check)"]
+    assert en["scores"][0]["effect"]["population_zh"] == "Some people"
+    assert {k: v for k, v in en.items() if k != "scores"} == {k: v for k, v in zh.items() if k != "scores"}
+    assert [s["result"] for s in en["scores"]] == [s["result"] for s in zh["scores"]]
+    assert _chinese(plain) == []
+    assert "In a study of Some people (cohort;" in plain["items"][0]["text"]
+
+    # a build without the English file stores a string column of nulls; one from before has no column at all
+    usable = [{"score": s} for s in world["scores"]]
+    for rows in ([{**r, "panel_json_en": None} for r in out["score_rows"]],
+                 [{k: v for k, v in r.items() if k != "panel_json_en"} for r in out["score_rows"]]):
+        build.write_tables(out["sites"], out["weights"], usable, rows)
+        con = db.connect()
+        types = dict(con.execute("SELECT column_name, column_type FROM (DESCRIBE prs_scores)").fetchall())
+        assert types.get("panel_json_en", "VARCHAR") == "VARCHAR"
+        with use_lang("en"):
+            old = run.summarise(con, "F1")
+            plain = prs_plain(old)
+        assert old["scores"][0]["trait_zh"] == "冠心病"
+        assert _chinese(plain) == []  # the panel's own English fields stand in
+        assert run.summarise(con, "F1") == zh

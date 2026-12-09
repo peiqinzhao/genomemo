@@ -493,6 +493,29 @@ select {
   border-color: var(--line);
 }
 
+/* language switch: a text button the size of the icon buttons beside it */
+.lang-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lang-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
 .main {
   flex: 1;
   padding: 28px 28px 40px;
@@ -5195,6 +5218,52 @@ a.gene-sym:hover {
   font-size: 14px;
 }
 
+/* Group headings (cardiometabolic / cancer / other / pipeline check): in the charts a label and a rule above the
+   group's rows, in the tables a heading row, in the conclusions a small heading above the group's items. */
+.prs-group-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  fill: var(--text-2);
+}
+
+.prs-group-rule {
+  stroke: var(--line-strong);
+  stroke-width: 1px;
+}
+
+.prs-group + .prs-group {
+  margin-top: 18px;
+}
+
+.prs-group-title {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.prs-table .prs-group-row th {
+  padding-top: 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  text-align: left;
+  background: transparent;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.prs-cover-group {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.prs-cover-group:first-child {
+  margin-top: 0;
+}
+
 .prs-deciles {
   white-space: nowrap;
   font-size: 12px;
@@ -5260,6 +5329,17 @@ a.gene-sym:hover {
   text-align: right;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+
+.r-prs-group + .r-prs-group {
+  margin-top: 12px;
+}
+
+.r-prs-group-title {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-2);
 }
 
 .r-prs-list {
@@ -5415,6 +5495,20 @@ a.gene-sym:hover {
 
 .carrier-genes td {
   vertical-align: top;
+}
+
+/* The English headers are longer than the Chinese ones: they wrap, so that the last column stays in view. */
+.carrier-genes th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.carrier-genes th.num {
+  min-width: 96px;
+}
+
+.carrier-genes td:nth-child(2) {
+  min-width: 200px;
 }
 
 .carrier-genes .carrier-note {

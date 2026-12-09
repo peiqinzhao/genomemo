@@ -63,7 +63,7 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
 src/genomemo/     config.py db.py genotype.py rsid.py queries.py screen.py candidates.py fetch.py
                      api.py cli.py report.py tools.py mcp_server.py chat.py vcftools.py mito.py phasing.py sv_leads.py
                      carrier.py carrier_plain.py
-                     ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, freq, alphamissense)
+                     ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, freq, alphamissense, splice)
                      pgx/  traits/  ancestry/  prs/  reads/ (analyses that go back to the CRAM)
 panels/              curated, sample-independent, in git: traits.yaml, plain_language.yaml, prs.yaml, repeats.yaml,
                      carrier_screening.yaml
@@ -95,6 +95,10 @@ or newer (`GENOMEMO_WHATSHAP`; MIT; tested with 2.8; `GENOMEMO_PHASE_JOBS` chrom
 is skipped with a message; its result stays not called.
 The haplogroup tools are found the same way: Haplogrep 3 (`GENOMEMO_HAPLOGREP`; MIT; runs on PharmCAT's Java) and
 Yleaf 4.1.7 (`GENOMEMO_YLEAF`, its Python `GENOMEMO_YLEAF_PYTHON`; GPL-3.0, run as a separate program only).
+The splice predictions use SpliceAI 1.3.1 in its own environment (`GENOMEMO_SPLICEAI`, then `data/tools/spliceai/`, then
+PATH; `GENOMEMO_SPLICE_JOBS` processes): that release's code is GPLv3, the trained models are CC BY-NC 4.0 (personal,
+non-commercial use; the main branch is PolyForm Strict). Run unmodified as a separate program only; neither the program,
+the models nor a table of its scores is ever redistributed.
 
 ## Commands
 
@@ -123,6 +127,9 @@ uv run genomemo ingest sv-reference          once: ClinGen regions and SV freque
 uv run genomemo ingest sv <id>               the provider's SV and CNV VCFs (`sv_vcf`, `cnv_vcf` in samples.toml)
                                              -> sv, cnv_ref_segments, sv_genes, sv_regions; import only, no interpretation
 uv run genomemo ingest csq-all               every transcript's coding consequence -> csq_all (for candidates)
+uv run genomemo ingest splice                SpliceAI, run on this machine, on the rare alleles carried near an exon boundary of a
+                                             disease gene -> splice_pred (after `ingest freq`, before `candidates run`; skipped
+                                             with a message when SpliceAI is not installed)
 uv run genomemo screen [-s <id>]             ClinVar clinical screen -> findings
 uv run genomemo candidates run <id>          rare damaging variants ClinVar does not classify -> candidates
 uv run genomemo carrier run <id>             carrier status gene by gene for the ACMG carrier-screening list -> carrier_screen
@@ -368,7 +375,7 @@ Run `uv run genomemo tables` for the live list. Core tables:
     unprompted. The LRRK2 entries are population statements (odds ratio about 2, most carriers never develop the
     disease, nothing to do about it without symptoms), never a personal probability.
   - The ABO group and FUT2 secretor status (category `blood_type`) are inferred from three and two sites: never a
-    blood-type test, never for transfusion or pregnancy care (every reading says so). Subtypes (A2, weak
+    blood-type test, never for transfusion or pregnancy care (every ABO reading and the FUT2 caveat say so). Subtypes (A2, weak
     alleles), hybrid alleles, O alleles without c.261delG and the Rh group cannot be seen.
   - After any panel edit `genomemo traits validate` must pass (REF vs FASTA, rsID vs stored allele;
     palindromic sites are listed for a hand check). The GRCh38 reference allele is sometimes
@@ -442,7 +449,26 @@ Run `uv run genomemo tables` for the live list. Core tables:
   measured in the docstring: about two in three rare trusted alleles there are artefacts of read placement, which
   neither the quality rule nor a trio catches) live in the docstring of `candidates.py`; change them there with a test in
   `tests/test_candidates.py`. Not assessed: inframe indels, deep intronic and regulatory variants,
-  splicing beyond the two bases at each exon end, and chrM (no frequency data; see `mito`).
+  splicing beyond what `splice_pred` reads (next bullet; all of it beyond the two bases at each exon end when that
+  table is missing), and chrM (no frequency data; see `mito`).
+- `splice_pred` (`genomemo ingest splice`; sample-independent, one row per allele and canonical transcript): SpliceAI
+  1.3.1 run locally (raw scores, window 50) on the alleles some sample carries in a disease gene at 1% or less.
+  - Scope: scored and read are `region` donor_region, acceptor_region, intron_near (intronic, up to 50 bases from an
+    exon) and exon (coding bases). Never scored, never assessed: intron_far, exon_noncoding (UTRs), single_exon,
+    outside_transcript. The canonical +-1, 2 stay with the loss-of-function rule. Readers filter with
+    `ingest.splice.scope_sql`.
+  - `status` scored | not_scored (`not_scored_reason`). No row and not_scored are "not assessed"; a score below 0.2 is
+    "no predicted effect", never "splicing is normal": against laboratory splicing assays it found 74% of the real
+    changes in scope in one collection and 38% in another, and 41% of those inside an exon away from the boundary.
+  - The leads read it as `kind` splice: `ds_max` of 0.2 or more (the ClinGen SVI cut-off), capped at tier look, an
+    insertion or deletion one level lower (`splice_indel`, precautionary). An allele that is already a loss-of-function
+    or missense row keeps that kind. `candidates` rows carry `splice_score`, `splice_change`, `splice_region`; the
+    run's `details.splice` says whether it was assessed and counts every rare allele by where it falls
+    (`n_in_scope`, `not_assessed_by_region`).
+  - A healthy person has 10 to 18 such predictions at 1% or less (six genomes); most flagged alleles are expected to
+    be benign. Every splice row is 仅是线索, and only an RNA test or a clinical laboratory can confirm it.
+  - Rules, validation (laboratory splicing assays of two papers, ClinVar, six genomes) and cost are in the docstrings
+    of `ingest/splice.py` and `candidates.py`: quote the numbers from there. No genome here has an RNA test.
 - `carrier_screen` (one row per sample and gene; `genomemo carrier run <id>`, last analysis step of the pipeline): carrier
   status for the 113 genes of `panels/carrier_screening.yaml`, the ACMG Tier 3 list (Gregg et al. 2021, PMID 34285390:
   97 autosomal recessive, 16 X-linked; read from the PubMed Central full text, twice, by two routes that agree).
@@ -515,14 +541,25 @@ Run `uv run genomemo tables` for the live list. Core tables:
     calls, families, two aligners, mixtures) are in the docstring of `ancestry/haplogroups.py`: quote the numbers
     from there. Not covered: Y deletions, Y-STRs. Heteroplasmy and mitochondrial disease variants are in `mito`.
 - `prs` (per sample), with the reference `prs_scores`, `prs_sites`, `prs_weights` and the genotypes in
-  `data/lake/_prs/` (`genomemo prs build`: about 80 s and 2.6 GB RAM; `run` takes about 3 min and 1 GB).
-  - Scores are PGS Catalog files harmonised to GRCh38, listed in `panels/prs.yaml` (8 scores) with their East
+  `data/lake/_prs/` (`genomemo prs build`: about 1.5 min and 2.5 GB RAM; `run` takes 3 to 3.5 min and 1.9 GB).
+  - Scores are PGS Catalog files harmonised to GRCh38, listed in `panels/prs.yaml` (17 scores, shown in the groups
+    cardiometabolic, cancer and other, plus height as the pipeline check) with their East
     Asian performance metric (PPM id) and an evidence grade. Choice rules are in the file: developed or evaluated
     in East Asians, one per condition, no behaviour, cognition or psychiatric traits, and licence terms that allow
     personal use (read from the header or metadata; research-only scores are left out). `genomemo prs validate` checks
     every number against the downloaded metadata.
+  - A new score needs grade strong or moderate and at least 75% of its weight matched on the reference. Adult-onset
+    neurodegeneration (Alzheimer's disease and the like) is not added without the owner's decision. What was
+    considered and left out, with the reason, is in ROADMAP.md.
+  - A score of something a routine check measures (`measurement_zh`: blood pressure, body weight, bone density) says
+    in every reading that the measured value is the answer, the score only an inherited tendency, and a low score no
+    reason to skip the measurement. `evaluation.caveat_zh` is a sentence shown right after the effect size when the
+    study's design makes its number read too large (hypertension: controls below 120/80 only).
   - SNVs on autosomes only, matched to 1000 Genomes by (chrom, pos, ref, alt). A palindromic SNP is kept only when
-    the file gives an Asian frequency that agrees with the reference on the minor allele (both MAF <= 0.4).
+    the file gives an Asian frequency that agrees with the reference on the minor allele (both MAF <= 0.4). A row
+    whose other allele the file leaves open between several bases takes it from the one 1000 Genomes record at the
+    position, on the plus strand only (measured in the docstring of `prs/model.py`); a file that gives no other
+    allele at all is not matched.
   - The sample is scored on genotype-known sites only (`genotype_sites_from`, confident calls and callable
     reference), and the reference people on exactly those sites. Below 75% of a score's absolute weight the status
     is `too_few_sites` and no number is given.
@@ -530,7 +567,10 @@ Run `uv run genomemo tables` for the live list. Core tables:
     ancestry PC1/PC2. Two is a measured choice, not a storage limit: by two held-out tests of different design,
     run before and after the relatives were taken out, more components never predicted a held-out person's score
     better, and what is left between the five reference groups (adjusted range 0.09-0.36 SD) is the size chance
-    gives with about 100 people per group. The build stores that chance level beside the observed range
+    gives with about 100 people per group. Both tests covered the first eight scores; the nine added later went
+    through the comparison with chance only (adjusted range 0.06-0.39 SD over all 17; one, the seven-site stomach
+    cancer score, lies just above the 95th percentile of chance, which is what chance gives among 17). The build
+    stores that chance level beside the observed range
     (`pop_mean_range_chance`, `pop_mean_range_p_adjusted` in the `sources` row `prs_ref`): quote both from there,
     and the test numbers from the docstring of `prs/model.py`.
   - Wording for the reference people: "no close relatives among them" (first cousins or closer, by the genomes),
@@ -559,6 +599,7 @@ npm run dev                              http://127.0.0.1:5173, proxies /api to 
 npm run shots                            headless Chrome over every page; fails on console errors,
                                          outbound requests or unexpected API errors
 npm run demo-shots                       README images into docs/screenshots/, from a public GIAB sample only
+                                         (`-- --lang en` writes the English set to docs/screenshots/en/)
 npm run chat-e2e                         real browser test of the chat page. Spends money (two
                                          questions + one note, about 0.3 USD); test samples only
 ```
@@ -568,9 +609,9 @@ npm run chat-e2e                         real browser test of the chat page. Spe
   demo images in `docs/screenshots/`, made by `npm run demo-shots`: a public GIAB sample only (the script refuses
   any other), no picture that shows WBBC or PharmGKB guideline text (the script checks), and a person looks at
   every image before it is committed.
-- Chinese labels and the translation of API enums and `screen.py` reason strings live in
-  `web/src/lib/labels.ts`. A new tier, status, pattern or reason wording needs an entry there
-  (unknown values fall back to the English original).
+- Labels and the translation of API enums and `screen.py` reason strings live in
+  `web/src/lib/labels.ts`, in both languages (next section). A new tier, status, pattern or reason wording needs
+  an entry there (unknown values fall back to the English original).
 - Unknown / not callable is drawn hatched + dashed + "?"; hom_ref solid + "=". Green never means
   "all clear". An empty result reads "nothing found in what could be assessed", never "healthy".
 - Pages: 报告 `/`, 临床发现 (with 携带者筛查 at `#carrier` and 线粒体 DNA at `#mito`), 罕见变异线索 `/leads` (with 大片段变化 at `#sv`), 用药, 性状, 祖源 `/ancestry` (with 母系和父系), 多基因评分 `/prs`, 基因 and 位点 lookups,
@@ -582,6 +623,42 @@ npm run chat-e2e                         real browser test of the chat page. Spe
 - Restart `genomemo serve` after the first build (web/dist is mounted at start-up).
 - The API refuses requests whose Host header is not this machine (DNS-rebinding guard;
   `GENOMEMO_ALLOWED_HOSTS` adds names), and the chat endpoints refuse cross-site Origins.
+
+## Two languages (Chinese and English)
+
+Everything a reader sees exists in Chinese and in English: pages, the report, the panels, the stored trait text.
+Chinese is the source; the English says the same thing with the same numbers and the same caution, and where the two
+differ the Chinese is right. The English was written and read against the Chinese by the assistant, pair by pair; no
+translator or clinician has reviewed it, and the README says so. A new text is never pasted from a translation
+tool unread.
+
+- Backend: `T("中文", "English")` from `genomemo.i18n`, both versions side by side where the text is used. The
+  language is set per request by `LangMiddleware` (header `X-Genomemo-Lang`, then `?lang=`; default `GENOMEMO_LANG`,
+  else zh). A module-level table holds `(zh, en)` pairs and is resolved with `T(*TABLE[key])` when used, never at
+  import. `plural(n, one, many)` for English counts; `keep(...)` marks a text that is deliberately the same in
+  both languages (a regex class, a prompt written for the model).
+- Frontend: `t("中文", "English")` from `web/src/lib/i18n.ts`. The language is fixed for a page load (the stored
+  choice, then `?lang=`, then the browser's language); the header button stores the choice and reloads, and every
+  API request carries it.
+- Panels: the Chinese file is the panel. `panels/en/<name>.yaml` holds only the English text and is laid over it by
+  `i18n.localise`. It can change words and nothing else: only the counterpart of a Chinese text is taken, so a
+  position, an allele, a grade or a flag always comes from the Chinese file. Lists of mappings match through `id`,
+  `symbol` or `key`, never by position. A text the English file lacks stays Chinese.
+- Stored text: `traits` keeps each reader-facing text column twice (the Chinese in the usual column, the English in
+  `<name>_en`); readers go through `genomemo.traits.localise_rows`. `prs_scores.panel_json_en` holds the English panel
+  entry. Other tables store codes, and the wording is made when the page is built.
+- What the model is given does not vary with the language: the tool definitions, `tools.INSTRUCTIONS` and the chat
+  system prompt are byte-identical in both (a test checks it), and the model answers in the language the person
+  writes in. Notebook entries, sample labels and quoted guideline text are not translated.
+- Checks, all of which must be at zero: `uv run python -m genomemo.i18n <file.py | panels/x.yaml>` and
+  `cd web && npm run i18n-check`. They flag Chinese outside `T()` / `t()`, Chinese on the English side, an empty
+  English text, and a pair whose digits or `[[key|` glossary keys differ ("16 万" and "160,000" count as the same
+  number). `tests/test_i18n.py` runs them on every module and every panel (a panel with no Chinese text, such as
+  `repeats.yaml`, needs no English file); a text change in one language needs the same change in the other, in the
+  same commit.
+- Wording that both languages share: a level is named by its page label, never "tier"; 可评估区域 is "callable
+  regions"; 无法判断 is "cannot tell"; the confidence labels are certain / fairly certain / a hint only / cannot tell.
+  English condition names are in sentence case; a drug is shown by its English name only.
 
 ## Plain-language report (`report.py`, page `/`)
 
@@ -685,7 +762,8 @@ function returning bounded JSON. Three ways out use it, so they behave the same:
   - Tests use a scripted stand-in for the API (`tests/test_chat.py`); `npm run chat-e2e` is
     the real thing.
 - Env: `GENOMEMO_DEFAULT_SAMPLE` (MCP), `GENOMEMO_OFFLINE=1` (no Ensembl lookup), `GENOMEMO_CHAT_MODEL`,
-  `GENOMEMO_CHAT_EFFORT`.
+  `GENOMEMO_CHAT_EFFORT`, `GENOMEMO_LANG` (zh | en: the language of text in tool results over MCP and on the command
+  line; the pages send their own with each request).
 - A chrM question goes to the `mitochondrial_dna` tool, not to `clinical_findings` (which holds no chrM row).
 - A structural-variant question goes to `structural_variant_leads`; rows of the raw `sv` tables are not findings.
 - A carrier-screening question goes to `carrier_screening`. Its guidance lives in the tool's description, because

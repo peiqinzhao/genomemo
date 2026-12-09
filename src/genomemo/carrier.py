@@ -97,7 +97,7 @@ import pyarrow.parquet as pq
 import typer
 import yaml
 
-from . import config, db
+from . import config, db, i18n
 from .config import ROOT, expected_copies, get_sample, sample_sex
 from .genotype import PARALOG_REGIONS, genotype_sites_from, paralog_region
 from .queries import _rows, has_table
@@ -201,12 +201,24 @@ class Panel:
 # --------------------------------------------------------------------------- the panel
 
 
-def load_panel(path: Path | None = None) -> Panel:
+def load_panel(path: Path | None = None, lang: str | None = None) -> Panel:
     """Read and check the panel (default PANEL_PATH): the counts it states match its genes (AR in Tables 1-5, XL in
     Table 6), every gene once, every field present. `check_acmg` and `check_against_genes` are the checks against
-    the paper's numbers and the lake."""
+    the paper's numbers and the lake.
+
+    `lang` (default: the language of the current request): in English panels/en/carrier_screening.yaml is laid over
+    the checked Chinese file, matched by `symbol` (`i18n.localise`), so `condition_zh` holds the English
+    name where the English file has one and the Chinese one elsewhere; an English file that adds a gene or a key, or
+    changes anything but text, is a PanelError. The run (`run_carrier`) always reads the Chinese file: the table
+    stores the Chinese name, and the page puts the English one in at read time (`carrier_plain.compose`)."""
     path = Path(path or PANEL_PATH)
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    panel = _parse_panel(raw, path)  # the Chinese file, checked as it always was
+    english = i18n.localise(path, raw, lang, PanelError)
+    return panel if english is raw else _parse_panel(english, path)
+
+
+def _parse_panel(raw: dict[str, Any], path: Path) -> Panel:
     if raw.get("schema") != 1:
         raise PanelError(f"{path}: schema must be 1")
     genes: list[Gene] = []
@@ -773,7 +785,7 @@ def run_carrier(sample: str, panel: Panel | None = None) -> dict[str, Any]:
     """Read one sample's tables, write `carrier_screen` and record the run in `sources` (`carrier_screen_<id>`)."""
     t0 = time.time()
     if panel is None:
-        panel = load_panel()
+        panel = load_panel(lang="zh")  # the table stores the Chinese name, whatever GENOMEMO_LANG says
         check_acmg(panel)
     con = db.connect()
     problems = check_against_genes(con, panel)
@@ -860,9 +872,13 @@ def run_cmd(sample_id: str) -> None:
 def validate_cmd() -> None:
     """Check panels/carrier_screening.yaml: 97 + 16 genes, each once, each in the genes table on the right
     chromosome with coding exons."""
-    panel = load_panel()
+    panel = load_panel(lang="zh")
     check_acmg(panel)
     problems = check_against_genes(db.connect(), panel)
+    try:  # the English file may change the words only
+        load_panel(lang="en")
+    except PanelError as e:
+        problems.append(str(e))
     renamed = [f"{g.paper_symbol} -> {g.symbol}" for g in panel.genes if g.paper_symbol != g.symbol]
     print(json.dumps({"genes": panel.counts, "renamed": renamed, "problems": problems}, indent=2, ensure_ascii=False))
     if problems:

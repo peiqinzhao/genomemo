@@ -1,0 +1,101 @@
+# panels/en/prs.yaml: the English text of panels/prs.yaml.
+#
+# Same shape as the Chinese file, holding only its text fields; genomemo.i18n.localise lays it over the
+# Chinese when the reader has chosen English. Each entry of `scores` is matched to the Chinese entry with the
+# same `key`, so the order does not matter.
+#
+# trait_zh is the name the page shows for a score (the Chinese file's own English name is `trait_en`);
+# population_zh and design_zh describe the evaluation study in the reader's language. Plain ASCII
+# brackets " (" mark the part of a name that the Chinese marks with a full-width bracket.
+
+scores:
+  - key: cad
+    trait_zh: "Coronary artery disease"
+    evaluation:
+      population_zh: "Chinese people"
+      design_zh: "prospective cohort"
+  - key: t2d
+    trait_zh: "Type 2 diabetes"
+    evaluation:
+      population_zh: "Han Chinese in Taiwan"
+      design_zh: "case-control study within a biobank"
+  - key: stroke
+    trait_zh: "Stroke"
+    evaluation:
+      population_zh: "Chinese people"
+      design_zh: "prospective cohort"
+  - key: af
+    trait_zh: "Atrial fibrillation (AF)"
+    evaluation:
+      population_zh: "Japanese people"
+      design_zh: "case-control study within a biobank"
+  - key: hypertension
+    trait_zh: "Hypertension"
+    measurement_zh: "blood pressure"
+    evaluation:
+      population_zh: "Koreans"
+      design_zh: "case-control study within a cohort"
+      caveat_zh: "The controls in this study were only people with blood pressure below 120/80; people in between were left out, so this figure is larger than it would be across the whole population."
+  - key: obesity
+    trait_zh: "Obesity (BMI 25 or more)"
+    measurement_zh: "weight and height (for the BMI)"
+    evaluation:
+      population_zh: "Koreans"
+      design_zh: "cross-sectional comparison within a cohort"
+  - key: breast
+    trait_zh: "Breast cancer"
+    evaluation:
+      population_zh: "Asian women (most of them ethnic Chinese)"
+      design_zh: "case-control study"
+  - key: prostate
+    trait_zh: "Prostate cancer"
+    evaluation:
+      population_zh: "Chinese men"
+      design_zh: "prospective cohort"
+  - key: crc
+    trait_zh: "Colorectal cancer"
+    evaluation:
+      population_zh: "Chinese people"
+      design_zh: "prospective cohort"
+  - key: gastric
+    trait_zh: "Stomach cancer"
+    evaluation:
+      population_zh: "Chinese people"
+      design_zh: "prospective cohort"
+  - key: oesophageal
+    trait_zh: "Oesophageal cancer"
+    evaluation:
+      population_zh: "Chinese people"
+      design_zh: "prospective cohort"
+  - key: cervical
+    trait_zh: "Cervical cancer"
+    evaluation:
+      population_zh: "Chinese women"
+      design_zh: "prospective cohort"
+  - key: ovarian
+    trait_zh: "Ovarian cancer (epithelial)"
+    evaluation:
+      population_zh: "women of East Asian ancestry (from studies in China, Japan, Korea, Malaysia and elsewhere)"
+      design_zh: "case-control study"
+  - key: osteoporosis
+    trait_zh: "Osteoporosis"
+    measurement_zh: "bone density"
+    evaluation:
+      population_zh: "Koreans"
+      design_zh: "cross-sectional comparison within a cohort"
+      caveat_zh: "In this study osteoporosis was a self-reported diagnosis, medicine or treatment, not a bone-density measurement; beyond age and sex, adding this score barely improved the prediction (AUC from 82.25% to 82.33%)."
+  - key: asthma
+    trait_zh: "Asthma"
+    evaluation:
+      population_zh: "Koreans"
+      design_zh: "cross-sectional comparison within a cohort"
+  - key: gallstones
+    trait_zh: "Gallstones"
+    evaluation:
+      population_zh: "Koreans"
+      design_zh: "cross-sectional comparison within a cohort"
+  - key: height
+    trait_zh: "Height (as a check)"
+    evaluation:
+      population_zh: "East Asians in the UK Biobank"
+      design_zh: "cross-sectional study"

@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon";
 import { Term } from "../components/Term";
 import { Collapsible, Empty, ErrorState, ExtLink, Loading, NotGenerated, PageHeader, Pill, Section } from "../components/ui";
 import * as fmt from "../lib/format";
+import { plural, t } from "../lib/i18n";
 import {
   DRUG_CLASS,
   drugNoteText,
@@ -83,14 +84,26 @@ export default function Pgx() {
 
   const header = (
     <PageHeader
-      title="用药（药物基因组）"
-      lead="基因如何影响药物的代谢与反应。结果由 PharmCAT 生成：只有在位点可评估时，“没有记录”才被当作参考碱基，其余位点保持缺失并在下面标出。"
+      title={t("用药（药物基因组）", "Drugs (pharmacogenomics)")}
+      lead={t(
+        "基因如何影响药物的代谢与反应。结果由 PharmCAT 生成：只有在位点可评估时，“没有记录”才被当作参考碱基，其余位点保持缺失并在下面标出。",
+        'How genes affect the way your body handles drugs and how you respond to them. The results come from PharmCAT: "no record" is taken as the reference base only where the site could be assessed; other sites stay missing and are marked below.',
+      )}
     >
       <p className="callout callout-act">
         <Icon name="shield" />
         <span>
-          <strong>不要据此自行开始、停止或调整任何药物。</strong>
-          这里的建议来自 CPIC、DPWG 指南和 FDA 说明书，需要医生结合病情判断，并以临床实验室的检测为准。
+          {t(
+            <>
+              <strong>不要据此自行开始、停止或调整任何药物。</strong>
+              这里的建议来自 CPIC、DPWG 指南和 FDA 说明书，需要医生结合病情判断，并以临床实验室的检测为准。
+            </>,
+            <>
+              <strong>Do not start, stop or change any drug on your own because of this.</strong> The recommendations here come
+              from the CPIC and DPWG guidelines and FDA labels; a doctor has to weigh them against your condition, and a
+              clinical laboratory's test is what counts.
+            </>,
+          )}
         </span>
       </p>
     </PageHeader>
@@ -101,7 +114,7 @@ export default function Pgx() {
     return (
       <div className="page">
         {header}
-        <NotGenerated what="药物基因组结果" command={`uv run genomemo pgx run ${id}`} onRecheck={recheck} />
+        <NotGenerated what={t("药物基因组结果", "Pharmacogenomic results")} command={`uv run genomemo pgx run ${id}`} onRecheck={recheck} />
       </div>
     );
   if (genes.error) return <div className="page">{header}<ErrorState error={genes.error} onRetry={genes.reload} /></div>;
@@ -110,7 +123,7 @@ export default function Pgx() {
     return (
       <div className="page">
         {header}
-        <NotGenerated what={`${id} 的药物基因组结果`} command={`uv run genomemo pgx run ${id}`} onRecheck={recheck} />
+        <NotGenerated what={t(`${id} 的药物基因组结果`, `Pharmacogenomic results for ${id}`)} command={`uv run genomemo pgx run ${id}`} onRecheck={recheck} />
       </div>
     );
 
@@ -119,12 +132,27 @@ export default function Pgx() {
     <div className="page">
       {header}
       <p className="meta-line">
-        PharmCAT {g0.pharmcat_version ?? "—"} · 等位基因定义 {g0.definitions_version ?? "—"} · {genes.data.rows.length} 个基因
+        {t(
+          <>
+            PharmCAT {g0.pharmcat_version ?? "—"} · 等位基因定义 {g0.definitions_version ?? "—"} · {genes.data.rows.length} 个基因
+          </>,
+          <>
+            PharmCAT {g0.pharmcat_version ?? "—"} · allele definitions {g0.definitions_version ?? "—"} ·{" "}
+            {plural(genes.data.rows.length, "gene", "genes")}
+          </>,
+        )}
       </p>
       <GenesSection genes={genes.data.rows} positions={positions.data?.rows} positionsMissing={Boolean(positions.error?.isMissingTable)} />
-      <Section id="drugs" title="药物建议" sub="按药物分组；需要调整或信息不完整的排在前面。建议原文为英文，来自对应的指南或说明书。">
+      <Section
+        id="drugs"
+        title={t("药物建议", "Drug recommendations")}
+        sub={t(
+          "按药物分组；需要调整或信息不完整的排在前面。建议原文为英文，来自对应的指南或说明书。",
+          "Grouped by drug; those that need a change or have incomplete information come first. The recommendation text is the original English of the guideline or label it comes from.",
+        )}
+      >
         {drugs.loading ? <Loading rows={4} /> : null}
-        {drugs.error?.isMissingTable ? <NotGenerated what="药物建议表" command={`uv run genomemo pgx run ${id}`} onRecheck={drugs.reload} /> : null}
+        {drugs.error?.isMissingTable ? <NotGenerated what={t("药物建议表", "The drug recommendation table")} command={`uv run genomemo pgx run ${id}`} onRecheck={drugs.reload} /> : null}
         {drugs.error && !drugs.error.isMissingTable ? <ErrorState error={drugs.error} onRetry={drugs.reload} /> : null}
         {drugs.data ? <DrugsSection drugs={drugs.data.rows} genes={genes.data.rows} /> : null}
       </Section>
@@ -152,33 +180,53 @@ function GenesSection({ genes, positions, positionsMissing }: { genes: PgxGene[]
   return (
     <Section
       id="genes"
-      title="基因结果"
-      sub={
+      title={t("基因结果", "Gene results")}
+      sub={t(
         <>
           每个基因的<Term k="diplotype">双倍型</Term>（两份拷贝各自的等位基因）、<Term k="metabolizer">代谢/功能表型</Term>，以及定义位点有多少被评估。
-          {groups.uncalled.length ? ` ${groups.uncalled.length} 个基因未能判定，` : ""}
+          {groups.uncalled.length ? ` ${groups.uncalled.length} 个基因未能判定${incomplete ? "，" : "。"}` : ""}
           {incomplete ? `${incomplete} 个基因有位点缺失。` : ""}
-        </>
-      }
+        </>,
+        <>
+          For each gene: the <Term k="diplotype">diplotype</Term> (the allele on each of the two copies), the{" "}
+          <Term k="metabolizer">metabolizer/function phenotype</Term>, and how many of the defining sites were assessed.
+          {groups.uncalled.length ? ` ${plural(groups.uncalled.length, "gene", "genes")} could not be called${incomplete ? "," : "."}` : ""}
+          {incomplete ? ` ${plural(incomplete, "gene has", "genes have")} missing sites.` : ""}
+        </>,
+      )}
     >
-      {positionsMissing ? <p className="note">位点明细表（pgx_positions）尚未生成，无法展开逐个位点。</p> : null}
+      {positionsMissing ? <p className="note">
+          {t(
+            "位点明细表（pgx_positions）尚未生成，无法展开逐个位点。",
+            "The site detail table (pgx_positions) has not been generated, so the sites cannot be listed one by one.",
+          )}
+        </p> : null}
       <GeneGroupBlock
-        title="有提示的基因"
-        sub="表型不是“正常”，或携带了影响功能的等位基因。是否影响用药取决于具体药物，见下方药物建议。"
+        title={t("有提示的基因", "Genes with something to note")}
+        sub={t(
+          "表型不是“正常”，或携带了影响功能的等位基因。是否影响用药取决于具体药物，见下方药物建议。",
+          'The phenotype is not "normal", or an allele that affects function is carried. Whether this matters for a drug depends on the drug; see the drug recommendations below.',
+        )}
         genes={groups.notable}
         posByGene={posByGene}
-        empty="在已评估的位点中，没有发现功能改变的等位基因。"
+        empty={t("在已评估的位点中，没有发现功能改变的等位基因。", "No allele that changes function was found among the sites that were assessed.")}
       />
       <GeneGroupBlock
-        title="在已评估位点内未见功能改变"
-        sub="表型为正常（或等同于正常）。只代表已评估的位点：缺失的位点和结构变异不在其中。点击一行查看详情。"
+        title={t("在已评估位点内未见功能改变", "No change in function seen at the assessed sites")}
+        sub={t(
+          "表型为正常（或等同于正常）。只代表已评估的位点：缺失的位点和结构变异不在其中。点击一行查看详情。",
+          "The phenotype is normal (or equivalent to normal). This covers only the sites that were assessed: missing sites and structural variants are not included. Click a row for details.",
+        )}
         genes={groups.typical}
         posByGene={posByGene}
         asTable
       />
       <GeneGroupBlock
-        title="未能判定"
-        sub="这些基因没有结果——不是“正常”，而是“不知道”。依赖它们的药物建议会缺失或不完整。"
+        title={t("未能判定", "Could not be called")}
+        sub={t(
+          "这些基因没有结果——不是“正常”，而是“不知道”。依赖它们的药物建议会缺失或不完整。",
+          'These genes have no result: not "normal", but "don\'t know". Drug recommendations that depend on them are missing or incomplete.',
+        )}
         genes={groups.uncalled}
         posByGene={posByGene}
       />
@@ -206,19 +254,19 @@ function GeneGroupBlock({
     return (
       <div className="gene-group">
         <h3 className="h3">
-          {title} <span className="muted">（{genes.length}）</span>
+          {title} <span className="muted">{t(<>（{genes.length}）</>, <>({genes.length})</>)}</span>
         </h3>
         <p className="section-sub">{sub}</p>
         <div className="table-wrap">
           <table className="table pgx-table">
             <thead>
               <tr>
-                <th scope="col">基因</th>
-                <th scope="col">双倍型</th>
-                <th scope="col">表型</th>
-                <th scope="col">定义位点</th>
+                <th scope="col">{t("基因", "Gene")}</th>
+                <th scope="col">{t("双倍型", "Diplotype")}</th>
+                <th scope="col">{t("表型", "Phenotype")}</th>
+                <th scope="col">{t("定义位点", "Defining sites")}</th>
                 <th scope="col">
-                  <span className="sr-only">展开</span>
+                  <span className="sr-only">{t("展开", "Expand")}</span>
                 </th>
               </tr>
             </thead>
@@ -234,7 +282,7 @@ function GeneGroupBlock({
   return (
     <div className="gene-group">
       <h3 className="h3">
-        {title} <span className="muted">（{genes.length}）</span>
+        {title} <span className="muted">{t(<>（{genes.length}）</>, <>({genes.length})</>)}</span>
       </h3>
       <p className="section-sub">{sub}</p>
       {genes.length ? (
@@ -260,9 +308,9 @@ function GeneTableRow({ g, positions }: { g: PgxGene; positions?: PgxPosition[] 
         <td>
           <span className="mono strong">{g.gene}</span>
         </td>
-        <td className="mono small pgx-row-diplo">{(g.diplotypes?.length ? g.diplotypes : [g.diplotype ?? "—"]).join(" 或 ")}</td>
+        <td className="mono small pgx-row-diplo">{(g.diplotypes?.length ? g.diplotypes : [g.diplotype ?? "—"]).join(t(" 或 ", " or "))}</td>
         <td>
-          {phenoLabel(g.phenotype) ?? <span className="muted">无表型分类</span>}
+          {phenoLabel(g.phenotype) ?? <span className="muted">{t("无表型分类", "No phenotype class")}</span>}
           {partial ? (
             <div>
               <Pill tone="uncertain" title={st.explain}>
@@ -276,7 +324,7 @@ function GeneTableRow({ g, positions }: { g: PgxGene; positions?: PgxPosition[] 
           <PositionsBar g={g} />
         </td>
         <td>
-          <button type="button" className="icon-btn" aria-expanded={open} aria-label={`${g.gene} 详情`} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
+          <button type="button" className="icon-btn" aria-expanded={open} aria-label={t(`${g.gene} 详情`, `${g.gene} details`)} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
             <Icon name="chevron" className="chev" />
           </button>
         </td>
@@ -295,32 +343,32 @@ function GeneTableRow({ g, positions }: { g: PgxGene; positions?: PgxPosition[] 
 /** Thin bar over a gene's allele-defining positions: reference / carried / other / missing (hatched). */
 function PositionsBar({ g }: { g: PgxGene }) {
   const n = g.n_positions ?? 0;
-  if (!n) return <span className="muted small">无定义位点</span>;
+  if (!n) return <span className="muted small">{t("无定义位点", "No defining sites")}</span>;
   const ref = g.n_ref_callable ?? 0;
   const carried = g.n_carried ?? 0;
   const missing = g.n_missing ?? 0;
   const other = Math.max(0, n - ref - carried - missing);
   const parts = [
-    { k: "ref", v: ref, c: "seg-ref", l: "参考碱基" },
-    { k: "carried", v: carried, c: "seg-1", l: "携带变异" },
-    { k: "other", v: other, c: "seg-3", l: "其他" },
-    { k: "missing", v: missing, c: "seg-unknown", l: "缺失" },
+    { k: "ref", v: ref, c: "seg-ref", l: t("参考碱基", "reference base") },
+    { k: "carried", v: carried, c: "seg-1", l: t("携带变异", "variant carried") },
+    { k: "other", v: other, c: "seg-3", l: t("其他", "other") },
+    { k: "missing", v: missing, c: "seg-unknown", l: t("缺失", "missing") },
   ].filter((x) => x.v > 0);
   const text = parts.map((x) => `${x.l} ${x.v}`).join(" · ");
   return (
     <div className="posbar">
-      <div className="posbar-track" role="img" aria-label={`${n} 个定义位点：${text}`}>
+      <div className="posbar-track" role="img" aria-label={t(`${n} 个定义位点：${text}`, `${plural(n, "defining site", "defining sites")}: ${text}`)}>
         {parts.map((x) => (
-          <span key={x.k} className={`posbar-part ${x.c}`} style={{ flexGrow: x.v }} title={`${x.l}：${x.v} 个`} />
+          <span key={x.k} className={`posbar-part ${x.c}`} style={{ flexGrow: x.v }} title={t(`${x.l}：${x.v} 个`, `${x.l}: ${x.v}`)} />
         ))}
       </div>
       <div className="posbar-text">
         {missing ? (
           <span className="unknown-text">
-            {missing}/{n} 缺失
+            {t(<>{missing}/{n} 缺失</>, <>{missing}/{n} missing</>)}
           </span>
         ) : (
-          <span>{n} 个全部已评估</span>
+          <span>{t(<>{n} 个全部已评估</>, <>All {n} assessed</>)}</span>
         )}
         <span className="muted"> · {text}</span>
       </div>
@@ -356,20 +404,22 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
 
       {uncalled ? (
         <p className="pgx-reason">
-          <Icon name="unknown" /> {notCalledReason(g.not_called_reason) ?? "没有得到双倍型。"}
+          <Icon name="unknown" /> {notCalledReason(g.not_called_reason) ?? t("没有得到双倍型。", "No diplotype was obtained.")}
         </p>
       ) : (
         <>
-          <div className="pgx-diplo mono">{diplotypes.join(" 或 ")}</div>
+          <div className="pgx-diplo mono">{diplotypes.join(t(" 或 ", " or "))}</div>
           {pheno ? (
             <div className="pgx-pheno">
               {pheno}
-              {pheno !== g.phenotype ? <span className="muted small"> · {g.phenotype}</span> : null}
+              {pheno?.toLowerCase() !== g.phenotype?.toLowerCase() ? <span className="muted small"> · {g.phenotype}</span> : null}
             </div>
           ) : (
-            <div className="pgx-pheno muted">无表型分类（按基因型直接匹配指南）</div>
+            <div className="pgx-pheno muted">
+              {t("无表型分类（按基因型直接匹配指南）", "No phenotype class (the genotype is matched to the guideline directly)")}
+            </div>
           )}
-          {g.activity_score !== null && g.activity_score !== undefined ? <div className="small muted">活性评分 {String(g.activity_score)}</div> : null}
+          {g.activity_score !== null && g.activity_score !== undefined ? <div className="small muted">{t(<>活性评分 {String(g.activity_score)}</>, <>Activity score {String(g.activity_score)}</>)}</div> : null}
           {g.haplotype1 ? (
             <ul className="haplos">
               {[
@@ -390,10 +440,15 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
 
       {fromReads || fromMito ? (
         <div className="pgx-origin">
-          <div className="label">结果来源</div>
+          <div className="label">{t("结果来源", "Source of the result")}</div>
           <p>
             {fromMito ? MITO_ORIGIN : readsOrigin(g.gene)}
-            <span className="muted">（{fromMito ? mitoTool(g.call_tool) : readsTool(g.call_tool)}）</span>
+            <span className="muted">
+              {t(
+                <>（{fromMito ? mitoTool(g.call_tool) : readsTool(g.call_tool)}）</>,
+                <> ({fromMito ? mitoTool(g.call_tool) : readsTool(g.call_tool)})</>,
+              )}
+            </span>
           </p>
           {g.call_doubt ? (
             <p className="unknown-text">
@@ -401,47 +456,83 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
             </p>
           ) : null}
           {g.call_note ? (
-            <Collapsible summary="工具给出的说明（英文）" level={4}>
+            <Collapsible summary={t("工具给出的说明（英文）", "The tool's note (in English)")} level={4}>
               <p className="small">{g.call_note}</p>
             </Collapsible>
           ) : null}
         </div>
       ) : n > 0 ? (
         <div className="pgx-positions">
-          <div className="label">定义位点</div>
+          <div className="label">{t("定义位点", "Defining sites")}</div>
           <PositionsBar g={g} />
         </div>
       ) : null}
 
       {g.missing_positions?.length && !uncalled ? (
         <p className="pgx-missing">
-          <Icon name="unknown" size={14} /> 缺失位点：<span className="mono">{g.missing_positions.slice(0, 6).join("、")}</span>
-          {g.missing_positions.length > 6 ? ` 等 ${g.missing_positions.length} 个` : ""}
+          <Icon name="unknown" size={14} />{" "}
+          {t(
+            <>
+              缺失位点：<span className="mono">{g.missing_positions.slice(0, 6).join("、")}</span>
+              {g.missing_positions.length > 6 ? ` 等 ${g.missing_positions.length} 个` : ""}
+            </>,
+            <>
+              Missing sites: <span className="mono">{g.missing_positions.slice(0, 6).join(", ")}</span>
+              {g.missing_positions.length > 6 ? ` and others (${g.missing_positions.length} in all)` : ""}
+            </>,
+          )}
         </p>
       ) : null}
       {g.uncallable_haplotypes?.length && !uncalled ? (
         <p className="pgx-missing">
-          因位点缺失而无法排除的等位基因：<span className="mono">{g.uncallable_haplotypes.slice(0, 8).join("、")}</span>
-          {g.uncallable_haplotypes.length > 8 ? ` 等 ${g.uncallable_haplotypes.length} 个` : ""}
+          {t(
+            <>
+              因位点缺失而无法排除的等位基因：<span className="mono">{g.uncallable_haplotypes.slice(0, 8).join("、")}</span>
+              {g.uncallable_haplotypes.length > 8 ? ` 等 ${g.uncallable_haplotypes.length} 个` : ""}
+            </>,
+            <>
+              Alleles that cannot be ruled out because sites are missing:{" "}
+              <span className="mono">{g.uncallable_haplotypes.slice(0, 8).join(", ")}</span>
+              {g.uncallable_haplotypes.length > 8 ? ` and others (${g.uncallable_haplotypes.length} in all)` : ""}
+            </>,
+          )}
         </p>
       ) : null}
       {g.undocumented_positions?.length ? (
         <p className="pgx-missing">
-          出现未定义等位基因的位点：<span className="mono">{g.undocumented_positions.join("、")}</span>
-          {g.undocumented_as_reference ? "（按参考处理）" : ""}
+          {t(
+            <>
+              出现未定义等位基因的位点：<span className="mono">{g.undocumented_positions.join("、")}</span>
+              {g.undocumented_as_reference ? "（按参考处理）" : ""}
+            </>,
+            <>
+              Sites where an allele outside the definitions was seen:{" "}
+              <span className="mono">{g.undocumented_positions.join(", ")}</span>
+              {g.undocumented_as_reference ? " (treated as reference)" : ""}
+            </>,
+          )}
         </p>
       ) : null}
 
       {g.related_drugs?.length ? (
         <div className="pgx-drugs small">
-          <span className="label">相关药物</span> {g.related_drugs.slice(0, 8).join("、")}
-          {g.related_drugs.length > 8 ? ` 等 ${g.related_drugs.length} 种` : ""}
+          <span className="label">{t("相关药物", "Related drugs")}</span>{" "}
+          {t(
+            <>
+              {g.related_drugs.slice(0, 8).join("、")}
+              {g.related_drugs.length > 8 ? ` 等 ${g.related_drugs.length} 种` : ""}
+            </>,
+            <>
+              {g.related_drugs.slice(0, 8).join(", ")}
+              {g.related_drugs.length > 8 ? ` and others (${g.related_drugs.length} in all)` : ""}
+            </>,
+          )}
         </div>
       ) : null}
 
       {positions?.length && !fromReads ? <PositionTable positions={positions} /> : null}
       {messages.length ? (
-        <Collapsible summary={`PharmCAT 说明（${messages.length}，英文）`} level={4}>
+        <Collapsible summary={t(`PharmCAT 说明（${messages.length}，英文）`, `PharmCAT messages (${messages.length}, in English)`)} level={4}>
           <ul className="messages">
             {messages.map((m, i) => (
               <li key={i}>{m}</li>
@@ -458,15 +549,21 @@ function PositionTable({ positions }: { positions: PgxPosition[] }) {
   const notable = positions.filter((p) => p.status !== "ref_callable");
   const rows = all ? positions : notable;
   return (
-    <Collapsible summary={`逐个位点（共 ${positions.length} 个${notable.length ? `，${notable.length} 个不是可评估的参考碱基` : "，均为参考碱基"}）`} level={4}>
+    <Collapsible
+      summary={t(
+        `逐个位点（共 ${positions.length} 个${notable.length ? `，${notable.length} 个不是可评估的参考碱基` : "，均为参考碱基"}）`,
+        `Site by site (${positions.length} in all${notable.length ? `, ${notable.length} of them not reference at a callable site` : ", all reference bases"})`,
+      )}
+      level={4}
+    >
       <div className="table-wrap">
         <table className="table table-compact">
           <thead>
             <tr>
-              <th scope="col">位点</th>
-              <th scope="col">碱基</th>
-              <th scope="col">状态</th>
-              <th scope="col">定义的等位基因</th>
+              <th scope="col">{t("位点", "Site")}</th>
+              <th scope="col">{t("碱基", "Bases")}</th>
+              <th scope="col">{t("状态", "Status")}</th>
+              <th scope="col">{t("定义的等位基因", "Alleles defined")}</th>
             </tr>
           </thead>
           <tbody>
@@ -482,7 +579,7 @@ function PositionTable({ positions }: { positions: PgxPosition[] }) {
                   </td>
                   <td className="mono small">
                     {p.ref}&gt;{p.alt}
-                    {p.pharmcat_call ? <div className="muted">读到 {p.pharmcat_call}</div> : null}
+                    {p.pharmcat_call ? <div className="muted">{t(<>读到 {p.pharmcat_call}</>, <>Read as {p.pharmcat_call}</>)}</div> : null}
                   </td>
                   <td>
                     <span className={`pos-status pos-${st.kind}`}>
@@ -490,14 +587,14 @@ function PositionTable({ positions }: { positions: PgxPosition[] }) {
                       {st.label}
                     </span>
                   </td>
-                  <td className="small">{p.defines_alleles?.join("、") || "—"}</td>
+                  <td className="small">{p.defines_alleles?.join(t("、", ", ")) || "—"}</td>
                 </tr>
               );
             })}
             {!rows.length ? (
               <tr>
                 <td colSpan={4} className="muted">
-                  所有位点都已评估且为参考碱基。
+                  {t("所有位点都已评估且为参考碱基。", "Every site was assessed and is the reference base.")}
                 </td>
               </tr>
             ) : null}
@@ -506,7 +603,7 @@ function PositionTable({ positions }: { positions: PgxPosition[] }) {
       </div>
       {positions.length !== notable.length ? (
         <button type="button" className="link-btn" onClick={() => setAll(!all)} aria-expanded={all}>
-          {all ? "只看非参考位点" : `显示全部 ${positions.length} 个位点`}
+          {all ? t("只看非参考位点", "Show only non-reference sites") : t(`显示全部 ${positions.length} 个位点`, `Show all ${positions.length} sites`)}
         </button>
       ) : null}
     </Collapsible>
@@ -519,18 +616,39 @@ type DrugCat = "adjust" | "calc" | "missing" | "standard" | "none";
 
 const CAT_INFO: Record<DrugCat, { title: string; sub: string; open: boolean }> = {
   adjust: {
-    title: "建议调整用药或剂量",
-    sub: "至少一个来源针对这个基因型给出了与常规不同的建议（减量、换药或额外监测）。“需调整”是本工具对 PharmCAT 结果的归纳。",
+    title: t("建议调整用药或剂量", "A change of drug or dose is advised"),
+    sub: t(
+      "至少一个来源针对这个基因型给出了与常规不同的建议（减量、换药或额外监测）。“需调整”是本工具对 PharmCAT 结果的归纳。",
+      'At least one source gives a recommendation for this genotype that differs from the usual one (a lower dose, another drug, or extra monitoring). "Adjust" is this tool\'s summary of the PharmCAT result.',
+    ),
     open: true,
   },
-  calc: { title: "需要按指南的剂量算法计算", sub: "指南没有给出单一建议，而是需要结合基因型和临床因素计算剂量（例如华法林）。", open: true },
+  calc: {
+    title: t("需要按指南的剂量算法计算", "Dose to be calculated with the guideline's algorithm"),
+    sub: t(
+      "指南没有给出单一建议，而是需要结合基因型和临床因素计算剂量（例如华法林）。",
+      "The guideline gives no single recommendation; the dose has to be calculated from the genotype together with clinical factors (warfarin, for example).",
+    ),
+    open: true,
+  },
   missing: {
-    title: "相关基因未能判定，建议不完整",
-    sub: "这些药物依赖的基因（如 CYP2D6、HLA-B、G6PD）没有结果。缺少建议不代表没有影响。",
+    title: t("相关基因未能判定，建议不完整", "A gene involved could not be called; the recommendation is incomplete"),
+    sub: t(
+      "这些药物依赖的基因（如 CYP2D6、HLA-B、G6PD）没有结果。缺少建议不代表没有影响。",
+      "The genes these drugs depend on (such as CYP2D6, HLA-B, G6PD) have no result. A missing recommendation does not mean there is no effect.",
+    ),
     open: true,
   },
-  standard: { title: "按常规用药", sub: "指南对这个基因型给出的是常规用法（或明确无需调整）。", open: false },
-  none: { title: "这些来源对此基因型没有专门建议", sub: "通常意味着该基因型不在指南需要特别处理的范围内。", open: false },
+  standard: {
+    title: t("按常规用药", "Standard use"),
+    sub: t("指南对这个基因型给出的是常规用法（或明确无需调整）。", "For this genotype the guidelines give the standard use (or say clearly that no change is needed)."),
+    open: false,
+  },
+  none: {
+    title: t("这些来源对此基因型没有专门建议", "These sources have no specific recommendation for this genotype"),
+    sub: t("通常意味着该基因型不在指南需要特别处理的范围内。", "This usually means the genotype is not among those the guideline handles specially."),
+    open: false,
+  },
 };
 
 const SOURCE_ORDER = ["CPIC:guideline", "DPWG:guideline", "FDA:label", "FDA:pgx_association"];
@@ -585,18 +703,18 @@ function DrugsSection({ drugs, genes }: { drugs: PgxDrug[]; genes: PgxGene[] }) 
   const filtered = needle ? groups.filter((g) => g.drug.toLowerCase().includes(needle) || g.genes.some((x) => x.toLowerCase().includes(needle))) : groups;
   const cats: DrugCat[] = ["adjust", "calc", "missing", "standard", "none"];
 
-  if (!drugs.length) return <Empty title="没有药物建议记录" />;
+  if (!drugs.length) return <Empty title={t("没有药物建议记录", "No drug recommendation records")} />;
 
   return (
     <>
       <div className="toolbar">
         <label className="search-field">
           <Icon name="search" />
-          <span className="sr-only">搜索药物或基因</span>
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索药物（英文名）或基因" />
+          <span className="sr-only">{t("搜索药物或基因", "Search drugs or genes")}</span>
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("搜索药物（英文名）或基因", "Search a drug (English name) or a gene")} />
         </label>
         <span className="muted">
-          {filtered.length} / {groups.length} 种药物
+          {t(<>{filtered.length} / {groups.length} 种药物</>, <>{filtered.length} / {groups.length} drugs</>)}
         </span>
       </div>
       <div className="drug-summary">
@@ -616,7 +734,12 @@ function DrugsSection({ drugs, genes }: { drugs: PgxDrug[]; genes: PgxGene[] }) 
         const full = c === "adjust" || c === "calc";
         if (!list.length && c === "calc") return null;
         const body = !list.length ? (
-          <p className="muted small">{c === "adjust" ? "在已判定的基因中，没有需要调整的药物（未能判定的基因见下方）。" : "无"}</p>
+          <p className="muted small">{c === "adjust"
+              ? t(
+                  "在已判定的基因中，没有需要调整的药物（未能判定的基因见下方）。",
+                  "Among the genes that were called, no drug needs a change (the genes that could not be called are below).",
+                )
+              : t("无", "None")}</p>
         ) : c === "missing" ? (
           <MissingByGene list={list} uncalled={uncalled} />
         ) : (
@@ -632,7 +755,7 @@ function DrugsSection({ drugs, genes }: { drugs: PgxDrug[]; genes: PgxGene[] }) 
               <>
                 <h3 className="h3">
                   {c === "missing" ? <Icon name="unknown" /> : c === "adjust" ? <Icon name="look" /> : null} {info.title}{" "}
-                  <span className="muted">（{list.length}）</span>
+                  <span className="muted">{t(<>（{list.length}）</>, <>({list.length})</>)}</span>
                 </h3>
                 <p className="section-sub">{info.sub}</p>
                 {body}
@@ -642,7 +765,7 @@ function DrugsSection({ drugs, genes }: { drugs: PgxDrug[]; genes: PgxGene[] }) 
                 level={3}
                 summary={
                   <>
-                    {info.title} <span className="muted">（{list.length}）</span>
+                    {info.title} <span className="muted">{t(<>（{list.length}）</>, <>({list.length})</>)}</span>
                   </>
                 }
               >
@@ -675,7 +798,14 @@ function MissingByGene({ list, uncalled }: { list: DrugGroup[]; uncalled: Set<st
           <div key={gene} className="missing-group">
             <div className="missing-gene">
               <Icon name="unknown" size={14} />
-              <span className="mono strong">{gene}</span> 未能判定，涉及 {ds.length} 种药物
+              {t(
+                <>
+                  <span className="mono strong">{gene}</span> 未能判定，涉及 {ds.length} 种药物
+                </>,
+                <>
+                  <span className="mono strong">{gene}</span> could not be called; {plural(ds.length, "drug is", "drugs are")} affected
+                </>,
+              )}
             </div>
             <div className="drug-chips">
               {ds.map((g) => (
@@ -692,7 +822,7 @@ function DrugCard({ g, uncalled, compact = false }: { g: DrugGroup; uncalled: Se
   const [open, setOpen] = useState(!compact);
   if (!open)
     return (
-      <button type="button" className={`drug-pill cat-${g.cat}`} onClick={() => setOpen(true)} aria-expanded={false} title={`${g.genes.join(", ")} · ${g.rows.length} 个来源`}>
+      <button type="button" className={`drug-pill cat-${g.cat}`} onClick={() => setOpen(true)} aria-expanded={false} title={t(`${g.genes.join(", ")} · ${g.rows.length} 个来源`, `${g.genes.join(", ")} · ${plural(g.rows.length, "source", "sources")}`)}>
         {g.drug}
         <span className="drug-pill-n">{g.rows.length}</span>
       </button>
@@ -710,13 +840,20 @@ function DrugCard({ g, uncalled, compact = false }: { g: DrugGroup; uncalled: Se
         <span className="mono small">{g.genes.join(" · ")}</span>
         {compact ? (
           <button type="button" className="link-btn" onClick={() => setOpen(false)} aria-expanded>
-            收起
+            {t("收起", "Collapse")}
           </button>
         ) : null}
       </header>
       {g.uncalledGenes.length && g.cat !== "missing" ? (
         <p className="pgx-missing">
-          <Icon name="unknown" size={14} /> 注意：{g.uncalledGenes.join("、")} 未能判定，下面的建议没有考虑它。
+          <Icon name="unknown" size={14} />{" "}
+          {t(
+            <>注意：{g.uncalledGenes.join("、")} 未能判定，下面的建议没有考虑它。</>,
+            <>
+              Note: {g.uncalledGenes.join(", ")} could not be called; the recommendations below do not take{" "}
+              {g.uncalledGenes.length === 1 ? "it" : "them"} into account.
+            </>,
+          )}
         </p>
       ) : null}
       {common.length ? (
@@ -732,7 +869,13 @@ function DrugCard({ g, uncalled, compact = false }: { g: DrugGroup; uncalled: Se
         ))}
       </ul>
       {secondary.length ? (
-        <Collapsible summary={`其他来源（${secondary.length}）：${[...new Set(secondary.map((r) => (r.matched ? "常规" : "无专门建议")))].join("、")}`} level={4}>
+        <Collapsible
+          summary={t(
+            `其他来源（${secondary.length}）：${[...new Set(secondary.map((r) => (r.matched ? "常规" : "无专门建议")))].join("、")}`,
+            `Other sources (${secondary.length}): ${[...new Set(secondary.map((r) => (r.matched ? "standard" : "no specific recommendation")))].join(", ")}`,
+          )}
+          level={4}
+        >
           <ul className="drug-rows">
             {secondary.map((r, i) => (
               <DrugRow key={i} r={r} uncalled={uncalled} hide={common} />
@@ -755,25 +898,28 @@ function DrugRow({ r, uncalled, hide = [] }: { r: PgxDrug; uncalled: Set<string>
         {r.actionable ? (
           <Pill tone="look">
             <Icon name="look" size={12} />
-            需调整
+            {t("需调整", "Adjust")}
           </Pill>
         ) : r.matched && r.actionable === null ? (
-          <Pill tone="uncertain">需计算</Pill>
+          <Pill tone="uncertain">{t("需计算", "Calculate")}</Pill>
         ) : r.matched ? (
-          <Pill tone="neutral">常规</Pill>
+          <Pill tone="neutral">{t("常规", "Standard")}</Pill>
         ) : missingGenes.length ? (
           <Pill tone="unknown">
             <Icon name="unknown" size={12} />
-            基因未判定
+            {t("基因未判定", "Gene not called")}
           </Pill>
         ) : (
-          <Pill tone="neutral">无专门建议</Pill>
+          <Pill tone="neutral">{t("无专门建议", "No specific recommendation")}</Pill>
         )}
         {r.url ? <ExtLink href={r.url}>ClinPGx</ExtLink> : null}
       </div>
       {r.phenotype || r.genotype ? (
         <div className="drug-src-gt small">
-          {r.phenotype ? <span>{r.phenotype.split("; ").map((p) => p.replace(/: (.+)$/, (_m, v: string) => `：${phenoLabel(v) ?? v}`)).join("；")}</span> : null}
+          {r.phenotype ? <span>{r.phenotype
+                .split("; ")
+                .map((p) => p.replace(/: (.+)$/, (_m, v: string) => t(`：${phenoLabel(v) ?? v}`, `: ${phenoLabel(v) ?? v}`)))
+                .join(t("；", "; "))}</span> : null}
           {r.genotype ? (
             <span className="mono muted">
               {r.phenotype ? " · " : ""}
@@ -784,7 +930,7 @@ function DrugRow({ r, uncalled, hide = [] }: { r: PgxDrug; uncalled: Set<string>
       ) : null}
       {r.recommendation ? <ClampText text={r.recommendation} className="drug-rec" /> : null}
       {r.implication ? (
-        <Collapsible summary="含义（原文）" level={4}>
+        <Collapsible summary={t("含义（原文）", "Implication (original text)")} level={4}>
           <p className="pre">{r.implication}</p>
         </Collapsible>
       ) : null}
@@ -809,7 +955,7 @@ function ClampText({ text, className }: { text: string; className?: string }) {
       </p>
       {long ? (
         <button type="button" className="link-btn" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? "收起" : "展开全文"}
+          {open ? t("收起", "Collapse") : t("展开全文", "Show full text")}
         </button>
       ) : null}
     </div>

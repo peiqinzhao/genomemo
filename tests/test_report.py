@@ -8,7 +8,7 @@ import re
 import duckdb
 import pytest
 
-from genomemo import report
+from genomemo import i18n, report
 from genomemo.report import TERM_RE, build_report, drug_zh, glossary, load_plain_language
 
 S = "S1"
@@ -1631,3 +1631,354 @@ def test_sizes_are_worded_in_chinese_units():
     assert [report._size_text(n) for n in (None, 397, 4000, 25000, 10000, 2_000_000, 1_234_567)] == [
         "长度不明", "约 397 个碱基", "约 4,000 个碱基", "约 2.5 万个碱基", "约 1 万个碱基", "约 200 万个碱基",
         "约 123 万个碱基"]
+
+
+# --- splice leads (candidates kind splice) -------------------------------------------------------------
+
+
+def _leads_run(con, splice: dict | None) -> None:
+    details = {"splice": splice} if splice is not None else {}
+    _table(con, "sources", [{"name": f"candidates_{S}", "kind": "analysis", "version": "v1",
+                             "details": json.dumps(details)}])  # fmt: skip
+
+
+def test_a_splice_lead_is_a_hint_that_only_an_rna_test_can_confirm(con):
+    _table(con, "candidates", [
+        cand(tier="look", kind="splice", consequence="intron", splice_score=0.62, splice_change="donor_loss",
+             splice_region="intron_near", reasons=["lof_mechanism_established", "splice_score:0.62"]),
+        cand(tier="look", pos=200, gene="GB", splice_score=None, splice_change=None, splice_region=None),
+    ])  # fmt: skip
+    _leads_run(con, {"assessed": True, "min_score": 0.2, "max_tier": "look"})
+    r = build_report(con, S)
+    lof, sp = r["leads"]["items"]  # same tier: the LoF first
+    assert sp["facts"]["splice_score"] == 0.62 and sp["confidence"] == "hint"
+    assert "可能影响剪接" in sp["title"] and "0.62" in sp["what"] and "剪接预测有漏报也有误报" in sp["what"]
+    assert "RNA 检测" in sp["sure"] and "RNA 检测" in sp["todo"] and "RNA" not in lof["todo"]
+    used = {m.group(1) for m in TERM_RE.finditer(_all_text(r["leads"]))}
+    assert {"splicing", "spliceai"} <= used <= set(glossary())
+    assert "SpliceAI" in r["leads"]["scope"] and "不等于剪接一定正常" in r["leads"]["scope"]
+    assert "SpliceAI 预测会影响" in r["blind_spots"][-1]["text"]
+    assert r["summary"]["top"] == []  # tier look never enters the top list
+
+
+def test_the_splice_scope_says_what_was_scored_and_what_was_not(con):
+    """SpliceAI is run only near exon boundaries: the scope line and the blind spot say so, in both languages, so a
+    reader does not take "splice predictions were read" for "every intronic variant was looked at"."""
+    _table(con, "candidates", [
+        cand(tier="look", kind="splice", consequence="synonymous", splice_score=0.31, splice_change="acceptor_gain",
+             splice_region="exon", reasons=["splice_score:0.31"]),
+    ])  # fmt: skip
+    _leads_run(con, {"assessed": True, "min_score": 0.2, "max_tier": "look"})
+    r = build_report(con, S)
+    scope, spot = r["leads"]["scope"], r["blind_spots"][-1]["text"]
+    assert "50 个碱基以内" in scope and "内含子深处" in scope and "没有评估" in scope
+    assert "只看外显子边界附近" in spot and "内含子深处影响剪接的变异没有评估" in spot
+    item = r["leads"]["items"][0]
+    assert "在外显子中编码蛋白质的部分" in item["what"] and "十来个" in item["what"]
+    with i18n.use_lang("en"):
+        en = build_report(con, S)
+    assert "within 50 bases" in en["leads"]["scope"] and "were not assessed" in en["leads"]["scope"]
+    assert "deep inside an intron were not assessed" in en["blind_spots"][-1]["text"]
+    assert "protein-coding part of an exon" in en["leads"]["items"][0]["what"]
+
+
+def test_an_ambiguous_gene_is_never_worded_as_no_variant_found(con):
+    """PharmCAT gives several diplotypes and no pair of alleles: the label once read "no variant allele found"."""
+    _table(con, "pgx_genes", [gene(gene="DPYD", chrom="chr1", status="ambiguous", phenotype=None, diplotype=None,
+                                    diplotypes=["*1/*2A", "*1/*13"], haplotype1=None, haplotype2=None,
+                                    related_drugs=["fluorouracil"])])  # fmt: skip
+    _table(con, "pgx_drugs", [drug(drug="fluorouracil", genes=["DPYD"], matched=False, recommendation=None,
+                                   classification=None, alternate_drug=False, actionable=False)])  # fmt: skip
+    for lang, absent, present in (("zh", "未发现变异型", "定不"), ("en", "no variant allele found", "settle")):
+        with i18n.use_lang(lang):
+            text = _all_text(build_report(con, S)["drugs"])
+        assert absent not in text and present in text and "*1/*13" in text
+
+
+def test_a_whole_percentage_keeps_its_zeros():
+    """70% once printed as 7% and 100% as 1%: zeros were trimmed without a decimal point in the number."""
+    assert report._pct(0.7, 0) == "70%" and report._pct(1.0, 0) == "100%" and report._pct(0.9, 0) == "90%"
+    assert report._pct(0.9) == "90%" and report._pct(0.125) == "12.5%" and report._pct(0.998) == "99.8%"
+    assert report._pct(0.1005, 2) == "10.05%" and report._pct(0.0) == "0%"
+
+
+@pytest.mark.parametrize("splice", [None, {"assessed": False, "reason": "table splice_pred missing"}])
+def test_without_splice_predictions_the_page_says_splicing_was_not_assessed(con, splice):
+    _table(con, "candidates", [cand(tier="look")])
+    _leads_run(con, splice)
+    r = build_report(con, S)
+    assert "剪接预测没有运行" in r["leads"]["scope"] and r["leads"]["splice"] is None
+    assert "剪接预测没有运行" in r["blind_spots"][-1]["text"]
+
+
+# --------------------------------------------------------------------------- two languages (Chinese and English)
+
+
+def _union(rows: list[dict]) -> list[dict]:
+    """Rows of one table with the same keys (None where a row has no value), as `_table` needs them."""
+    keys = list(dict.fromkeys(k for r in rows for k in r))
+    return [{k: r.get(k) for k in keys} for r in rows]
+
+
+def _repeats_table(con, rows: list[dict]) -> None:
+    """`repeats` holds lists of lists (`possible_classes`), which `_table` cannot type."""
+    cols = {"sample": "VARCHAR", "locus": "VARCHAR", "gene": "VARCHAR", "disease": "VARCHAR", "inheritance": "VARCHAR",
+            "copies": "BIGINT", "status": "VARCHAR", "reasons": "VARCHAR[]", "flags": "VARCHAR[]", "sizing": "VARCHAR[]",
+            "repeats": "BIGINT[]", "repeat_min": "BIGINT[]", "repeat_max": "BIGINT[]", "allele_class": "VARCHAR[]",
+            "possible_classes": "VARCHAR[][]", "class_terms": "VARCHAR[]", "finding": "VARCHAR",
+            "expanded_alleles": "BIGINT", "ranges": "VARCHAR", "sensitive": "BOOLEAN", "evidence": "VARCHAR",
+            "tool": "VARCHAR", "tool_version": "VARCHAR"}  # fmt: skip
+    con.execute(f"CREATE TABLE repeats ({', '.join(f'{c} {t}' for c, t in cols.items())})")
+    for r in rows:
+        con.execute(f"INSERT INTO repeats VALUES ({', '.join('?' for _ in cols)})", [{"sample": S, **r}.get(c) for c in cols])
+
+
+def _rich(con) -> dict:
+    """The richest synthetic sample of this file: every section of the report has something to say, in most of its
+    branches. Returns the sample information to build the report with."""
+    names = [f"findings_{S}", f"pgx_{S}", f"traits_{S}", f"candidates_{S}", f"sv_leads_{S}", "clinvar", "freq", "gencc",
+             "acmg_sf", "ensembl_genes"]
+    splice = {"splice": {"assessed": True, "min_score": 0.2, "max_tier": "look"}}
+    _table(con, "sources", [{"name": n, "kind": "analysis", "version": "v1",
+                             "details": json.dumps(splice if n == f"candidates_{S}" else {})} for n in names])
+    _table(con, "findings", _union([
+        finding(),
+        finding(tier="act", pattern="dominant", moi="AD", stars=2, gene="G4", pos=300, in_acmg_sf=True, acmg_rule_met=True),
+        finding(tier="look", pattern="dominant", moi="AD", stars=1, gene="G3", pos=200),
+        finding(chrom="chrX", pos=900, gene="GX", zygosity="hemi", tier="act", pattern="hemizygous", moi="XL"),
+        _two("two_variants_phase_unknown", "look", 1_000) | {"gene": "G5"},
+        _two("two_variants_phase_unknown", "look", 1_100) | {"gene": "G5"},
+        _two("two_variants_in_trans", "act", 2_000) | {"gene": "G6"},
+        _two("two_variants_in_trans", "act", 2_100) | {"gene": "G6"},
+        _over_deletion("over_alpha0_deletion", "--SEA", "act"),
+        finding(tier="info", pattern="risk", sig="risk", gene="G7", pos=3_000),
+        finding(tier="review", pattern="conflicting", sig="conflicting", gene="G8", pos=3_100),
+        finding(tier="check", pattern="carrier", gene="G9", pos=3_200, trusted_call=False),
+        finding(tier="weak", pattern="risk", stars=0, gene="G10", pos=3_300),
+        finding(tier="carrier", pattern="carrier", gene="G11", pos=3_400, af_wbbc=0.0004, af_gnomad_eas=0.00002),
+    ]))  # fmt: skip
+    reads_cols = {"call_from": None, "call_tool": None, "call_doubt": None, "call_note": None}
+    _table(con, "pgx_genes", _union([
+        gene(phenotype="Poor Metabolizer", diplotype="*2/*2", haplotype1="*2", haplotype2="*2",
+             undocumented_positions=["chr10:1"], undocumented_as_reference=True, **reads_cols),
+        gene(gene="CYP2C9", phenotype="Normal Metabolizer", status="incomplete", n_missing=2, related_drugs=["warfarin"]),
+        gene(gene="CYP3A5", chrom="chr7", phenotype="Intermediate Metabolizer", diplotype="*1/*3", haplotype1="*1",
+             haplotype2="*3", n_positions=3, effectively_phased=False, related_drugs=["tacrolimus"]),
+        gene(gene="DPYD", chrom="chr1", status="ambiguous", phenotype=None, diplotype=None, diplotypes=["*1/*2A", "*1/*13"],
+             haplotype1=None, haplotype2=None, related_drugs=["fluorouracil"]),
+        gene(gene="RYR1", chrom="chr19", phenotype="Uncertain Susceptibility", diplotype="Reference/Reference",
+             haplotype1="Reference", haplotype2="Reference", related_drugs=["desflurane"]),
+        gene(gene="CYP2D6", chrom="chr22", status="not_called", phenotype=None, diplotype=None, haplotype1=None,
+             haplotype2=None, not_called_reason="PharmCAT does not call CYP2D6 from a VCF", related_drugs=["codeine"]),
+        gene(gene="G6PD", chrom="chrX", status="not_called", phenotype=None, diplotype=None, haplotype1=None,
+             haplotype2=None, not_called_reason="all 171 defining positions missing from PharmCAT's input",
+             related_drugs=["rasburicase"]),
+        _hla("HLA-A", "*31:01 negative"),
+        _hla("HLA-B", "*15:02 positive / *57:01 negative / *58:01 negative") | {"call_doubt": True},
+        _mt_rnr1("normal risk of aminoglycoside-induced hearing loss", diplotype="Reference", diplotypes=["Reference"]),
+    ]))  # fmt: skip
+    _table(con, "pgx_drugs", _union([
+        drug(), drug(source="FDA", source_type="label", classification=None, recommendation="Label text."),
+        *[drug(drug=d, guideline_id=f"g{d}", classification="Moderate", alternate_drug=False,
+               recommendation="Consider an alternative drug.") for d in ("citalopram", "escitalopram", "sertraline")],
+        drug(drug="amitriptyline", genes=["CYP2C19", "CYP2D6"], uncalled_genes=["CYP2D6"], classification="Optional",
+             alternate_drug=False, recommendation="Consider a lower starting dose."),
+        drug(drug="carbamazepine", genes=["HLA-A", "HLA-B"],
+             recommendation="If patient is carbamazepine-naive, do not use carbamazepine."),
+        drug(drug="codeine", genes=["CYP2D6"], uncalled_genes=["CYP2D6"], matched=False, actionable=False),
+        drug(drug="rasburicase", genes=["G6PD"], uncalled_genes=["G6PD"], matched=False, actionable=False),
+    ]))  # fmt: skip
+    en = {"category_title_en": "Taste", "title_en": "Trait one", "result_label_en": "Reading one",
+          "explanation_en": "What it means.", "effect_note_en": None, "population_note_en": None, "caveat_en": None,
+          "notes_en": None}  # fmt: skip
+    _table(con, "traits", _union([
+        trait(**en),
+        trait(entry_id="t2", title="T2", rsids=["rs1", "rs2"], status="phase_assumed", **en),
+        trait(entry_id="t3", title="T3", sensitive=True, caveat="一条说明", **{**en, "caveat_en": "A caveat."}),
+        trait(entry_id="t4", title="T4", status="unknown", result_label="无法判读：该位点没有可信数据", confident=False,
+              **{**en, "result_label_en": "Cannot be read: no trustworthy data at this site"}),
+        trait(entry_id="t5", title="T5", evidence="limited", **en),
+        trait(entry_id="t6", title="T6", status="ambiguous", evidence="moderate", **en),
+    ]))  # fmt: skip
+    _table(con, "candidates", _union([
+        cand(tier="lead", pattern="biallelic", moi="AR", zygosity="hom", gene="GA", reasons=[]),
+        cand(tier="look", gene="GC", pos=300, kind="missense", consequence="missense", am_score=0.91),
+        cand(tier="look", gene="GD", pos=400, pattern="two_hits_phase_unknown", moi="AR",
+             reasons=["second_hit_is_clinvar_plp"]),
+        cand(tier="look", gene="GS", pos=450, kind="splice", consequence="intron", splice_score=0.62,
+             splice_change="donor_loss", splice_region="intron_near", reasons=["lof_mechanism_established"]),
+        cand(tier="carrier", gene="GE", pos=500, pattern="carrier", moi="AR"),
+        cand(tier="weak", gene="GF", pos=600, reasons=["nmd_escape:last_exon"]),
+    ]))  # fmt: skip
+    _table(con, "sv_leads", [
+        sv_lead(),
+        sv_lead(sv_id="E2", tier="look", gene="GENEW", genes=["GENEW", "GENEX"], pattern="two_hits_phase_unknown",
+                moi="AR", mechanism="recessive", reasons=["second_hit:chr4:500 A>G", "second_hit_is_clinvar_plp"],
+                svlen=9000),
+        sv_lead(sv_id="E4", tier="carrier", pattern="carrier", moi="AR", gene="GENEC", genes=["GENEC"]),
+        sv_lead(sv_id="E5", tier="weak", gene="GENEK", genes=["GENEK"], freq_basis="unmatched", af_max=None,
+                reasons=["lof_mechanism_not_established", "not_in_population_sets"]),
+    ])  # fmt: skip
+    _table(con, "smn", [smn(smn1_copies=1)])
+    _table(con, "hba", [hba(genotype="--SEA/αα", alpha_genes=2, clinical_class="alpha_thal_trait", alpha0_chromosomes=1)])
+    _table(con, "gba1", [gba1(**_L483P)])
+    _table(con, "gene_copies", [
+        copies("CYP2A6", 1), copies("UGT2B17", 0),
+        copies("GSTM1", 3, status="low_confidence", reasons=["more_than_two_copies_without_truth_in_the_validation"]),
+        copies("GSTT1", None, status="no_call", reasons=["low_depth"]),
+    ])  # fmt: skip
+    _repeats_table(con, [
+        repeat_row("DMPK"), expanded("CNBP"),
+        expanded("FXN", inheritance="AR", sizing=["exact", "weak"], repeats=[10, None], repeat_min=[10, 70],
+                 repeat_max=[10, 900], reasons=["few_spanning_reads"]),
+        repeat_row("PABPN1", finding="intermediate", allele_class=["normal", "intermediate"],
+                   possible_classes=[["normal"], ["intermediate"]], repeats=[10, 40], repeat_min=[10, 40],
+                   repeat_max=[10, 40]),
+        repeat_row("TCF4", finding="uncertain_size", status="low_confidence", sizing=["exact", "at_least"],
+                   repeats=[12, None], repeat_min=[12, 45], repeat_max=[12, 80],
+                   allele_class=["normal", "uncertain_size"], possible_classes=[["normal"], ["intermediate", "full"]],
+                   reasons=["allele_not_spanned"]),
+        repeat_row("PHOX2B", status="no_call", sizing=[], repeats=[], repeat_min=[], repeat_max=[], allele_class=[],
+                   possible_classes=[], reasons=["tool_gave_no_genotype"]),
+        repeat_row("AR", inheritance="XR", copies=1, sizing=["exact"], repeats=[20], repeat_min=[20], repeat_max=[20],
+                   allele_class=["normal"], possible_classes=[["normal"]]),
+        repeat_row("HTT", sensitive=True), expanded("ATXN3", sensitive=True),
+        repeat_row("FMR1", sensitive=True, status="no_call", sizing=[], reasons=["low_coverage"]),
+    ])  # fmt: skip
+    _table(con, "mito", [mito_row(n_heteroplasmy=2)])
+    _table(con, "mito_variants", [
+        mito_variant(),
+        mito_variant(pos=4386, kinds=["heteroplasmy"], share=0.32, gene=None, sig=None, stars=None, tier=None,
+                     conditions=None),
+    ])  # fmt: skip
+    _table(con, "haplogroups", [
+        lineage(),
+        paternal(status="low_confidence", deeper_branch="K-Y9",
+                 reasons=[("200 of 100,000 covered marker positions (0.20%) show two bases, more than 0.12%: possibly "
+                           "DNA of two men")]),
+    ])  # fmt: skip
+    _table(con, "phase_summary", [{"sample": S, "status": "partial"}])
+    return {"label": "测试样本", "sex": "male", "role": None, "has_sv_files": True}
+
+
+def _strings(x, path=()):
+    """(path, text) of every string in a nested structure, keys included."""
+    if isinstance(x, dict):
+        for k, v in x.items():
+            yield (*path, k), str(k)
+            yield from _strings(v, (*path, k))
+    elif isinstance(x, (list, tuple)):
+        for i, v in enumerate(x):
+            yield from _strings(v, (*path, i))
+    elif isinstance(x, str):
+        yield path, x
+
+
+# Fields of the English report that hold Chinese by design, with the reason.
+DATA_FIELDS = {
+    ("sample", "label"): "the sample's label, as the owner wrote it in data/samples.toml: data, never translated",
+}
+
+
+def test_the_chinese_report_is_the_same_with_and_without_a_language_set(con, monkeypatch):
+    from genomemo import i18n
+
+    monkeypatch.delenv("GENOMEMO_LANG", raising=False)
+    info = _rich(con)
+    plain = build_report(con, S, info)
+    with i18n.use_lang("zh"):
+        chinese = build_report(con, S, info)
+    assert json.dumps(plain, ensure_ascii=False, sort_keys=True) == json.dumps(chinese, ensure_ascii=False, sort_keys=True)
+    assert i18n.has_cjk(plain["notice"]) and i18n.has_cjk(plain["summary"]["group_labels"]["solid"])
+
+
+def test_the_english_report_holds_no_chinese(con):
+    from genomemo import i18n
+
+    info = _rich(con)
+    with i18n.use_lang("en"):
+        r = build_report(con, S, info)
+    # every section had something to say (so the walk below covers them)
+    assert r["health"]["items"] and r["carrier"]["items"] and r["drugs"]["items"] and r["drugs"]["uncalled"]
+    assert r["gene_copies"]["status"] == r["repeats"]["status"] == r["sv_leads"]["status"] == "ok"
+    assert r["traits"]["items"] and r["leads"]["items"] and r["ancestry"]["lineages"]["lines"]
+    chinese = [(p, s[:80]) for p, s in _strings(r) if i18n.has_cjk(s) and tuple(p) not in DATA_FIELDS]
+    assert chinese == []
+    assert r["notice"].startswith("This is not a clinical test.")
+    # no drug name in Chinese: the page shows the English name
+    assert all(d["drug_zh"] is None for i in r["drugs"]["items"] for d in [*i["drugs"], *i["fyi"]])
+    assert "clopidogrel" in r["drugs"]["items"][0]["title"] or any("clopidogrel" in i["title"] for i in r["drugs"]["items"])
+    # the four confidence words, by the page's labels
+    assert r["summary"]["group_labels"] == {"solid": "Certain", "fairly": "Fairly certain", "hint": "A hint only",
+                                            "unknown": "Cannot tell"}
+    # sentences: no abbreviation with a full stop inside a sentence (the page splits at ". ")
+    text = json.dumps(r, ensure_ascii=False)
+    for abbreviation in ("e.g.", "i.e.", "approx.", "vs.", "etc."):
+        assert abbreviation not in text, abbreviation
+    # the same items and the same confidence in both languages: only the words differ
+    zh = build_report(con, S, info)
+
+    def shape(rep):
+        return [(i["id"], i["confidence"]) for part in ("health", "carrier", "drugs", "traits", "leads")
+                for i in rep[part].get("items") or []], rep["summary"]["counts"], rep["summary"]["top"]
+
+    assert shape(r) == shape(zh)
+    # glossary marks keep their keys
+    assert [m.group(1) for m in TERM_RE.finditer(text)] and {m.group(1) for m in TERM_RE.finditer(text)} == {
+        m.group(1) for m in TERM_RE.finditer(json.dumps(zh, ensure_ascii=False))}
+
+
+def test_the_english_report_keeps_what_each_answer_must_say(con):
+    from genomemo import i18n
+
+    info = _rich(con)
+    with i18n.use_lang("en"):
+        r = build_report(con, S, info)
+    text = json.dumps(r, ensure_ascii=False)
+    carrier = next(i for i in r["carrier"]["items"] if i["facts"].get("gene") == "GENE1")
+    assert "does not affect you" in carrier["what"] and "children" in carrier["what"]
+    pd = next(i for i in r["health"]["items"] if i["id"] == "reads:gba1_pd")
+    assert pd["sensitive"] and "never get Parkinson's disease" in pd["what"] and "needs nothing from you" in pd["todo"]
+    cnbp = next(i for i in r["repeats"]["items"] if i["facts"]["locus"] == "CNBP")
+    assert "at least 60 repeats" in cnbp["what"] and "90" not in cnbp["what"].replace("9,327", "")
+    assert "clinical laboratory" in cnbp["todo"]
+    assert "compound heterozygous" not in text.lower()
+    assert "province" not in json.dumps(r["ancestry"]).lower()  # the ancestry wording names no province
+    blind = {b["title"]: b["text"] for b in r["blind_spots"]}
+    assert any("cannot tell" in t for t in blind.values())
+    assert any("Some analyses" not in s["text"] and s["text"].startswith("This is not a clinical test.")
+               for s in r["next_steps"])
+    copies_ = {i["facts"]["gene"]: i for i in r["gene_copies"]["items"]}
+    assert copies_["GSTT1"]["confidence"] == "unknown" and "not known" in copies_["GSTT1"]["what"]
+    assert "not a disease" in copies_["UGT2B17"]["what"]
+
+
+def test_glossary_and_curated_text_follow_the_language():
+    from genomemo import i18n
+
+    with i18n.use_lang("en"):
+        terms = glossary()
+        names = load_plain_language().get("drugs") or {}
+        assert terms and not any(i18n.has_cjk(json.dumps(v, ensure_ascii=False)) for v in terms.values())
+        assert drug_zh("Warfarin", {k.lower(): v for k, v in names.items()}) is None
+        assert report._size_text(25_000) and not i18n.has_cjk(report._size_text(25_000))
+    with i18n.use_lang("zh"):
+        assert glossary() == glossary() and any(i18n.has_cjk(v["term"]) for v in glossary().values())
+        zh_names = {k.lower(): v for k, v in (load_plain_language().get("drugs") or {}).items()}
+        assert drug_zh("Warfarin", zh_names) == "华法林"
+
+
+def test_trait_rows_are_read_in_the_readers_language(con):
+    from genomemo import i18n
+
+    _table(con, "traits", [trait(category_title="味觉", title="苦味", result_label="能尝出", explanation="说明",
+                                 category_title_en="Taste", title_en="Bitter taste", result_label_en="Can taste it",
+                                 explanation_en="What it means.", effect_note_en=None, population_note_en=None,
+                                 caveat_en=None, notes_en=None)])  # fmt: skip
+    with i18n.use_lang("en"):
+        (item,) = build_report(con, S)["traits"]["items"]
+    assert (item["title"], item["category_title"], item["result"], item["what"]) == (
+        "Bitter taste", "Taste", "Can taste it", "What it means.")
+    with i18n.use_lang("zh"):
+        (item,) = build_report(con, S)["traits"]["items"]
+    assert (item["title"], item["category_title"], item["result"]) == ("苦味", "味觉", "能尝出")

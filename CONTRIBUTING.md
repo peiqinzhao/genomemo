@@ -9,7 +9,7 @@
   星号分型和 HLA 类型。写验证结果时只写汇总数字（多少个一致），不写哪个样本是什么类型。
   测试只用合成数据（`tests/synthetic_lake.py`）。唯一的例外是 README 用的演示图（`docs/screenshots/`）：
   只能用 `cd web && npm run demo-shots` 从公开的 GIAB 测试样本生成，脚本会拒绝其他样本，也会拒绝画面里出现
-  WBBC 或指南原文的图；提交前要逐张看过。
+  WBBC 或指南原文的图；提交前要逐张看过。英文那一套用 `npm run demo-shots -- --lang en` 生成，放在 `docs/screenshots/en/`。
 - **`data/` 目录和 `web/screenshots/` 目录。** 它们已经被忽略；截图里是渲染出来的基因型。
 - **个人信息。** 姓名、邮箱、主目录路径、账户信息。`tests/test_no_personal_info.py` 会扫描所有会被发布的文件。
 - **由 WBBC 数据算出的数字**（各地区的频率、祖源页上的参考标记位置等）。WBBC 没有授予再分发许可，见 `DATA_SOURCES.md`。
@@ -23,6 +23,9 @@
 - 用药说明按指南原文（CPIC、DPWG、FDA 说明书）写；几家说法不一致时分别写明是谁的意见，不要把最轻的那个说成共识。
 - 「没查到」不等于「没有」：读基因型一律通过 `genomemo.genotype`，无法判断的结果不能写成阴性。
 - 面向读者的文字先说对他意味着什么，再说有多确定；术语第一次出现时要解释。
+- 读者看得到的文字都有中文和英文两份，中文是原稿：后端写 `T("中文", "English")`，前端写 `t("中文", "English")`，
+  面板的英文放在 `panels/en/` 下的同名文件里（只放文字，位置、等位基因和等级一律以中文文件为准）。
+  改一种语言时，另一种在同一次提交里一起改；两边的数字和谨慎程度必须一致。译文要对着中文逐条读过，不要直接贴翻译工具的结果。
 
 ## 改代码时
 
@@ -30,6 +33,7 @@
 uv run pytest            # 全部通过
 uv run ruff check src tests
 cd web && npm run build  # 类型检查
+npm run i18n-check       # 页面文字：中英文都在、数字一致（后端和面板用 uv run python -m genomemo.i18n <文件>）
 npm run shots            # 改了页面时：所有页面的无头浏览器检查（需要本机有数据和正在运行的 genomemo serve）
 ```
 
@@ -37,7 +41,7 @@ npm run shots            # 改了页面时：所有页面的无头浏览器检�
 - 接入读段分析的外部工具时：工具由使用者自己安装（`data/tools/` 或 PATH），仓库里不附带、不修改它的代码；
   许可写进 `DATA_SOURCES.md`；工具得不出可靠结果时，对应的基因保持「没能判定」并写明原因，绝不写成阴性或正常；
   在公开样本上对照参考答案做验证，把方法和汇总数字写进模块的文档字符串。
-- 新的状态、分级或理由字符串，要在 `web/src/lib/labels.ts` 里加中文。
+- 新的状态、分级或理由字符串，要在 `web/src/lib/labels.ts` 里加中文和英文。
 - 改 SQL 沙箱时，在 `tests/test_sql_sandbox.py` 里加一条对应的攻击测试。
 - 新的数据源加进 `fetch.py` 的目录，并在 `DATA_SOURCES.md` 里写明它的条款。
 

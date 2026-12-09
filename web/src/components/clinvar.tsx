@@ -1,4 +1,5 @@
 import * as fmt from "../lib/format";
+import { plural, t } from "../lib/i18n";
 import { csqLabel, parseConflicts, reviewLabel } from "../lib/labels";
 import type { ClinvarHit } from "../api/types";
 import { ExtLink, MoreList, SigBadge } from "./ui";
@@ -10,9 +11,16 @@ export function ConflictBar({ raw }: { raw: string | null | undefined }) {
   const total = parts.reduce((a, p) => a + p.n, 0);
   return (
     <div className="conflict">
-      <div className="conflict-bar" role="img" aria-label={`提交者分类：${parts.map((p) => `${p.label} ${p.n}`).join("，")}`}>
+      <div
+        className="conflict-bar"
+        role="img"
+        aria-label={t(
+          `提交者分类：${parts.map((p) => `${p.label} ${p.n}`).join("，")}`,
+          `Submitters' classifications: ${parts.map((p) => `${p.label} ${p.n}`).join(", ")}`,
+        )}
+      >
         {parts.map((p, i) => (
-          <span key={i} className={`conflict-part conf-${p.tone}`} style={{ flexGrow: p.n }} title={`${p.label}：${p.n} 个提交者`} />
+          <span key={i} className={`conflict-part conf-${p.tone}`} style={{ flexGrow: p.n }} title={t(`${p.label}：${p.n} 个提交者`, `${p.label}: ${plural(p.n, "submitter", "submitters")}`)} />
         ))}
       </div>
       <div className="conflict-legend">
@@ -22,7 +30,7 @@ export function ConflictBar({ raw }: { raw: string | null | undefined }) {
             {p.label} <strong>{p.n}</strong>
           </span>
         ))}
-        <span className="muted small">共 {total} 个提交</span>
+        <span className="muted small">{t(<>共 {total} 个提交</>, <>{plural(total, "submission", "submissions")} in all</>)}</span>
       </div>
     </div>
   );
@@ -38,21 +46,21 @@ export function ClinvarEntry({ c }: { c: ClinvarHit }) {
         {c.variation_id ? <ExtLink href={fmt.clinvarUrl(c.variation_id)}>ClinVar {c.variation_id}</ExtLink> : null}
       </div>
       <dl className="kv kv-tight">
-        <dt>评审状态</dt>
+        <dt>{t("评审状态", "Review status")}</dt>
         <dd>{reviewLabel(c.review_status)}</dd>
         {c.clnsig ? (
           <>
-            <dt>原始分类</dt>
+            <dt>{t("原始分类", "Original classification")}</dt>
             <dd className="mono small">{c.clnsig}</dd>
           </>
         ) : null}
         {c.consequence ? (
           <>
-            <dt>ClinVar 记录的后果</dt>
+            <dt>{t("ClinVar 记录的后果", "Consequence recorded in ClinVar")}</dt>
             <dd>{csqLabel(c.consequence)}</dd>
           </>
         ) : null}
-        <dt>相关疾病/性状</dt>
+        <dt>{t("相关疾病/性状", "Related diseases/traits")}</dt>
         <dd>
           <MoreList items={conds} max={4} />
         </dd>

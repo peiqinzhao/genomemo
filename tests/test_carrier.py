@@ -514,3 +514,152 @@ def test_the_pipeline_runs_the_carrier_screen_after_everything_it_reads(tmp_path
     i = ran.index("carrier run S1")
     assert max(ran.index("screen -s S1"), ran.index("reads smn S1"), ran.index("candidates run S1"),
                ran.index("candidates sv S1")) < i
+
+
+# --------------------------------------------------------------------------- two languages
+
+
+def _strings(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(x, list | tuple):
+        for v in x:
+            yield from _strings(v)
+
+
+def _chinese(x) -> list[str]:
+    from genomemo.i18n import has_cjk
+
+    return [s for s in _strings(x) if has_cjk(s)]
+
+
+def _english_panel(panel_path: Path, genes: list[str], extra: str = "") -> None:
+    (panel_path.parent / "en").mkdir(exist_ok=True)
+    body = "\n".join(f"  - {{symbol: {s}, condition_zh: \"{s} disease (English)\"}}" for s in genes)
+    (panel_path.parent / "en" / panel_path.name).write_text(f"genes:\n{body}\n{extra}")
+
+
+def test_the_carrier_panel_in_english(tmp_path):
+    from genomemo.i18n import use_lang
+
+    p = tmp_path / "panel.yaml"
+    p.write_text(_panel_yaml([{"symbol": "GENEA", "table": 1, "inheritance": "AR"},
+                              {"symbol": "GENEX", "table": 6, "inheritance": "XL"}]))  # fmt: skip
+    assert load_panel(p, lang="en").by_symbol()["GENEA"].condition_zh == "合成GENEA"  # no English file: Chinese
+    _english_panel(p, ["GENEX"])  # GENEA has no English name yet: its Chinese one stands
+    en = load_panel(p, lang="en").by_symbol()
+    assert en["GENEX"].condition_zh == "GENEX disease (English)" and en["GENEA"].condition_zh == "合成GENEA"
+    assert en["GENEX"].inheritance == "XL" and en["GENEX"].conditions == ("Synthetic GENEX",)
+    assert load_panel(p, lang="zh").by_symbol()["GENEX"].condition_zh == "合成GENEX"
+    with use_lang("en"):  # the default follows the request, read afresh each time
+        assert load_panel(p).by_symbol()["GENEX"].condition_zh == "GENEX disease (English)"
+    assert load_panel(p).by_symbol()["GENEX"].condition_zh == "合成GENEX"
+    # the English file may change the words only
+    (p.parent / "en" / p.name).write_text("genes:\n  - {symbol: GENEX, condition_zh: X, inheritance: AR, table: 1}\n")
+    assert load_panel(p, lang="en").by_symbol()["GENEX"].inheritance == "XL"
+    _english_panel(p, ["GENEX", "GENEZ"])
+    with pytest.raises(PanelError, match=r"\[GENEZ\]: not in the Chinese file"):
+        load_panel(p, lang="en")
+    _english_panel(p, ["GENEX"], extra="schema: 2\nnotes: x\n")
+    with pytest.raises(PanelError, match="notes: not in the Chinese file"):
+        load_panel(p, lang="en")
+    assert load_panel(p, lang="zh").counts["total"] == 2  # Chinese readers are not affected
+
+
+def test_shipped_english_carrier_panel_is_complete():
+    from genomemo.i18n import panel_problems
+
+    assert panel_problems(carrier.PANEL_PATH) == []
+
+
+def test_the_run_stores_the_chinese_name_whatever_the_language(lake, monkeypatch):
+    from genomemo.i18n import use_lang
+
+    _english_panel(carrier.PANEL_PATH, [s for s, *_ in GENES])
+    monkeypatch.setattr(carrier, "check_acmg", lambda panel: None)  # the test list is not the ACMG one
+    monkeypatch.setenv("GENOMEMO_LANG", "en")
+    with use_lang("en"):
+        carrier.run_carrier("F1")  # the default panel: read in Chinese
+    rows = {r["gene"]: r for r in carrier.stored(db.connect(), "F1")[0]}
+    assert rows["GENEA"]["condition_zh"] == "合成GENEA"
+
+
+def _view(sample: str, lang: str | None) -> dict:
+    from genomemo.i18n import use_lang
+
+    if lang is None:
+        return carrier.view(db.connect(), sample)
+    with use_lang(lang):
+        return carrier.view(db.connect(), sample)
+
+
+def test_chinese_view_is_the_same_with_and_without_a_language_set(lake, monkeypatch):
+    monkeypatch.delenv("GENOMEMO_LANG", raising=False)
+    _english_panel(carrier.PANEL_PATH, [s for s, *_ in GENES])  # an English file changes nothing in Chinese
+    for s in ("F1", "M1", "U1", "N1"):
+        carrier.run_carrier(s, panel=load_panel(lang="zh"))
+        plain = _view(s, None)
+        assert plain == _view(s, "zh")
+        assert next(x for x in plain["genes"] if x["gene"] == "GENEA")["condition_zh"] == "合成GENEA"
+
+
+def test_english_view_has_no_chinese(lake):
+    _english_panel(carrier.PANEL_PATH, [s for s, *_ in GENES])
+    for s in ("F1", "M1", "U1", "N1"):
+        carrier.run_carrier(s, panel=load_panel(lang="zh"))
+        v = _view(s, "en")
+        # the cards' variant and read-module wording is report.py's own (translated there); the rest is this module's
+        mine = {k: x for k, x in v.items() if k != "cards"}
+        assert _chinese(mine) == [], (s, _chinese(mine)[:3])
+        genes = {x["gene"]: x for x in v["genes"]}
+        assert genes["GENEA"]["condition_zh"] == "GENEA disease (English)"
+        for c in v["cards"]:  # the fields this module writes itself
+            own = ("title", "sure", "todo") if c["kind"] == "carrier_unclear" else (
+                ("title", "what", "todo") if c["id"].endswith("chrX:5000010 A>G") and s == "F1" else ())
+            assert _chinese({k: c[k] for k in own}) == [], c["id"]
+
+
+def test_without_an_english_name_the_paper_name_is_used(lake):
+    carrier.run_carrier("F1", panel=load_panel(lang="zh"))  # no English file beside the test panel
+    genes = {x["gene"]: x for x in _view("F1", "en")["genes"]}
+    assert genes["GENEA"]["condition_zh"] == "Synthetic GENEA"
+
+
+def test_every_gene_note_and_sentence_in_english_has_no_chinese():
+    import itertools
+
+    from genomemo import carrier_plain as cp
+    from genomemo.i18n import use_lang
+
+    statuses = ["carrier", "see_findings", "unclear", "none_found", "not_assessable"]
+    patterns = ["x_linked_carrier", "carrier", "hemizygous", "two_variants_phase_unknown", "dominant_or_recessive",
+                "dominant", "repeat_and_small_variant", "biallelic", "low_quality_call", "near_identical_copy_call",
+                "sex_unknown", "unsized_allele", "other", "smn1_two_or_more", "no_deletion_found", "gba1_none_found",
+                "no_expansion_seen", "intermediate_allele", "nothing_found", "module_not_run", "module_no_call",
+                "no_caller", "no_callable", "no_data_on_chromosome", "low_coverage", "screen_not_run", None]  # fmt: skip
+    rows = [{"gene": "GENEA", "status": st, "pattern": pat, "basis": basis, "coverage_level": level,
+             "reasons": reasons, "module": "smn" if basis == "smn" else None, "cds_callable_share": 0.37,
+             "inheritance": "AR", "condition_zh": "Synthetic disease", "not_seen": list(cp.NOT_SEEN_ZH),
+             "evidence": [{"role": "lead", "source": "candidates", "ref": "r", "tier": "lead"},
+                          {"role": "note", "source": "findings", "ref": "r2", "pattern": "review"}]}
+            for st, pat, basis, level, reasons in itertools.product(
+                statuses, patterns, [None, "smn", "findings", "repeats"], [None, "good", "partial"],
+                [[], ["small_variants_not_assessed"], ["sex_unknown"], ["near_identical_copy:GENEB"]])]  # fmt: skip
+    pf = [None, {}, {"value": "U"}, {"value": "0.119837", "kind": "max_gnomad"}, {"value": "1/32", "kind": "published",
+          "population": "AJ"}, {"value": "1/32", "kind": "published", "population": "SEA and others"}]  # fmt: skip
+    counted = [{"gene": f"G{i}", "status": s, "sensitive": i in (3, 8)} for i, s in enumerate(statuses * 2)]
+    with use_lang("en"):
+        out = {"notes": [cp.gene_note(r, "uv run genomemo carrier run S1") for r in rows],
+               "rows": cp.gene_rows(rows, "uv run genomemo carrier run S1", {"GENEA": pf[3]}),
+               "freq": [cp._paper_frequency(x) for x in pf], "summary": cp.summary(counted),
+               "one": cp.summary([{"gene": "A", "status": "carrier"}, {"gene": "FMR1", "status": "none_found", "sensitive": True}]),
+               "line": [cp.report_line(counted), cp.report_line(counted, ["ZZZ"]), cp.report_line(counted, ["ZZZ", "YYY"])],
+               "xl": cp._xl_carrier({"id": "x", "caveats": []}, "GENEX", "Fabry disease"),
+               "unclear": cp._unclear_card(rows[0] | {"status": "unclear"}, "uv run genomemo carrier run S1")}  # fmt: skip
+    assert _chinese(out) == []
+    assert out["one"]["sentence"].startswith("1 gene in which you were found to be a carrier")
+    assert "Fabry disease" in out["xl"]["title"] and "Fabry disease" in out["xl"]["what"]

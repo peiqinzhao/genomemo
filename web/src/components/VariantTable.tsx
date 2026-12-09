@@ -1,5 +1,6 @@
 import type { GeneVariant } from "../api/types";
 import * as fmt from "../lib/format";
+import { t } from "../lib/i18n";
 import { aaShort, csqLabel, impactLabel, ZYGOSITY_SHORT } from "../lib/labels";
 import { SLink } from "../lib/sample";
 import { Icon } from "./Icon";
@@ -13,14 +14,14 @@ export function VariantTable({ rows, showGene = false }: { rows: GeneVariant[]; 
       <table className="table">
         <thead>
           <tr>
-            <th scope="col">位置与变化</th>
-            {showGene ? <th scope="col">基因</th> : null}
-            <th scope="col">后果</th>
-            <th scope="col">合子</th>
+            <th scope="col">{t("位置与变化", "Position and change")}</th>
+            {showGene ? <th scope="col">{t("基因", "Gene")}</th> : null}
+            <th scope="col">{t("后果", "Consequence")}</th>
+            <th scope="col">{t("合子", "Zygosity")}</th>
             <th scope="col">ClinVar</th>
-            {hasFreq ? <th scope="col">频率（gnomAD）</th> : null}
-            <th scope="col">质量</th>
-            <th scope="col">链接</th>
+            {hasFreq ? <th scope="col">{t("频率（gnomAD）", "Frequency (gnomAD)")}</th> : null}
+            <th scope="col">{t("质量", "Quality")}</th>
+            <th scope="col">{t("链接", "Links")}</th>
           </tr>
         </thead>
         <tbody>
@@ -48,7 +49,7 @@ export function VariantTable({ rows, showGene = false }: { rows: GeneVariant[]; 
                 <td>
                   <div>{csqLabel(v.consequence)}</div>
                   <div className="small muted">
-                    {v.impact ? <span className={`impact-dot impact-${v.impact}`}>{impactLabel(v.impact)}影响</span> : null}
+                    {v.impact ? <span className={`impact-dot impact-${v.impact}`}>{t(<>{impactLabel(v.impact)}影响</>, <>{impactLabel(v.impact)} impact</>)}</span> : null}
                     {aaShort(v.aa_change) ? (
                       <span className="mono" title={v.aa_change ?? undefined}>
                         {" "}
@@ -63,7 +64,13 @@ export function VariantTable({ rows, showGene = false }: { rows: GeneVariant[]; 
                   </span>
                   {v.opposite_deletion ? (
                     <div className="muted small">
-                      一份：另一条染色体上这一段缺失（{v.opposite_deletion}，从原始读段推断），变异列表里写成了纯合
+                      {t(
+                        <>一份：另一条染色体上这一段缺失（{v.opposite_deletion}，从原始读段推断），变异列表里写成了纯合</>,
+                        <>
+                          One copy: this stretch is deleted on the other chromosome ({v.opposite_deletion}, inferred from the raw
+                          reads); the variant list (VCF) wrote it as homozygous
+                        </>,
+                      )}
                     </div>
                   ) : null}
                 </td>
@@ -75,7 +82,7 @@ export function VariantTable({ rows, showGene = false }: { rows: GeneVariant[]; 
                     <AfValue value={v.af_gnomad} />
                     {v.af_gnomad_eas !== null && v.af_gnomad_eas !== undefined ? (
                       <div className="small muted">
-                        东亚 <AfValue value={v.af_gnomad_eas} />
+                        {t("东亚", "East Asian")} <AfValue value={v.af_gnomad_eas} />
                       </div>
                     ) : null}
                   </td>
@@ -83,7 +90,7 @@ export function VariantTable({ rows, showGene = false }: { rows: GeneVariant[]; 
                 <td className={lowQ ? "q-bad small" : "small muted"}>
                   {lowQ ? <Icon name="unknown" size={12} /> : null} GQ {v.gq ?? "—"} · DP {v.dp ?? "—"}
                   {v.filter && v.filter !== "PASS" ? ` · ${v.filter}` : ""}
-                  {v.in_callable === false ? " · 区域外" : ""}
+                  {v.in_callable === false ? t(" · 区域外", " · outside the callable regions") : ""}
                 </td>
                 <td>
                   <VariantLinks v={v} />

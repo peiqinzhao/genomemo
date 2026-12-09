@@ -1,5 +1,6 @@
 import { Marked } from "marked";
 import { useMemo } from "react";
+import { t } from "../lib/i18n";
 
 // Notebook Markdown -> HTML. Raw HTML is escaped and images are not loaded (they could point
 // off-machine); links to other sites open in a new tab without a referrer.
@@ -13,17 +14,20 @@ const md = new Marked({
       return esc(text);
     },
     image({ href, text }) {
-      return `<span class="md-img">[图片未加载：${esc(text || "")}${href ? ` · ${esc(href)}` : ""}]</span>`;
+      return t(
+        `<span class="md-img">[图片未加载：${esc(text || "")}${href ? ` · ${esc(href)}` : ""}]</span>`,
+        `<span class="md-img">[image not loaded: ${esc(text || "")}${href ? ` · ${esc(href)}` : ""}]</span>`,
+      );
     },
     link({ href, title, tokens }) {
       const inner = this.parser.parseInline(tokens);
       const safe = /^(https?:|mailto:|\/|#|\.\.?\/)/i.test(href) ? href : null;
       if (!safe) return inner;
       const external = /^(https?:|mailto:)/i.test(safe);
-      const t = title ? ` title="${esc(title)}"` : "";
+      const titleAttr = title ? ` title="${esc(title)}"` : "";
       return external
-        ? `<a href="${esc(safe)}"${t} target="_blank" rel="noopener noreferrer" class="ext">${inner}</a>`
-        : `<a href="${esc(safe)}"${t}>${inner}</a>`;
+        ? `<a href="${esc(safe)}"${titleAttr} target="_blank" rel="noopener noreferrer" class="ext">${inner}</a>`
+        : `<a href="${esc(safe)}"${titleAttr}>${inner}</a>`;
     },
   },
 });

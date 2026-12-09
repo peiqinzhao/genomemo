@@ -1,6 +1,9 @@
 // Demo images for the README, written to docs/screenshots/ (the only screenshots that go to git).
 //
-//   node scripts/demo-shots.mjs [baseUrl] [--sample HG005]
+//   node scripts/demo-shots.mjs [baseUrl] [--sample HG005] [--lang zh|en]
+//
+// Chinese images go to docs/screenshots/, English ones to docs/screenshots/en/. The chat image exists in Chinese
+// only: a saved conversation is in the language it was held in.
 //
 // Rules, enforced here because these images are published:
 //   - only a public GIAB test sample (HG005, HG006, HG007): never anyone's own genome;
@@ -23,7 +26,12 @@ if (!PUBLIC_SAMPLES.includes(sample)) {
   console.error(`Demo images are made only from the public GIAB samples (${PUBLIC_SAMPLES.join(", ")}), not from "${sample}".`);
   process.exit(2);
 }
-const outDir = join(here, "..", "..", "docs", "screenshots");
+const lang = args.includes("--lang") ? args[args.indexOf("--lang") + 1] : "zh";
+if (!["zh", "en"].includes(lang)) {
+  console.error(`--lang is zh or en, not "${lang}".`);
+  process.exit(2);
+}
+const outDir = join(here, "..", "..", "docs", "screenshots", ...(lang === "en" ? ["en"] : []));
 mkdirSync(outDir, { recursive: true });
 
 const CHROME = [
@@ -54,6 +62,7 @@ const SHOTS = [
     path: "/chat",
     height: 860,
     before: async (page) => {
+      if (lang !== "zh") return "the saved conversation is in Chinese, so this image is made in Chinese only";
       const rows = await fetch(`${base}/api/chat/conversations?sample=${sample}`).then((r) => (r.ok ? r.json() : []));
       if (!rows.length) return "no saved conversation for this sample";
       await page.selectOption("select:has(option[value='" + rows[0].id + "'])", rows[0].id);
@@ -82,7 +91,8 @@ const visibleText = (height) => {
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--disable-gpu"] });
 const problems = [];
 for (const shot of SHOTS) {
-  const ctx = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, colorScheme: "light", deviceScaleFactor: 1.5, locale: "zh-CN" });
+  const ctx = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, colorScheme: "light", deviceScaleFactor: 1.5, locale: lang === "en" ? "en-US" : "zh-CN" });
+  await ctx.addInitScript((l) => localStorage.setItem("lg-lang", l), lang); // the page's own choice wins over the browser's
   const page = await ctx.newPage();
   page.on("request", (r) => {
     const u = new URL(r.url());
@@ -103,6 +113,9 @@ for (const shot of SHOTS) {
   if (shot.selector) {
     const el = page.locator(shot.selector).first();
     text = await el.innerText();
+    // An element taller than the window is captured in pieces, and the bar that stays at the top of the page would
+    // be drawn across it: let the bar scroll away for this picture.
+    await page.addStyleTag({ content: ".topbar { position: static !important; }" });
     await el.screenshot({ path: file });
   } else {
     text = await page.evaluate(visibleText, shot.height);

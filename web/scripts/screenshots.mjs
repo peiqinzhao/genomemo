@@ -2,7 +2,11 @@
 // Also fails loudly on console errors, page errors, failed API calls, and any request that
 // leaves 127.0.0.1 (the UI must work offline).
 //
-//   node scripts/screenshots.mjs [baseUrl] [--samples HG005,HG006] [--only overview,findings]
+//   node scripts/screenshots.mjs [baseUrl] [--samples HG005,HG006] [--only overview,findings] [--lang en]
+//
+// --lang en renders the English version (files get an "-en" suffix) and lists, page by page,
+// the Chinese text still visible: a list to read, not a failure, because some text is Chinese
+// on purpose (what the owner wrote, a drug's Chinese name shown beside the English one).
 //
 // Uses the locally installed Google Chrome through playwright-core (no browser download).
 
@@ -20,6 +24,9 @@ const opt = (name, dflt) => {
 };
 const samples = opt("samples", "HG005,HG006").split(",");
 const only = opt("only", "")?.split(",").filter(Boolean) ?? [];
+const uiLang = opt("lang", "zh") === "en" ? "en" : "zh";
+const langSuffix = uiLang === "en" ? "-en" : "";
+const leftovers = [];
 const outDir = join(here, "..", "screenshots");
 mkdirSync(outDir, { recursive: true });
 
@@ -80,6 +87,15 @@ const problems = [];
 
 async function shoot({ sample, page: p, width = 1360, scheme = "light", suffix = "", media = "screen" }) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, deviceScaleFactor: 1, locale: "zh-CN" });
+  // The page reads its language from this key when it loads (web/src/lib/i18n.ts).
+  await ctx.addInitScript((l) => {
+    try {
+      localStorage.setItem("lg-lang", l);
+    } catch {
+      /* storage unavailable */
+    }
+  }, uiLang);
+  suffix = `${langSuffix}${suffix}`;
   const page = await ctx.newPage();
   if (media !== "screen") await page.emulateMedia({ media });
   const tag = `${sample} ${p.id}${suffix}`;
@@ -110,6 +126,13 @@ async function shoot({ sample, page: p, width = 1360, scheme = "light", suffix =
   await page.waitForTimeout(250);
   const errors = await page.locator(".state-error").count();
   if (errors) problems.push(`[ui-error] ${tag}: ${errors} error state(s): ${(await page.locator(".state-error").first().innerText()).slice(0, 200)}`);
+  if (uiLang === "en") {
+    const left = await page.evaluate(() => {
+      const lines = document.body.innerText.split("\n").map((x) => x.trim()).filter((x) => /[\u3400-\u9fff]/.test(x));
+      return { n: lines.length, sample: [...new Set(lines)].slice(0, 6).map((x) => x.slice(0, 70)) };
+    });
+    if (left.n) leftovers.push(`${tag}: ${left.n} line(s) with Chinese, e.g. ${left.sample.join(" | ")}`);
+  }
   const file = join(outDir, `${sample}-${p.id}${suffix}.png`);
   await page.screenshot({ path: file, fullPage: !p.clip });
   const h = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -144,6 +167,10 @@ if (!only.length || only.includes("report")) {
 }
 
 await browser.close();
+if (leftovers.length) {
+  console.log(`\nChinese text still visible in the English version (${leftovers.length} page(s)):`);
+  for (const l of leftovers) console.log("  " + l);
+}
 if (problems.length) {
   console.log(`\n${problems.length} problem(s):`);
   for (const x of problems) console.log("  " + x);

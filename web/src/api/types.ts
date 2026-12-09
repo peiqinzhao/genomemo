@@ -119,7 +119,7 @@ export interface Candidate {
   vaf?: number | null;
   filter?: string | null;
   in_callable?: boolean | null;
-  kind: "lof" | "missense" | string;
+  kind: "lof" | "missense" | "splice" | string;
   consequence?: string | null;
   consequence_canonical?: string | null;
   transcript_id?: string | null;
@@ -135,6 +135,19 @@ export interface Candidate {
   protein_length?: number | null;
   am_score?: number | null;
   am_class?: string | null;
+  /** kind = splice only: SpliceAI's largest raw delta score (0-1), which change, where, and where the allele sits. */
+  splice_score?: number | null;
+  splice_change?: "acceptor_gain" | "acceptor_loss" | "donor_gain" | "donor_loss" | string | null;
+  splice_change_pos?: number | null;
+  splice_score_masked?: number | null;
+  splice_region?: string | null;
+  splice_junction_distance?: number | null;
+  splice_junction_side?: string | null;
+  splice_tool?: string | null;
+  splice_ds_ag?: number | null;
+  splice_ds_al?: number | null;
+  splice_ds_dg?: number | null;
+  splice_ds_dl?: number | null;
   af_max?: number | null;
   af_gnomad?: number | null;
   af_gnomad_eas?: number | null;
@@ -188,7 +201,31 @@ export interface CandidatesResponse {
     inputs_present?: Record<string, boolean>;
     input_versions?: Record<string, string>;
     rules?: Record<string, number>;
+    splice?: SpliceRun | null;
   } | null;
+}
+
+/** The splice-prediction part of a leads run (`details.splice`); `assessed` false = not assessed at all. */
+export interface SpliceRun {
+  assessed: boolean;
+  reason?: string;
+  n_rare_alleles_in_disease_genes?: number;
+  /** The regions SpliceAI scores (near an exon boundary); everything else is counted in `not_assessed_by_region`. */
+  scored_regions?: string[];
+  n_in_scope?: number | null;
+  /** On the two bases right at an exon boundary: read by the loss-of-function rule, not by SpliceAI. */
+  n_canonical_left_to_lof_rule?: number | null;
+  not_assessed_by_region?: Record<string, number | null>;
+  n_scored?: number;
+  n_not_scored?: number;
+  not_scored_by_reason?: Record<string, number>;
+  n_not_in_table?: number;
+  min_score?: number;
+  max_tier?: string;
+  n_alleles_at_or_above?: number;
+  n_left_to_other_kind?: number;
+  excluded?: Record<string, number>;
+  by_tier?: Record<string, number>;
 }
 
 /** One gene's reading of a structural-variant lead (sv_leads.gene_calls). */
@@ -921,6 +958,8 @@ export interface AncestryResponse {
 // ------------------------------------------------------------------ polygenic scores (`genomemo prs run`)
 
 export type PrsStatus = "ok" | "too_few_sites" | "reference_mismatch" | "not_applicable" | "sex_unknown" | "no_callable";
+/** The panel's groups (prs/panel.py GROUPS), in the order they are shown; null for a reference built before them. */
+export type PrsGroup = "cardiometabolic" | "cancer" | "other" | "check";
 
 export interface PrsPlainItem {
   id: string;
@@ -928,6 +967,7 @@ export interface PrsPlainItem {
   pgs_id: string;
   status: PrsStatus;
   kind: "disease" | "quantitative";
+  group?: PrsGroup | null;
   evidence: "strong" | "moderate" | "limited";
   confidence?: Confidence;
   text: string;
@@ -991,6 +1031,9 @@ export interface PrsScore {
   pgs_name: string;
   trait_en: string;
   trait_zh: string;
+  group?: PrsGroup | null;
+  /** what a routine check measures directly (blood pressure, ...), in the reader's language; null otherwise */
+  measurement?: string | null;
   kind: "disease" | "quantitative";
   sex: "any" | "female" | "male";
   evidence: "strong" | "moderate" | "limited";

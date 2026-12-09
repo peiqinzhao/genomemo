@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import chat, db
+from . import chat, db, i18n
 from .config import NOTEBOOK, ROOT, load_samples
 from .genotype import Site, genotype_sites
 from .queries import FREQ_COLS, FREQ_NULL_COLS, _rows, gene_report, has_table
@@ -33,6 +33,7 @@ WEB_DIST = ROOT / "web" / "dist"
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", *filter(None, os.environ.get("GENOMEMO_ALLOWED_HOSTS", "").split(","))]
 app = FastAPI(title="genomemo", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+app.add_middleware(i18n.LangMiddleware)
 app.include_router(chat.router)
 
 
@@ -62,6 +63,10 @@ def _table_rows(con, name: str, sample: str | None, limit: int, offset: int = 0)
         where, params = "WHERE sample = ?", [sample]
     total = con.execute(f'SELECT count(*) FROM "{name}" {where}', params).fetchone()[0]
     rows = _rows(con, f'SELECT * FROM "{name}" {where} LIMIT {int(limit)} OFFSET {int(offset)}', params)
+    if name == "traits":  # stored in two languages: the reader's one, in the columns the page always read
+        from .traits.run import EN_COLUMNS, localise_rows
+
+        rows, cols = localise_rows(rows), [c for c in cols if c not in EN_COLUMNS]
     return {"table": name, "columns": cols, "total": total, "rows": _clean(rows)}
 
 
@@ -158,7 +163,8 @@ def candidates(sample: str, tier: str | None = None) -> dict[str, Any]:
     where = "AND tier = $tier" if tier else ""
     rows = _rows(con, f"""
         SELECT * FROM candidates WHERE sample = $sample {where}
-        ORDER BY list_position({TIER_ORDER}, tier), kind <> 'lof', af_max, gene, pos""",
+        ORDER BY list_position({TIER_ORDER}, tier), list_position(['lof', 'missense', 'splice'], kind), af_max, gene,
+                 pos""",
         {"sample": sample, **({"tier": tier} if tier else {})})  # fmt: skip
     details = json.loads(meta[2]) if isinstance(meta[2], str) else (meta[2] or {})
     return _clean({"rows": rows, "available": True,

@@ -12,6 +12,7 @@ import { Icon } from "../components/Icon";
 import { Marked } from "../components/Term";
 import { Collapsible, ErrorState, Loading, NotGenerated, PageHeader, Section } from "../components/ui";
 import * as fmt from "../lib/format";
+import { t } from "../lib/i18n";
 import {
   ANCESTRY_GROUPS,
   ANCESTRY_LIMITS,
@@ -99,13 +100,13 @@ function Legend({ sampleId, counts }: { sampleId: string; counts: Record<string,
           <circle className="anc-me" cx="7" cy="7" r="5" />
         </svg>
         <strong>{sampleId}</strong>
-        <span className="legend-val">这份基因组</span>
+        <span className="legend-val">{t("这份基因组", "this genome")}</span>
       </span>
       {ANCESTRY_POP_ORDER.map((p) => (
         <span key={p} className="legend-item" title={ANCESTRY_POPS[p].note}>
           <PopKey pop={p} />
           <span>{ANCESTRY_POPS[p].name}</span>
-          {counts[p] ? <span className="legend-val">{counts[p]} 人</span> : null}
+          {counts[p] ? <span className="legend-val">{t(<>{counts[p]} 人</>, <>{counts[p]} people</>)}</span> : null}
         </span>
       ))}
     </div>
@@ -145,10 +146,16 @@ function ContinentBars({ a }: { a: AncestryResponse }) {
     .map((k) => ({ k, v: shares[k] ?? 0 }))
     .sort((x, y) => y.v - x.v);
   return (
-    <figure className="anc-bars" aria-label={`大洲级别占比：${rows.map((r) => `${ANCESTRY_GROUPS[r.k]} ${shareText(r.v)}`).join("，")}`}>
+    <figure
+      className="anc-bars"
+      aria-label={t(
+        `大洲级别占比：${rows.map((r) => `${ANCESTRY_GROUPS[r.k]} ${shareText(r.v)}`).join("，")}`,
+        `Continental shares: ${rows.map((r) => `${ANCESTRY_GROUPS[r.k]} ${shareText(r.v)}`).join(", ")}`,
+      )}
+    >
       <ul>
         {rows.map((r) => (
-          <li key={r.k} className="anc-bar-row" title={`${ANCESTRY_GROUPS[r.k]}：${shareText(r.v, 2)}`}>
+          <li key={r.k} className="anc-bar-row" title={t(`${ANCESTRY_GROUPS[r.k]}：${shareText(r.v, 2)}`, `${ANCESTRY_GROUPS[r.k]}: ${shareText(r.v, 2)}`)}>
             <span className="anc-bar-name">{ANCESTRY_GROUPS[r.k]}</span>
             <span className="anc-bar-track">
               <span className="anc-bar-fill" style={{ width: `${Math.min(100, r.v * 100)}%` }} />
@@ -275,15 +282,23 @@ function PcaScatter({ a, sampleId }: { a: AncestryResponse; sampleId: string }) 
           x: hp.x,
           y: hp.y,
           body:
-            hover === -1 ? (
-              <>
-                <strong>{sampleId}</strong> 这份基因组
-              </>
-            ) : (
-              <>
-                <strong>{popName(placed[hover!].pop)}</strong> 的一位参考个体
-              </>
-            ),
+            hover === -1
+              ? t(
+                  <>
+                    <strong>{sampleId}</strong> 这份基因组
+                  </>,
+                  <>
+                    <strong>{sampleId}</strong> this genome
+                  </>,
+                )
+              : t(
+                  <>
+                    <strong>{popName(placed[hover!].pop)}</strong> 的一位参考个体
+                  </>,
+                  <>
+                    <strong>{popName(placed[hover!].pop)}</strong>: one reference person
+                  </>,
+                ),
         };
   return (
     <div className="anc-plot" ref={ref}>
@@ -292,16 +307,19 @@ function PcaScatter({ a, sampleId }: { a: AncestryResponse; sampleId: string }) 
           width={W}
           height={H}
           role="img"
-          aria-label={`东亚参考人群的主成分图：${sampleId} 最接近${popName(me.nearest_pop)}，其次是${popName(me.second_pop)}。数值见下方表格。`}
+          aria-label={t(
+            `东亚参考人群的主成分图：${sampleId} 最接近${popName(me.nearest_pop)}，其次是${popName(me.second_pop)}。数值见下方表格。`,
+            `Principal-component plot of the East Asian reference people: ${sampleId} is closest to ${popName(me.nearest_pop)}, then ${popName(me.second_pop)}. The numbers are in the table below.`,
+          )}
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
         >
           <line className="anc-axis" x1={left} x2={left + plotW} y1={pad.t + plotH + 6} y2={pad.t + plotH + 6} />
           <text className="anc-axis-text" x={left} y={H - 8}>
-            ← 偏南的人群
+            {t("← 偏南的人群", "← More southern groups")}
           </text>
           <text className="anc-axis-text" x={left + plotW} y={H - 8} textAnchor="end">
-            偏北的人群 →
+            {t("偏北的人群 →", "More northern groups →")}
           </text>
           {placed.map((p) => (
             <PopMark key={p.i} pop={p.pop} x={p.x} y={p.y} />
@@ -337,15 +355,27 @@ function NearestTable({ a, sampleId, counts }: { a: AncestryResponse; sampleId: 
       <table className="table table-compact">
         <thead>
           <tr>
-            <th>与 {sampleId} 的相似度排名</th>
-            <th>参考人群</th>
-            <th>是谁</th>
-            <th className="num">人数</th>
-            <th className="num" title="每个位点平均的对数似然，与排名第一的一组之差。越接近 0 越相似。">
-              与第一名的差距
+            <th>{t(<>与 {sampleId} 的相似度排名</>, <>Rank by similarity to {sampleId}</>)}</th>
+            <th>{t("参考人群", "Reference group")}</th>
+            <th>{t("是谁", "Who they are")}</th>
+            <th className="num">{t("人数", "People")}</th>
+            <th
+              className="num"
+              title={t(
+                "每个位点平均的对数似然，与排名第一的一组之差。越接近 0 越相似。",
+                "Mean log-likelihood per site, minus that of the top-ranked group. The closer to 0, the more similar.",
+              )}
+            >
+              {t("与第一名的差距", "Gap to the top group")}
             </th>
-            <th className="num" title="把这一组的参考个体当作新样本来判断时，判回本组的比例（留一法）。">
-              方法在这一组上的正确率
+            <th
+              className="num"
+              title={t(
+                "把这一组的参考个体当作新样本来判断时，判回本组的比例（留一法）。",
+                "When this group's reference people are judged as if they were new samples, the share assigned back to their own group (leave-one-out).",
+              )}
+            >
+              {t("方法在这一组上的正确率", "Method's accuracy on this group")}
             </th>
           </tr>
         </thead>
@@ -356,7 +386,17 @@ function NearestTable({ a, sampleId, counts }: { a: AncestryResponse; sampleId: 
               <td>
                 <PopKey pop={p} /> {ANCESTRY_POPS[p]?.full ?? p}
               </td>
-              <td>{ANCESTRY_POPS[p]?.note ?? ""}（千人基因组计划 {p}）</td>
+              <td>
+                {t(
+                  <>
+                    {ANCESTRY_POPS[p]?.note ?? ""}（千人基因组计划 {p}）
+                  </>,
+                  /* i18n: numbers differ (千人基因组计划 is the 1000 Genomes Project) */
+                  <>
+                    {ANCESTRY_POPS[p]?.note ?? ""} (1000 Genomes Project {p})
+                  </>,
+                )}
+              </td>
               <td className="num">{counts[p] ?? "—"}</td>
               <td className="num">{i === 0 ? "—" : (ll[p] - best).toFixed(4)}</td>
               <td className="num">{correct[p] == null ? "—" : shareText(correct[p], 0)}</td>
@@ -438,10 +478,10 @@ function ClineStrip({ a, sampleId }: { a: AncestryResponse; sampleId: string }) 
   };
 
   let tip: Tip | null = null;
-  if (hover?.kind === "me") tip = { x: meX, y: meY, body: (<><strong>{sampleId}</strong> 这份基因组</>) }; // prettier-ignore
+  if (hover?.kind === "me") tip = { x: meX, y: meY, body: t(<><strong>{sampleId}</strong> 这份基因组</>, <><strong>{sampleId}</strong> this genome</>) }; // prettier-ignore
   else if (hover?.kind === "ref") {
     const d = dots[hover.key as number];
-    tip = { x: d.x, y: d.y, body: (<><strong>{popName(d.pop)}</strong> 的一位参考个体</>) }; // prettier-ignore
+    tip = { x: d.x, y: d.y, body: t(<><strong>{popName(d.pop)}</strong> 的一位参考个体</>, <><strong>{popName(d.pop)}</strong>: one reference person</>) }; // prettier-ignore
   } else if (hover?.kind === "mark") {
     const m = markLabels.find((x) => x.k === hover.key)!;
     const n = c.mark_people?.[m.k];
@@ -449,9 +489,14 @@ function ClineStrip({ a, sampleId }: { a: AncestryResponse; sampleId: string }) 
       x: m.x,
       y: 30,
       body: (
-        <>
-          <strong>{ANCESTRY_REGIONS[m.k].name}</strong> 标记{n ? `：${n} 位汉族人的平均位置` : ""}
-        </>
+        t(
+          <>
+            <strong>{ANCESTRY_REGIONS[m.k].name}</strong> 标记{n ? `：${n} 位汉族人的平均位置` : ""}
+          </>,
+          <>
+            <strong>{ANCESTRY_REGIONS[m.k].name}</strong> mark{n ? `: the mean position of ${n} Han Chinese ${n === 1 ? "person" : "people"}` : ""}
+          </>,
+        )
       ),
     };
   }
@@ -464,7 +509,10 @@ function ClineStrip({ a, sampleId }: { a: AncestryResponse; sampleId: string }) 
           width={W}
           height={H}
           role="img"
-          aria-label={`汉族南北方向上的位置：${sampleId} 与四个地区标记和五组参考个体的比较。数值见下方表格。`}
+          aria-label={t(
+            `汉族南北方向上的位置：${sampleId} 与四个地区标记和五组参考个体的比较。数值见下方表格。`,
+            `Position on the Han Chinese north-south direction: ${sampleId} compared with the four regional marks and the five groups of reference people. The numbers are in the table below.`,
+          )}
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
         >
@@ -493,10 +541,10 @@ function ClineStrip({ a, sampleId }: { a: AncestryResponse; sampleId: string }) 
           {hover?.kind === "me" ? <circle className="anc-hover" cx={meX} cy={meY} r={11} /> : null}
           <line className="anc-axis" x1={gutter} x2={W - padR} y1={bottom} y2={bottom} />
           <text className="anc-axis-text" x={gutter} y={H - 8}>
-            ← 更偏南
+            {t("← 更偏南", "← More southern")}
           </text>
           <text className="anc-axis-text" x={W - padR} y={H - 8} textAnchor="end">
-            更偏北 →
+            {t("更偏北 →", "More northern →")}
           </text>
         </svg>
       ) : null}
@@ -516,11 +564,11 @@ function ClineTables({ a, sampleId }: { a: AncestryResponse; sampleId: string })
         <table className="table table-compact">
           <thead>
             <tr>
-              <th>参考标记</th>
-              <th>包含的省份</th>
-              <th className="num">人数</th>
-              <th className="num" title="南方标记记为 0，北方标记记为 1。">
-                尺上的位置
+              <th>{t("参考标记", "Reference mark")}</th>
+              <th>{t("包含的省份", "Provinces included")}</th>
+              <th className="num">{t("人数", "People")}</th>
+              <th className="num" title={t("南方标记记为 0，北方标记记为 1。", "The southern mark counts as 0 and the northern mark as 1.")}>
+                {t("尺上的位置", "Position on the scale")}
               </th>
             </tr>
           </thead>
@@ -536,22 +584,29 @@ function ClineTables({ a, sampleId }: { a: AncestryResponse; sampleId: string })
           </tbody>
         </table>
       </div>
-      <Collapsible summary="用数字看这张图" level={4}>
+      <Collapsible summary={t("用数字看这张图", "This figure in numbers")} level={4}>
         <div className="table-wrap">
           <table className="table table-compact">
             <thead>
               <tr>
                 <th>&nbsp;</th>
-                <th className="num">人数</th>
-                <th className="num">偏南的 10%</th>
-                <th className="num">中间值</th>
-                <th className="num">偏北的 10%</th>
+                <th className="num">{t("人数", "People")}</th>
+                <th className="num">{t("偏南的 10%", "Southern 10%")}</th>
+                <th className="num">{t("中间值", "Median")}</th>
+                <th className="num">{t("偏北的 10%", "Northern 10%")}</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td>
-                  <strong>{sampleId}</strong>（这份基因组）
+                  {t(
+                    <>
+                      <strong>{sampleId}</strong>（这份基因组）
+                    </>,
+                    <>
+                      <strong>{sampleId}</strong> (this genome)
+                    </>,
+                  )}
                 </td>
                 <td className="num">—</td>
                 <td className="num">—</td>
@@ -574,7 +629,12 @@ function ClineTables({ a, sampleId }: { a: AncestryResponse; sampleId: string })
             </tbody>
           </table>
         </div>
-        <p className="r-note">尺上的位置：南方标记记为 0，北方标记记为 1；小于 0 表示比南方标记更偏南。</p>
+        <p className="r-note">
+          {t(
+            "尺上的位置：南方标记记为 0，北方标记记为 1；小于 0 表示比南方标记更偏南。",
+            "Position on the scale: the southern mark is 0 and the northern mark is 1; below 0 means further south than the southern mark.",
+          )}
+        </p>
       </Collapsible>
     </>
   );
@@ -583,9 +643,9 @@ function ClineTables({ a, sampleId }: { a: AncestryResponse; sampleId: string })
 // ---------------------------------------------------------------- page
 
 const DEGREE_TEXT: [string, string][] = [
-  ["first", "一级亲属（亲兄弟姐妹或父母子女）"],
-  ["second", "二级亲属（例如祖孙、叔侄、同父异母的兄弟姐妹）"],
-  ["third", "三级亲属（例如堂表兄弟姐妹）"],
+  ["first", t("一级亲属（亲兄弟姐妹或父母子女）", "first-degree relatives (full siblings, or parent and child)")],
+  ["second", t("二级亲属（例如祖孙、叔侄、同父异母的兄弟姐妹）", "second-degree relatives (for example grandparent and grandchild, uncle and nephew, half-siblings)")],
+  ["third", t("三级亲属（例如堂表兄弟姐妹）", "third-degree relatives (for example first cousins)")],
 ];
 
 /** Who the reference people are, and the close relatives taken out (all numbers from the stored build). */
@@ -595,7 +655,16 @@ function ReferencePeople({ v }: { v: AncestryValidation }) {
   if (!r) {
     return n ? (
       <li>
-        <strong>参考人群。</strong>千人基因组计划里东亚五个人群的个体，共 {fmt.int(n)} 人。
+        {t(
+          <>
+            <strong>参考人群。</strong>千人基因组计划里东亚五个人群的个体，共 {fmt.int(n)} 人。
+          </>,
+          /* i18n: numbers differ (千人基因组计划 is the 1000 Genomes Project) */
+          <>
+            <strong>Reference people.</strong> People from the five East Asian populations of the 1000 Genomes Project,{" "}
+            {fmt.int(n)} in all.
+          </>,
+        )}
       </li>
     ) : null;
   }
@@ -603,23 +672,47 @@ function ReferencePeople({ v }: { v: AncestryValidation }) {
   const nPairs = Object.values(pairs).reduce((s, x) => s + x, 0);
   const removed = r.removed ?? {};
   const nRemoved = Object.values(removed).reduce((s, x) => s + x, 0);
-  const byPop = ANCESTRY_POP_ORDER.filter((p) => (removed[p] ?? 0) > 0).map((p) => `${popName(p)} ${removed[p]} 人`);
-  const byDegree = DEGREE_TEXT.filter(([k]) => pairs[k]).map(([k, t]) => `${t} ${pairs[k]} 对`);
+  const byPop = ANCESTRY_POP_ORDER.filter((p) => (removed[p] ?? 0) > 0).map((p) => t(`${popName(p)} ${removed[p]} 人`, `${popName(p)}: ${removed[p]}`));
+  const byDegree = DEGREE_TEXT.filter(([k]) => pairs[k]).map(([k, label]) =>
+    t(`${label} ${pairs[k]} 对`, `${pairs[k]} ${pairs[k] === 1 ? "pair" : "pairs"} of ${label}`),
+  );
   const others = (r.removed_all_groups ?? 0) - nRemoved;
-  const text = [
-    `千人基因组计划里东亚五个人群的个体${n ? `，共 ${fmt.int(n)} 人` : ""}，彼此之间没有近亲。`,
-    "家系记录里登记为子女的人本来就不算在内；",
-    nPairs
-      ? `家系记录之外，从基因组还看出 ${nPairs} 对近亲（${byDegree.join("、")}），每对只留一人，因此又去掉了 ${nRemoved} 人（${byPop.join("、")}）。`
-      : "家系记录之外，从基因组没有看出近亲（到堂表兄弟姐妹这一层）。",
-    "这样同一家人在参考人群里只算一次，主成分也不会被某一家人单独撑起一个方向。",
-    others > 0 ? `另外四个大洲的参考人群按同样的规则处理，共去掉 ${others} 人。` : "",
-    r.estimator ? "判断亲缘用的是 KING-robust 亲缘系数，按位点逐一比较两个人的基因型。" : "",
-  ].join("");
+  const text = t(
+    [
+      `千人基因组计划里东亚五个人群的个体${n ? `，共 ${fmt.int(n)} 人` : ""}，彼此之间没有近亲。`,
+      "家系记录里登记为子女的人本来就不算在内；",
+      nPairs
+        ? `家系记录之外，从基因组还看出 ${nPairs} 对近亲（${byDegree.join("、")}），每对只留一人，因此又去掉了 ${nRemoved} 人（${byPop.join("、")}）。`
+        : "家系记录之外，从基因组没有看出近亲（到堂表兄弟姐妹这一层）。",
+      "这样同一家人在参考人群里只算一次，主成分也不会被某一家人单独撑起一个方向。",
+      others > 0 ? `另外四个大洲的参考人群按同样的规则处理，共去掉 ${others} 人。` : "",
+      r.estimator ? "判断亲缘用的是 KING-robust 亲缘系数，按位点逐一比较两个人的基因型。" : "",
+    ].join(""),
+    /* i18n: numbers differ (千人基因组计划 is the 1000 Genomes Project) */
+    [
+      `People from the five East Asian populations of the 1000 Genomes Project${n ? `, ${fmt.int(n)} in all` : ""}, with no close relatives among them.`,
+      "People recorded as children in the pedigree records are not counted to begin with;",
+      nPairs
+        ? `beyond the pedigree records, the genomes showed ${nPairs} more ${nPairs === 1 ? "pair" : "pairs"} of close relatives (${byDegree.join("; ")}); only one person of each pair was kept, so ${nRemoved} more ${nRemoved === 1 ? "person was" : "people were"} taken out (${byPop.join(", ")}).`
+        : "beyond the pedigree records, the genomes showed no close relatives (first cousins or closer).",
+      "This way one family counts only once among the reference people, and no single family can hold up a principal-component direction on its own.",
+      others > 0 ? `The reference people of the other four continents were handled by the same rule, and ${others} ${others === 1 ? "person was" : "people were"} taken out in all.` : "",
+      r.estimator ? "Relatedness was judged with the KING-robust kinship coefficient, which compares two people's genotypes site by site." : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
   return (
     <li>
-      <strong>参考人群。</strong>
-      {text}
+      {t(
+        <>
+          <strong>参考人群。</strong>
+          {text}
+        </>,
+        <>
+          <strong>Reference people.</strong> {text}
+        </>,
+      )}
     </li>
   );
 }
@@ -629,36 +722,105 @@ function Method({ a }: { a: AncestryResponse }) {
   const correct = v.nearest_pop_correct ?? {};
   const eas = v.own_continent_share?.EAS;
   return (
-    <Collapsible summary="方法、验证和数据来源" level={3}>
+    <Collapsible summary={t("方法、验证和数据来源", "Method, validation and data sources")} level={3}>
       <ul className="anc-method">
         <li>
-          <strong>用了哪些位点。</strong>约 {fmt.int(a.n_panel)} 个常染色体上的常见单碱基位点，每 1 万个碱基最多取一个，并避开三个容易干扰结果的区域。挑选位点时不看地区之间的差异，以免结果被挑选本身带偏。
+          {t(
+            <>
+              <strong>用了哪些位点。</strong>约 {fmt.int(a.n_panel)} 个常染色体上的常见单碱基位点，每 1 万个碱基最多取一个，并避开三个容易干扰结果的区域。挑选位点时不看地区之间的差异，以免结果被挑选本身带偏。
+            </>,
+            /* i18n: numbers differ (1 万 = 10,000) */
+            <>
+              <strong>Which sites were used.</strong> About {fmt.int(a.n_panel)} common single-base sites on the autosomes, at most
+              one per 10,000 bases, avoiding three regions that easily disturb the result. The sites were chosen without looking at
+              differences between regions, so that the choice itself cannot bias the result.
+            </>,
+          )}
         </li>
         <li>
-          <strong>只用基因型确定的位点。</strong>直接检出的变异，或可评估区域内没有记录的位点才参与计算；这个样本是 {fmt.int(a.n_assessed)} 个（{fmt.pct(a.n_assessed ?? 0, a.n_panel ?? 1)}）。其余位点不会被当成“和参考基因组相同”。
+          {t(
+            <>
+              <strong>只用基因型确定的位点。</strong>直接检出的变异，或可评估区域内没有记录的位点才参与计算；这个样本是 {fmt.int(a.n_assessed)} 个（{fmt.pct(a.n_assessed ?? 0, a.n_panel ?? 1)}）。其余位点不会被当成“和参考基因组相同”。
+            </>,
+            <>
+              <strong>Only sites whose genotype is known.</strong> Only variants called directly, or sites without a record inside
+              the callable regions, take part; for this sample that is {fmt.int(a.n_assessed)} sites (
+              {fmt.pct(a.n_assessed ?? 0, a.n_panel ?? 1)}). Other sites are never treated as “same as the reference genome”.
+            </>,
+          )}
         </li>
         <ReferencePeople v={v} />
         <li>
-          <strong>大洲占比。</strong>把基因组看成五个参考人群的混合，在各人群频率固定的前提下求最可能的比例。
-          {eas ? `同样的方法用在 ${eas.n} 位东亚参考个体身上，东亚占比的中间值是 ${shareText(eas.median)}，最低 ${shareText(eas.min)}。` : ""}
+          {t(
+            <>
+              <strong>大洲占比。</strong>把基因组看成五个参考人群的混合，在各人群频率固定的前提下求最可能的比例。
+              {eas ? `同样的方法用在 ${eas.n} 位东亚参考个体身上，东亚占比的中间值是 ${shareText(eas.median)}，最低 ${shareText(eas.min)}。` : ""}
+            </>,
+            <>
+              <strong>Continental shares.</strong> The genome is treated as a mixture of five reference populations, and the most
+              likely proportions are found with each population's frequencies held fixed.
+              {eas
+                ? ` The same method applied to ${eas.n} East Asian reference people gives a median East Asian share of ${shareText(eas.median)}, and a lowest of ${shareText(eas.min)}.`
+                : ""}
+            </>,
+          )}
         </li>
         <li>
-          <strong>最接近的东亚参考人群。</strong>按每组的等位基因频率，计算这份基因组出自该组的可能性，取最高的一组。把参考个体逐个拿出来当新样本检验，判回本组的比例是：
-          {ANCESTRY_POP_ORDER.filter((p) => correct[p] != null)
-            .map((p) => `${popName(p)} ${shareText(correct[p], 0)}`)
-            .join("、")}
-          。
+          {t(
+            <>
+              <strong>最接近的东亚参考人群。</strong>按每组的等位基因频率，计算这份基因组出自该组的可能性，取最高的一组。把参考个体逐个拿出来当新样本检验，判回本组的比例是：
+              {ANCESTRY_POP_ORDER.filter((p) => correct[p] != null)
+                .map((p) => `${popName(p)} ${shareText(correct[p], 0)}`)
+                .join("、")}
+              。
+            </>,
+            <>
+              <strong>The nearest East Asian reference group.</strong> From each group's allele frequencies, the likelihood that
+              this genome comes from that group is computed, and the highest is taken. When the reference people are taken out one
+              at a time and tested as new samples, the share assigned back to their own group is:{" "}
+              {ANCESTRY_POP_ORDER.filter((p) => correct[p] != null)
+                .map((p) => `${popName(p)} ${shareText(correct[p], 0)}`)
+                .join(", ")}
+              .
+            </>,
+          )}
         </li>
         <li>
-          <strong>南北位置。</strong>方向由 WBBC 北方和南方汉族的频率差定义，四个标记是各地区汉族人群在这条方向上的平均位置。
-          {v.cline_reliability != null ? `把位点随机分成两半分别计算，两次结果的一致性是 ${v.cline_reliability.toFixed(3)}（1 为完全一致）。` : ""}
-          {v.cline_vs_pc1_r_han != null
-            ? `它与另一种独立方法（主成分分析的第一主成分）在汉族参考个体中的相关系数是 ${Math.abs(v.cline_vs_pc1_r_han).toFixed(2)}。`
-            : ""}
+          {t(
+            <>
+              <strong>南北位置。</strong>方向由 WBBC 北方和南方汉族的频率差定义，四个标记是各地区汉族人群在这条方向上的平均位置。
+              {v.cline_reliability != null ? `把位点随机分成两半分别计算，两次结果的一致性是 ${v.cline_reliability.toFixed(3)}（1 为完全一致）。` : ""}
+              {v.cline_vs_pc1_r_han != null
+                ? `它与另一种独立方法（主成分分析的第一主成分）在汉族参考个体中的相关系数是 ${Math.abs(v.cline_vs_pc1_r_han).toFixed(2)}。`
+                : ""}
+            </>,
+            <>
+              <strong>North-south position.</strong> The direction is defined by the frequency differences between northern and
+              southern Han Chinese in WBBC, and the four marks are the mean positions of each region's Han Chinese group along this
+              direction.
+              {v.cline_reliability != null
+                ? ` Splitting the sites at random into two halves and computing each, the two results agree at ${v.cline_reliability.toFixed(3)} (1 means complete agreement).`
+                : ""}
+              {v.cline_vs_pc1_r_han != null
+                ? ` Its correlation with an independent method (the first principal component of a principal component analysis) among the Han Chinese reference people is ${Math.abs(v.cline_vs_pc1_r_han).toFixed(2)}.`
+                : ""}
+            </>,
+          )}
         </li>
         <li>
-          <strong>数据来源。</strong>千人基因组计划高覆盖度测序数据（Byrska-Bishop 等，Cell 2022）；Westlake BioBank for Chinese（WBBC）的汉族人群频率（Cong 等，Nature Communications 2022）。
-          {a.reference_version ? `参考数据版本：${a.reference_version}。` : ""}
+          {t(
+            <>
+              <strong>数据来源。</strong>千人基因组计划高覆盖度测序数据（Byrska-Bishop 等，Cell 2022）；Westlake BioBank for Chinese（WBBC）的汉族人群频率（Cong 等，Nature Communications 2022）。
+              {a.reference_version ? `参考数据版本：${a.reference_version}。` : ""}
+            </>,
+            /* i18n: numbers differ (千人基因组计划 is the 1000 Genomes Project) */
+            <>
+              <strong>Data sources.</strong> High-coverage sequencing data of the 1000 Genomes Project (Byrska-Bishop et al., Cell
+              2022); Han Chinese population frequencies from the Westlake BioBank for Chinese (WBBC) (Cong et al., Nature
+              Communications 2022).
+              {a.reference_version ? ` Reference data version: ${a.reference_version}.` : ""}
+            </>,
+          )}
         </li>
       </ul>
     </Collapsible>
@@ -672,12 +834,33 @@ function LineageCard({ l }: { l: LineageLine }) {
   const raw = [...f.reasons, ...f.notes];
   // Names are set in the text font, not the monospace one: there the letter O of a Y haplogroup reads as a zero.
   const facts: [string, string, ReactNode][] = [
-    ["大类", "这一支所属的大分支。", f.clade],
-    ["在谱系树上的层数", "从谱系树的根数到这一支，一共分了多少次岔。层数越多，分得越细。", f.depth],
-    ["下面还有的分支", "谱系树在这一支下面还分出了几支。0 表示已经到了树的末端。", f.subclades_below],
-    ["读自", "这一条线是从哪种数据读出来的。", f.input],
-    ["工具", "给出这个分类的软件和版本。", f.tool],
-    ["谱系树", "分类所依据的谱系树和版本。同一支在不同版本里名字可能不同。", f.tree],
+    [t("大类", "Main branch"), t("这一支所属的大分支。", "The large branch this line belongs to."), f.clade],
+    [
+      t("在谱系树上的层数", "Depth in the tree"),
+      t(
+        "从谱系树的根数到这一支，一共分了多少次岔。层数越多，分得越细。",
+        "How many times the tree branches between its root and this line. The more levels, the finer the division.",
+      ),
+      f.depth,
+    ],
+    [
+      t("下面还有的分支", "Branches below"),
+      t(
+        "谱系树在这一支下面还分出了几支。0 表示已经到了树的末端。",
+        "How many branches the tree still splits into below this one. 0 means the end of the tree has been reached.",
+      ),
+      f.subclades_below,
+    ],
+    [t("读自", "Read from"), t("这一条线是从哪种数据读出来的。", "Which kind of data this line was read from."), f.input],
+    [t("工具", "Tool"), t("给出这个分类的软件和版本。", "The software and version that gave this classification."), f.tool],
+    [
+      t("谱系树", "Tree"),
+      t(
+        "分类所依据的谱系树和版本。同一支在不同版本里名字可能不同。",
+        "The tree, and its version, that the classification follows. The same branch may have a different name in another version.",
+      ),
+      f.tree,
+    ],
   ];
   const shown = l.haplogroup ? facts.filter(([, , v]) => v !== null && v !== undefined && v !== "") : [];
   return (
@@ -685,7 +868,7 @@ function LineageCard({ l }: { l: LineageLine }) {
       <header className="r-item-head">
         <h3 className="r-item-title">
           {l.title}
-          {l.haplogroup ? `：${l.haplogroup}` : null}
+          {l.haplogroup ? t(`：${l.haplogroup}`, `: ${l.haplogroup}`) : null}
         </h3>
         <LineageChip l={l} />
       </header>
@@ -706,19 +889,19 @@ function LineageCard({ l }: { l: LineageLine }) {
         </dl>
       ) : null}
       {f.path.length || raw.length ? (
-        <Collapsible summary="技术细节" level={4}>
+        <Collapsible summary={t("技术细节", "Technical details")} level={4}>
           {f.path.length ? (
             <p className="lin-path">
-              <span className="lin-path-label">从谱系树的根到这一支：</span>
+              <span className="lin-path-label">{t("从谱系树的根到这一支：", "From the root of the tree to this line: ")}</span>
               {f.path.join(" → ")}
             </p>
           ) : null}
           {raw.length ? (
             <>
-              <p className="r-note">软件给出的原始说明（英文）：</p>
+              <p className="r-note">{t("软件给出的原始说明（英文）：", "The software's original notes:")}</p>
               <ul className="lin-raw">
-                {raw.map((t) => (
-                  <li key={t}>{t}</li>
+                {raw.map((x) => (
+                  <li key={x}>{x}</li>
                 ))}
               </ul>
             </>
@@ -733,11 +916,14 @@ function Lineages({ p, onRecheck }: { p: LineagesPlain; onRecheck: () => void })
   return (
     <Section
       id="anc-lines"
-      title="母系和父系"
-      sub="两条单独的祖先线，和上面按全基因组算的结果是两回事：线粒体 DNA 只由母亲传给孩子，Y 染色体只由父亲传给儿子。"
+      title={t("母系和父系", "Maternal and paternal lines")}
+      sub={t(
+        "两条单独的祖先线，和上面按全基因组算的结果是两回事：线粒体 DNA 只由母亲传给孩子，Y 染色体只由父亲传给儿子。",
+        "Two separate lines of ancestors, a different matter from the whole-genome results above: mitochondrial DNA passes only from mother to child, and the Y chromosome only from father to son.",
+      )}
     >
       {p.status === "not_run" ? (
-        <NotGenerated what="母系和父系" command={p.command} onRecheck={onRecheck} />
+        <NotGenerated what={t("母系和父系", "Maternal and paternal lines")} command={p.command} onRecheck={onRecheck} />
       ) : (
         <>
           <div className="r-items">
@@ -769,11 +955,20 @@ export default function Ancestry() {
 
   return (
     <div className="page">
-      <PageHeader title="祖源" lead="这份基因组在遗传上和哪些人群最像。方法是取二十多万个常见位点，和公开数据里来源已知的参考人群逐一比较。">
+      <PageHeader
+        title={t("祖源", "Ancestry")}
+        lead={t(
+          "这份基因组在遗传上和哪些人群最像。方法是取二十多万个常见位点，和公开数据里来源已知的参考人群逐一比较。",
+          "Which populations this genome most resembles genetically. The method takes over two hundred thousand common sites and compares them one by one with reference populations of known origin in public data.",
+        )}
+      >
         <p className="callout callout-neutral">
           <Icon name="info" />
           <span>
-            这里说的是遗传上的相似，不是籍贯、民族或国籍，也与健康无关。结果分三层，把握程度各不相同；最细只能到“偏南还是偏北”，说不出省份。
+            {t(
+              "这里说的是遗传上的相似，不是籍贯、民族或国籍，也与健康无关。结果分三层，把握程度各不相同；最细只能到“偏南还是偏北”，说不出省份。",
+              "This is about genetic similarity, not your family's place of origin, ethnicity or nationality, and it has nothing to do with health. The result has three levels, each with its own certainty; the finest it can go is “more southern or more northern”, and it cannot name a province.",
+            )}
           </span>
         </p>
       </PageHeader>
@@ -785,32 +980,49 @@ export default function Ancestry() {
         <div className="state state-pending">
           <Icon name="flask" size={22} />
           <div>
-            <p className="state-title">参考数据还没有建立</p>
-            <p>祖源分析需要先下载并整理一次公开的参考人群数据（约 4 GB，之后所有样本共用）。在那之前这里没有任何结果，这不是“查不出来”。</p>
+            <p className="state-title">{t("参考数据还没有建立", "The reference data has not been built yet")}</p>
+            <p>
+              {t(
+                "祖源分析需要先下载并整理一次公开的参考人群数据（约 4 GB，之后所有样本共用）。在那之前这里没有任何结果，这不是“查不出来”。",
+                "The ancestry analysis first needs the public reference population data downloaded and prepared once (about 4 GB, then shared by all samples). Until then there is no result here at all; this does not mean “nothing could be found”.",
+              )}
+            </p>
             <pre className="cmd">{`uv run genomemo fetch 1000g\nuv run genomemo fetch wbbc\nuv run genomemo ancestry build\nuv run genomemo ancestry run ${id}`}</pre>
             <button type="button" className="btn btn-small" onClick={reload}>
-              <Icon name="refresh" /> 重新检查
+              <Icon name="refresh" /> {t("重新检查", "Check again")}
             </button>
           </div>
         </div>
       ) : null}
       {data && !data.available && data.reason !== "reference_missing" ? (
-        <NotGenerated what="祖源分析" command={`uv run genomemo ancestry run ${id}`} onRecheck={reload} />
+        <NotGenerated what={t("祖源分析", "Ancestry analysis")} command={`uv run genomemo ancestry run ${id}`} onRecheck={reload} />
       ) : null}
 
       {data?.available && data.status !== "ok" ? (
         <p className="callout callout-unknown">
           <Icon name="unknown" />
           <span>
-            <strong>无法判断。</strong>
-            <Marked text={plain?.text} />
-            {data.n_panel ? `（基因型确定的位点：${fmt.int(data.n_assessed)} / ${fmt.int(data.n_panel)}）` : ""}
+            {t(
+              <>
+                <strong>无法判断。</strong>
+                <Marked text={plain?.text} />
+                {data.n_panel ? `（基因型确定的位点：${fmt.int(data.n_assessed)} / ${fmt.int(data.n_panel)}）` : ""}
+              </>,
+              <>
+                <strong>Cannot tell.</strong> <Marked text={plain?.text} />
+                {data.n_panel ? ` (sites whose genotype is known: ${fmt.int(data.n_assessed)} / ${fmt.int(data.n_panel)})` : ""}
+              </>,
+            )}
           </span>
         </p>
       ) : null}
 
       {ok && plain?.lines ? (
-        <Section id="anc-summary" title="结论" sub="三句话各有各的把握程度，请分开读。">
+        <Section
+          id="anc-summary"
+          title={t("结论", "Conclusions")}
+          sub={t("三句话各有各的把握程度，请分开读。", "Each of the three statements has its own certainty; please read them separately.")}
+        >
           <div className="r-items">
             {plain.lines.map((l) => (
               <article key={l.id} className={`r-item conf-${l.confidence}`}>
@@ -825,19 +1037,44 @@ export default function Ancestry() {
             ))}
           </div>
           <p className="r-note">
-            {plain.limits} 计算用了 {plain.used} 个位点，其余位点的基因型无法确定，没有参与。
+            {t(
+              <>
+                {plain.limits} 计算用了 {plain.used} 个位点，其余位点的基因型无法确定，没有参与。
+              </>,
+              <>
+                {plain.limits} The calculation used {plain.used} sites; the genotypes of the other sites could not be determined,
+                so they took no part.
+              </>,
+            )}
           </p>
         </Section>
       ) : null}
 
       {ok ? (
-        <Section id="anc-continental" title="大洲级别" sub="把这份基因组看成五个大洲级别参考人群的混合，各占多少。">
+        <Section
+          id="anc-continental"
+          title={t("大洲级别", "Continental level")}
+          sub={t(
+            "把这份基因组看成五个大洲级别参考人群的混合，各占多少。",
+            "This genome seen as a mixture of five continental reference populations: how much of each.",
+          )}
+        >
           <ContinentBars a={data} />
           {data.continental?.reference_like_you ? (
             <p className="r-note">
-              小于百分之几的占比在方法的误差之内。作为对照：{ANCESTRY_POPS[data.continental.reference_like_you.population]?.full}的参考个体用同样的方法，
-              {ANCESTRY_GROUPS[data.continental.top_group]}占比在 {shareText(data.continental.reference_like_you.p05)} 到{" "}
-              {shareText(data.continental.reference_like_you.p95)} 之间。
+              {t(
+                <>
+                  小于百分之几的占比在方法的误差之内。作为对照：{ANCESTRY_POPS[data.continental.reference_like_you.population]?.full}的参考个体用同样的方法，
+                  {ANCESTRY_GROUPS[data.continental.top_group]}占比在 {shareText(data.continental.reference_like_you.p05)} 到{" "}
+                  {shareText(data.continental.reference_like_you.p95)} 之间。
+                </>,
+                <>
+                  Shares below a few percent are within the method's error. For comparison: with the same method, for the
+                  reference people of {ANCESTRY_POPS[data.continental.reference_like_you.population]?.full}, the{" "}
+                  {ANCESTRY_GROUPS[data.continental.top_group]} share lies between {shareText(data.continental.reference_like_you.p05)}{" "}
+                  and {shareText(data.continental.reference_like_you.p95)}.
+                </>,
+              )}
             </p>
           ) : null}
         </Section>
@@ -846,15 +1083,22 @@ export default function Ancestry() {
       {eastAsian ? (
         <Section
           id="anc-east-asia"
-          title="东亚内部：最像哪一组参考人群"
-          sub="每个点是一位参考个体，两个点离得越近，遗传上越相似。同一群体的人聚在一起，相邻的群体互相重叠。"
+          title={t("东亚内部：最像哪一组参考人群", "Within East Asia: which reference group it most resembles")}
+          sub={t(
+            "每个点是一位参考个体，两个点离得越近，遗传上越相似。同一群体的人聚在一起，相邻的群体互相重叠。",
+            "Each dot is one reference person; the closer two dots are, the more similar they are genetically. People of the same group cluster together, and neighbouring groups overlap.",
+          )}
         >
           <Legend sampleId={id} counts={counts} />
           <PcaScatter a={data} sampleId={id} />
           <p className="r-note">
-            横向是东亚人群之间差别最大的方向，大致对应南北；纵向是第二大的方向。五组参考人群都来自千人基因组计划，“北京汉族”指在北京采样的汉族，并不代表祖籍都在北京。
+            {t(
+              "横向是东亚人群之间差别最大的方向，大致对应南北；纵向是第二大的方向。五组参考人群都来自千人基因组计划，“北京汉族”指在北京采样的汉族，并不代表祖籍都在北京。",
+              /* i18n: numbers differ (千人基因组计划 is the 1000 Genomes Project) */
+              "The horizontal direction is the one with the largest difference between East Asian populations, roughly north to south; the vertical direction is the second largest. All five reference groups come from the 1000 Genomes Project; “Han Chinese in Beijing” means Han Chinese sampled in Beijing, not that their families all come from Beijing.",
+            )}
           </p>
-          <Collapsible summary="用表格看这张图" level={4}>
+          <Collapsible summary={t("用表格看这张图", "This figure as a table")} level={4}>
             <NearestTable a={data} sampleId={id} counts={counts} />
           </Collapsible>
         </Section>
@@ -863,13 +1107,19 @@ export default function Ancestry() {
       {eastAsian ? (
         <Section
           id="anc-cline"
-          title="汉族内部：南北方向上的位置"
-          sub="汉族内部最主要的遗传差别是一条从北到南的渐变。竖线是四个地区汉族人群的平均位置，每一行的点是一组参考个体。"
+          title={t("汉族内部：南北方向上的位置", "Within Han Chinese: position on the north-south direction")}
+          sub={t(
+            "汉族内部最主要的遗传差别是一条从北到南的渐变。竖线是四个地区汉族人群的平均位置，每一行的点是一组参考个体。",
+            "The main genetic difference within Han Chinese is a gradual change from north to south. The vertical lines are the mean positions of the Han Chinese groups of four regions; the dots in each row are one group of reference people.",
+          )}
         >
           <ClineStrip a={data} sampleId={id} />
           <ClineTables a={data} sampleId={id} />
           <p className="r-note">
-            四个标记来自 Westlake BioBank for Chinese（WBBC）的汉族人群；“中部”和“岭南”两组人数较少，位置不如另外两组稳。日本人、越南京族和傣族不是汉族，放在这里只作对照：这条方向本身分不出人群。
+            {t(
+              "四个标记来自 Westlake BioBank for Chinese（WBBC）的汉族人群；“中部”和“岭南”两组人数较少，位置不如另外两组稳。日本人、越南京族和傣族不是汉族，放在这里只作对照：这条方向本身分不出人群。",
+              "The four marks come from the Han Chinese groups of the Westlake BioBank for Chinese (WBBC); the “Central” and “Lingnan” groups have fewer people, and their positions are less stable than those of the other two. Japanese, Kinh Vietnamese and Dai are not Han Chinese and are shown here only for comparison: this direction by itself cannot tell populations apart.",
+            )}
           </p>
         </Section>
       ) : null}
@@ -877,17 +1127,22 @@ export default function Ancestry() {
       {ok && !eastAsian ? (
         <p className="callout callout-neutral">
           <Icon name="info" />
-          <span>东亚内部的比较和汉族南北位置，只对以东亚血统为主的基因组有意义，这里没有计算。</span>
+          <span>
+            {t(
+              "东亚内部的比较和汉族南北位置，只对以东亚血统为主的基因组有意义，这里没有计算。",
+              "The comparison within East Asia and the Han Chinese north-south position mean something only for a genome of mainly East Asian ancestry, so they were not computed here.",
+            )}
+          </span>
         </p>
       ) : null}
 
       {data?.lineages ? <Lineages p={data.lineages} onRecheck={reload} /> : null}
 
       {ok ? (
-        <Section id="anc-limits" title="上面按全基因组算的结果不能说明什么">
+        <Section id="anc-limits" title={t("上面按全基因组算的结果不能说明什么", "What the whole-genome results above cannot tell you")}>
           <ul className="anc-limits">
-            {ANCESTRY_LIMITS.map((t) => (
-              <li key={t}>{t}</li>
+            {ANCESTRY_LIMITS.map((x) => (
+              <li key={x}>{x}</li>
             ))}
           </ul>
         </Section>

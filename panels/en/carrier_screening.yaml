@@ -1,0 +1,238 @@
+# panels/en/carrier_screening.yaml: the English text of panels/carrier_screening.yaml.
+#
+# Same shape as the Chinese file, holding only its text fields; genomemo.i18n.localise lays it over the
+# Chinese when the reader has chosen English. Each entry of `genes` is matched to the Chinese entry with the
+# same `symbol`, so the order does not matter and a gene added to the Chinese file is reported as missing
+# here (`uv run python -m genomemo.i18n panels/carrier_screening.yaml`).
+#
+# condition_zh holds the condition name the page shows. The English follows the Chinese name (which in a
+# few places differs from the paper's printed wording in `conditions`, e.g. ALDOB: hereditary fructose
+# intolerance), with standard English disease names, British spelling and sentence case.
+
+genes:
+  - symbol: HBB
+    condition_zh: "Sickle cell anaemia; β-thalassaemia"
+  - symbol: XPC
+    condition_zh: "Xeroderma pigmentosum"
+  - symbol: TYR
+    condition_zh: "Oculocutaneous albinism types 1A and 1B"
+  - symbol: CYP21A2
+    condition_zh: "Congenital adrenal hyperplasia due to 21-hydroxylase deficiency"
+  - symbol: PAH
+    condition_zh: "Phenylketonuria"
+  - symbol: CFTR
+    condition_zh: "Cystic fibrosis"
+  - symbol: TNXB
+    condition_zh: "Ehlers-Danlos-like syndrome due to tenascin-X deficiency"
+  - symbol: HEXA
+    condition_zh: "Tay-Sachs disease"
+  - symbol: GJB2
+    condition_zh: "Non-syndromic hearing loss (recessive type 1A; dominant type 3A)"
+  - symbol: DHCR7
+    condition_zh: "Smith-Lemli-Opitz syndrome"
+  - symbol: ATP7B
+    condition_zh: "Wilson disease (hepatolenticular degeneration)"
+  - symbol: ASPA
+    condition_zh: "Canavan disease"
+  - symbol: ACADM
+    condition_zh: "Medium-chain acyl-CoA dehydrogenase deficiency"
+  - symbol: NPHS1
+    condition_zh: "Congenital nephrotic syndrome of the Finnish type"
+  - symbol: PMM2
+    condition_zh: "Congenital disorder of glycosylation type Ia"
+  - symbol: FKTN
+    condition_zh: "Dilated cardiomyopathy type 1X; Walker-Warburg congenital muscular dystrophy"
+  - symbol: SLC26A4
+    condition_zh: "Autosomal recessive deafness type 4; Pendred syndrome"
+  - symbol: ERCC2
+    condition_zh: "Cerebro-oculo-facio-skeletal syndrome type 2; photosensitive trichothiodystrophy type 1"
+  - symbol: DYNC2H1
+    condition_zh: "Short-rib thoracic dysplasia type 3 (with or without polydactyly)"
+  - symbol: CEP290
+    condition_zh: "Joubert syndrome type 5; Leber congenital amaurosis type 10"
+  - symbol: GBE1
+    condition_zh: "Glycogen storage disease type IV and other GBE1-related disorders"
+  - symbol: GAA
+    condition_zh: "Glycogen storage disease type II (Pompe disease)"
+  - symbol: CHRNE
+    condition_zh: "Congenital myasthenic syndrome type 4A (slow-channel); type 4B (fast-channel)"
+  - symbol: G6PC1
+    condition_zh: "Glycogen storage disease type Ia"
+  - symbol: OCA2
+    condition_zh: "Oculocutaneous albinism type II (and brown oculocutaneous albinism)"
+  - symbol: COL7A1
+    condition_zh: "Recessive dystrophic epidermolysis bullosa"
+  - symbol: ABCC8
+    condition_zh: "Permanent neonatal diabetes mellitus type 3"
+  - symbol: ALDOB
+    condition_zh: "Hereditary fructose intolerance"
+  - symbol: FANCC
+    condition_zh: "Fanconi anaemia, complementation group C"
+  - symbol: GRIP1
+    condition_zh: "Fraser syndrome"
+  - symbol: BCKDHB
+    condition_zh: "Maple syrup urine disease"
+  - symbol: ANO10
+    condition_zh: "Spinocerebellar ataxia type 10 (recessive)"
+  - symbol: NAGA
+    condition_zh: "Schindler disease types 1 and 3"
+  - symbol: SMPD1
+    condition_zh: "Niemann-Pick disease types A and B"
+  - symbol: USH2A
+    condition_zh: "Usher syndrome type 2A"
+  - symbol: MMUT
+    condition_zh: "Methylmalonic aciduria (methylmalonyl-CoA mutase deficiency)"
+  - symbol: CPT2
+    condition_zh: "Carnitine palmitoyltransferase II deficiency (infantile; lethal neonatal)"
+  - symbol: AHI1
+    condition_zh: "Joubert syndrome type 3"
+  - symbol: DHDDS
+    condition_zh: "Congenital disorder of glycosylation type I; retinitis pigmentosa type 59"
+  - symbol: SLC19A3
+    condition_zh: "Biotin-responsive basal ganglia disease"
+  - symbol: GALT
+    condition_zh: "Galactosaemia"
+  - symbol: CYP11A1
+    condition_zh: "Congenital adrenal insufficiency (with partial or complete 46,XY sex reversal)"
+  - symbol: TF
+    condition_zh: "Atransferrinaemia"
+  - symbol: MMACHC
+    condition_zh: "Methylmalonic aciduria with homocystinuria (cblC type)"
+  - symbol: ABCA3
+    condition_zh: "Pulmonary surfactant metabolism dysfunction type 3"
+  - symbol: GBA1
+    condition_zh: "Gaucher disease types I and II"
+  - symbol: MCOLN1
+    condition_zh: "Mucolipidosis type IV"
+  - symbol: GNPTAB
+    condition_zh: "Mucolipidosis types II α/β and III α/β"
+  - symbol: AGA
+    condition_zh: "Aspartylglucosaminuria"
+  - symbol: PCDH15
+    condition_zh: "Autosomal recessive deafness type 23; Usher syndrome type 1F"
+  - symbol: FAH
+    condition_zh: "Tyrosinaemia type I"
+  - symbol: AIRE
+    condition_zh: "Autoimmune polyendocrinopathy syndrome type I"
+  - symbol: BBS2
+    condition_zh: "Bardet-Biedl syndrome type 2; retinitis pigmentosa type 74"
+  - symbol: CYP27A1
+    condition_zh: "Cerebrotendinous xanthomatosis"
+  - symbol: CCDC88C
+    condition_zh: "Congenital hydrocephalus type 1"
+  - symbol: FMO3
+    condition_zh: "Trimethylaminuria"
+  - symbol: TMEM216
+    condition_zh: "Joubert syndrome type 2; Meckel syndrome type 2"
+  - symbol: CNGB3
+    condition_zh: "Achromatopsia type 3"
+  - symbol: MCPH1
+    condition_zh: "Primary microcephaly type 1 (recessive)"
+  - symbol: SLC37A4
+    condition_zh: "Glycogen storage disease types Ib and Ic"
+  - symbol: PRF1
+    condition_zh: "Familial haemophagocytic lymphohistiocytosis type 2"
+  - symbol: SCO2
+    condition_zh: "Mitochondrial complex IV deficiency (nuclear type 2)"
+  - symbol: AGXT
+    condition_zh: "Primary hyperoxaluria type I"
+  - symbol: ACADVL
+    condition_zh: "Very-long-chain acyl-CoA dehydrogenase deficiency"
+  - symbol: ASL
+    condition_zh: "Argininosuccinic aciduria"
+  - symbol: EVC2
+    condition_zh: "Chondroectodermal dysplasia"
+  - symbol: ARSA
+    condition_zh: "Metachromatic leukodystrophy"
+  - symbol: MVK
+    condition_zh: "Hyper-IgD syndrome; mevalonic aciduria"
+  - symbol: PKHD1
+    condition_zh: "Autosomal recessive polycystic kidney disease"
+  - symbol: BTD
+    condition_zh: "Biotinidase deficiency"
+  - symbol: ALPL
+    condition_zh: "Hypophosphatasia (adult; childhood and infantile)"
+  - symbol: BBS1
+    condition_zh: "Bardet-Biedl syndrome type 1"
+  - symbol: CLCN1
+    condition_zh: "Congenital myotonia (autosomal recessive form)"
+  - symbol: CYP27B1
+    condition_zh: "Vitamin D-dependent rickets type 1"
+  - symbol: POLG
+    condition_zh: "Mitochondrial DNA depletion syndrome types 4A and 4B"
+  - symbol: MCCC2
+    condition_zh: "3-Methylcrotonyl-CoA carboxylase 2 deficiency"
+  - symbol: MLC1
+    condition_zh: "Megalencephalic leukoencephalopathy with subcortical cysts"
+  - symbol: ACAT1
+    condition_zh: "α-Methylacetoacetic aciduria"
+  - symbol: CC2D2A
+    condition_zh: "Joubert syndrome type 9; Meckel syndrome type 6"
+  - symbol: SLC26A2
+    condition_zh: "Multiple epiphyseal dysplasia type 4; achondrogenesis type Ib"
+  - symbol: CBS
+    condition_zh: "Homocystinuria (vitamin B6-responsive and non-responsive)"
+  - symbol: LRP2
+    condition_zh: "Donnai-Barrow syndrome"
+  - symbol: IDUA
+    condition_zh: "Mucopolysaccharidosis type I (Hurler syndrome; Hurler-Scheie syndrome)"
+  - symbol: FKRP
+    condition_zh: "Muscular dystrophy-dystroglycanopathy types A5 and B5"
+  - symbol: RNASEH2B
+    condition_zh: "Aicardi-Goutières syndrome type 2"
+  - symbol: RARS2
+    condition_zh: "Pontocerebellar hypoplasia type 6"
+  - symbol: HBA1
+    condition_zh: "α-Thalassaemia"
+  - symbol: HBA2
+    condition_zh: "α-Thalassaemia"
+  - symbol: SMN1
+    condition_zh: "Spinal muscular atrophy (types I–IV)"
+  - symbol: HPS1
+    condition_zh: "Hermansky-Pudlak syndrome type 1"
+  - symbol: HPS3
+    condition_zh: "Hermansky-Pudlak syndrome type 3"
+  - symbol: ELP1
+    condition_zh: "Familial dysautonomia"
+  - symbol: FXN
+    condition_zh: "Friedreich ataxia"
+  - symbol: DLD
+    condition_zh: "Dihydrolipoamide dehydrogenase deficiency"
+  - symbol: NEB
+    condition_zh: "Nemaline myopathy type 2"
+  - symbol: CLRN1
+    condition_zh: "Usher syndrome type 3A"
+  - symbol: BLM
+    condition_zh: "Bloom syndrome"
+  - symbol: ABCD1
+    condition_zh: "X-linked adrenoleukodystrophy"
+  - symbol: AFF2
+    condition_zh: "X-linked intellectual disability associated with the FRAXE fragile site"
+  - symbol: ARX
+    condition_zh: "Developmental and epileptic encephalopathy type 1"
+  - symbol: DMD
+    condition_zh: "Becker and Duchenne muscular dystrophy"
+  - symbol: F8
+    condition_zh: "Haemophilia A"
+  - symbol: F9
+    condition_zh: "Haemophilia B"
+  - symbol: FMR1
+    condition_zh: "Fragile X syndrome"
+  - symbol: GLA
+    condition_zh: "Fabry disease"
+  - symbol: L1CAM
+    condition_zh: "Hydrocephalus due to congenital stenosis of the aqueduct of Sylvius"
+  - symbol: MID1
+    condition_zh: "Opitz GBBB syndrome type I"
+  - symbol: NR0B1
+    condition_zh: "Congenital adrenal hypoplasia"
+  - symbol: OTC
+    condition_zh: "Ornithine transcarbamylase deficiency"
+  - symbol: PLP1
+    condition_zh: "X-linked spastic paraplegia type 2"
+  - symbol: RPGR
+    condition_zh: "X-linked retinitis pigmentosa type 3 and related eye diseases"
+  - symbol: RS1
+    condition_zh: "X-linked juvenile retinoschisis"
+  - symbol: SLC6A8
+    condition_zh: "Cerebral creatine deficiency syndrome type 1"

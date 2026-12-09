@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { apiGet, withQuery } from "../api/client";
+import { t } from "../lib/i18n";
 import type { GeneHit } from "../api/types";
 import { useSample } from "../lib/sample";
 import { Icon } from "./Icon";
@@ -27,7 +28,7 @@ export function GeneSearchBox({ autoFocus = false, initial = "" }: { autoFocus?:
     }
     const ctl = new AbortController();
     setBusy(true);
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       apiGet<GeneHit[]>(withQuery("/api/genes/search", { q: term, limit: 12 }), ctl.signal)
         .then((h) => {
           setHits(h);
@@ -43,7 +44,7 @@ export function GeneSearchBox({ autoFocus = false, initial = "" }: { autoFocus?:
         });
     }, 140);
     return () => {
-      clearTimeout(t);
+      clearTimeout(timer);
       ctl.abort();
     };
   }, [q]);
@@ -84,7 +85,7 @@ export function GeneSearchBox({ autoFocus = false, initial = "" }: { autoFocus?:
     <div className="combo" ref={boxRef}>
       <label className="search-field search-field-lg">
         <Icon name="search" size={18} />
-        <span className="sr-only">基因符号</span>
+        <span className="sr-only">{t("基因符号", "Gene symbol")}</span>
         <input
           role="combobox"
           aria-expanded={showList}
@@ -95,7 +96,7 @@ export function GeneSearchBox({ autoFocus = false, initial = "" }: { autoFocus?:
           autoComplete="off"
           spellCheck={false}
           value={q}
-          placeholder="输入基因符号，例如 BRCA2、CFTR、APOE"
+          placeholder={t("输入基因符号，例如 BRCA2、CFTR、APOE", "Type a gene symbol, for example BRCA2, CFTR, APOE")}
           onChange={(e) => {
             setQ(e.target.value);
             setOpen(true);
@@ -105,7 +106,7 @@ export function GeneSearchBox({ autoFocus = false, initial = "" }: { autoFocus?:
         />
       </label>
       {showList ? (
-        <ul className="combo-list" id={listId} role="listbox" aria-label="匹配的基因">
+        <ul className="combo-list" id={listId} role="listbox" aria-label={t("匹配的基因", "Matching genes")}>
           {hits.map((h, i) => (
             <li
               key={h.gene_id}
@@ -122,14 +123,18 @@ export function GeneSearchBox({ autoFocus = false, initial = "" }: { autoFocus?:
               <span className="combo-sym mono">{h.symbol}</span>
               <span className="combo-desc">{h.description ?? ""}</span>
               <span className="combo-meta">
-                {h.biotype === "protein_coding" ? "蛋白编码" : (h.biotype ?? "").replace(/_/g, " ")}
+                {h.biotype === "protein_coding" ? t("蛋白编码", "protein coding") : (h.biotype ?? "").replace(/_/g, " ")}
                 {h.chrom ? ` · ${h.chrom}` : ""}
               </span>
             </li>
           ))}
           {!hits.length ? (
             <li className="combo-empty" role="option" aria-selected={false} aria-disabled>
-              {busy ? "搜索中…" : failed ? "搜索失败：无法连接本地 API" : "没有以此开头的基因符号"}
+              {busy
+                ? t("搜索中…", "Searching…")
+                : failed
+                  ? t("搜索失败：无法连接本地 API", "Search failed: cannot connect to the local API")
+                  : t("没有以此开头的基因符号", "No gene symbol starts with this")}
             </li>
           ) : null}
         </ul>

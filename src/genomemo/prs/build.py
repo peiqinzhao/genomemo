@@ -8,6 +8,12 @@ and their principal components), and plink2.
 2. Look each position up in 1000 Genomes. A position with more than one record there (a second
    allele, or an indel starting at the same base) is dropped: with a third allele around, "2 minus
    ALT dosage" is no longer the number of effect alleles of a reference person.
+   A row whose other allele is open (the authors gave none and the catalog inferred several, "C/T": the
+   rsID has a third allele somewhere) takes it from that one record: the effect allele must be its REF or
+   its ALT, on the plus strand, and the record's other base must be one of the inferred ones. No strand
+   flip is tried for such a row, and a pair that comes out palindromic goes through the frequency rule
+   like any other (`classify`; the share of each score's weight matched this way is stored as
+   `other_allele_from_reference`). A row that cannot be settled this way is `other_allele_unresolved`.
 3. Match alleles (model.match_alleles) and extract the matched sites for the East Asian reference
    people of the ancestry reference (same people, same order, so their stored principal components
    apply): founders by the pedigree file, with one of each pair of close relatives taken out by
@@ -43,6 +49,7 @@ from . import model
 from .panel import (
     FTP,
     Score,
+    english_scores,
     licence_of,
     licence_verdict,
     load_panel,
@@ -58,8 +65,10 @@ BASES = {"A", "C", "G", "T"}
 UNSUPPORTED_COLUMNS = ("is_haplotype", "is_diplotype", "is_interaction", "is_dominant", "is_recessive")
 CATEGORIES = (
     "matched_same", "matched_flip", "matched_palindromic", "unmapped", "not_autosomal", "not_snv",
-    "not_in_reference", "multi_record", "mismatch", "palindromic_no_frequency", "palindromic_disagree",
+    "not_in_reference", "multi_record", "other_allele_unresolved", "mismatch", "palindromic_no_frequency",
+    "palindromic_disagree",
 )  # fmt: skip
+SEVERAL = r"^[ACGT](/[ACGT])+$"  # an other allele the catalog inferred as several bases: "C/T"
 BLOCK = 50_000  # reference people x sites as float64: 500 x 50,000 x 8 bytes = 200 MB
 MIN_MATCHED_SHARE = 0.5  # below this something is wrong with names or builds, not with the score
 
@@ -90,7 +99,8 @@ def read_scoring_file(path: Path) -> pl.DataFrame:
     """Rows of a harmonised scoring file in a fixed shape: row, rsid, chrom, pos, ea, oa, weight, f_file.
 
     chrom / pos are the catalog's GRCh38 harmonisation (hm_chr, hm_pos); oa falls back to the
-    inferred other allele when the authors gave none and exactly one was inferred.
+    catalog's inferred other allele when the authors gave none. That can be several bases ("C/T"):
+    `classify` settles those against the 1000 Genomes record.
     """
     header = read_header(path)
     if header.get("weight_type", "").strip().lower() in ("or", "hr", "odds ratio", "hazard ratio"):
@@ -164,8 +174,23 @@ def lookup_reference(con, rows: pl.DataFrame) -> pl.DataFrame:
 
 
 def classify(rows: pl.DataFrame, kgp: pl.DataFrame) -> pl.DataFrame:
-    """Add ref, alt, kgp_id, category (before the palindromic decision) and sign to every row."""
+    """Add ref, alt, kgp_id, category (before the palindromic decision), sign and oa_from_reference to every row.
+
+    An other allele left open between several bases is taken from the one 1000 Genomes record at the position,
+    when the effect allele is that record's REF or ALT and its other base is among the inferred ones. For a pair
+    that is not palindromic a file on the minus strand cannot pass this by accident: the complements of two such
+    bases are never the same two bases.
+    """
     d = rows.join(kgp, on=["chrom", "pos"], how="left")
+    several = pl.col("oa").str.contains(SEVERAL).fill_null(False)
+    partner = (pl.when(pl.col("ea") == pl.col("alt")).then(pl.col("ref"))
+               .when(pl.col("ea") == pl.col("ref")).then(pl.col("alt")))  # fmt: skip
+    settled = (several & (pl.col("n_rec") == 1) & partner.is_in(list(BASES))
+               & pl.col("oa").str.split("/").list.contains(partner)).fill_null(False)  # fmt: skip
+    d = d.with_columns(oa_open=several & ~settled, oa_from_reference=settled,
+                       oa=pl.when(settled).then(partner).otherwise(pl.col("oa")))  # fmt: skip
+    oa_open = d["oa_open"].to_numpy()
+    d = d.drop("oa_open")
     ea, oa = d["ea"].fill_null("").to_numpy(), d["oa"].fill_null("").to_numpy()
     ref, alt = d["ref"].fill_null("").to_numpy(), d["alt"].fill_null("").to_numpy()
     cat = np.full(d.height, "", dtype="<U24")
@@ -173,11 +198,12 @@ def classify(rows: pl.DataFrame, kgp: pl.DataFrame) -> pl.DataFrame:
     cat[unmapped] = "unmapped"
     auto = d["chrom"].is_in(AUTOSOMES).fill_null(False).to_numpy()
     cat[(cat == "") & ~auto] = "not_autosomal"
-    snv = np.isin(ea, list(BASES)) & np.isin(oa, list(BASES))
+    snv = np.isin(ea, list(BASES)) & (np.isin(oa, list(BASES)) | oa_open)
     cat[(cat == "") & ~snv] = "not_snv"
     n_rec = d["n_rec"].fill_null(0).to_numpy()
     cat[(cat == "") & (n_rec == 0)] = "not_in_reference"
     cat[(cat == "") & (n_rec > 1)] = "multi_record"
+    cat[(cat == "") & oa_open] = "other_allele_unresolved"
     kgp_snv = np.isin(ref, list(BASES)) & np.isin(alt, list(BASES))
     cat[(cat == "") & ~kgp_snv] = "mismatch"
     todo = np.flatnonzero(cat == "")
@@ -255,8 +281,11 @@ def plink2_scores(prefix: Path, weights: pl.DataFrame, pgs_id: str) -> dict[str,
 
 def build(keep_work: bool = False) -> dict[str, Any]:
     """The whole reference build. Returns the validation summary that is also stored in `sources`."""
-    header, panel_scores = load_panel()
+    header, panel_scores = load_panel(lang="zh")  # the stored names are the Chinese ones, whatever GENOMEMO_LANG says
     scores, excluded = usable_scores(panel_scores)
+    english = english_scores()
+    for s in scores:
+        s["score_en"] = english[s["score"].key] if english else None
     if not scores:
         raise RuntimeError("no usable score: run `genomemo prs fetch` first" + (f" ({excluded})" if excluded else ""))
     con = db.connect()
@@ -272,8 +301,8 @@ def build(keep_work: bool = False) -> dict[str, Any]:
         d = read_scoring_file(scoring_file(s["score"].pgs_id))
         frames.append(d.with_columns(score=pl.lit(k, pl.Int16)))
     rows = pl.concat(frames)
-    candidates = rows.filter(pl.col("chrom").is_in(AUTOSOMES) & pl.col("pos").is_not_null()
-                             & pl.col("ea").is_in(list(BASES)) & pl.col("oa").is_in(list(BASES)))  # fmt: skip
+    candidates = rows.filter(pl.col("chrom").is_in(AUTOSOMES) & pl.col("pos").is_not_null() & pl.col("ea").is_in(list(BASES))
+                             & (pl.col("oa").is_in(list(BASES)) | pl.col("oa").str.contains(SEVERAL)))  # fmt: skip
     rows = classify(rows, lookup_reference(con, candidates))
 
     # the reference people at every site some row could use
@@ -374,6 +403,19 @@ def assemble(rows: pl.DataFrame, sites: pl.DataFrame, scores: list[dict[str, Any
     for k, s in enumerate(scores):
         sc: Score = s["score"]
         mine = weights.filter(pl.col("score") == k).join(final_sites.select("idx", "chrom", "pos", "ref", "alt"), on="idx")
+        # before plink2, which stops at an empty file when nothing matched (a file without the other allele)
+        r = rows.filter(pl.col("score") == k)
+        tot = total_abs[k]
+        cats = {c: {"n": int((r["category"] == c).sum()),
+                    "weight_share": round(float(r.filter(pl.col("category") == c)["weight"].abs().sum() / tot), 4)}
+                for c in CATEGORIES}  # fmt: skip
+        matched = r.filter(pl.col("category").str.starts_with("matched_"))
+        matched_share = float(matched["weight"].abs().sum() / tot)
+        from_ref = matched.filter(pl.col("oa_from_reference"))
+        cats_from_ref = {"n": from_ref.height, "weight_share": round(float(from_ref["weight"].abs().sum() / tot), 4)}
+        if matched_share < MIN_MATCHED_SHARE:
+            raise RuntimeError(f"{sc.pgs_id}: only {matched_share:.0%} of the weight matched 1000 Genomes; that points "
+                               f"to a naming or build mismatch, not to a poor score: {cats}")  # fmt: skip
         ids = pl.format("{}:{}:{}:{}", "chrom", "pos", "ref", "alt")
         dup = bool((mine["n_rows"] > 1).any())
         if dup:  # several rows on one site: compare in the ALT form, plink2 refuses duplicate IDs
@@ -395,17 +437,9 @@ def assemble(rows: pl.DataFrame, sites: pl.DataFrame, scores: list[dict[str, Any
         }  # fmt: skip
         exact["max_diff_in_sd"] = max(exact["max_abs_diff_vector"], exact["max_abs_diff_matrix"]) / sd if sd > 0 else None
         cal = model.calibration(r_full[:, k], pcs, pops, EAS_POPS)
-        r = rows.filter(pl.col("score") == k)
-        tot = total_abs[k]
-        cats = {c: {"n": int((r["category"] == c).sum()),
-                    "weight_share": round(float(r.filter(pl.col("category") == c)["weight"].abs().sum() / tot), 4)}
-                for c in CATEGORIES}  # fmt: skip
-        matched_share = float(r.filter(pl.col("category").str.starts_with("matched_"))["weight"].abs().sum() / tot)
-        if matched_share < MIN_MATCHED_SHARE:
-            raise RuntimeError(f"{sc.pgs_id}: only {matched_share:.0%} of the weight matched 1000 Genomes; that points "
-                               f"to a naming or build mismatch, not to a poor score: {cats}")  # fmt: skip
         per_score[sc.pgs_id] = {"key": sc.key, "n_variants_file": r.height, "n_sites_matched": mine.height,
                                 "matched_weight_share": round(matched_share, 4), "categories": cats,
+                                "other_allele_from_reference": cats_from_ref,
                                 "exactness": exact, "calibration": cal}  # fmt: skip
         score_rows.append({
             "position": k, "key": sc.key, "pgs_id": sc.pgs_id, "pgs_name": sc.pgs_name, "trait_en": sc.trait_en,
@@ -415,6 +449,8 @@ def assemble(rows: pl.DataFrame, sites: pl.DataFrame, scores: list[dict[str, Any
             "licence": s["licence"], "licence_source": s["licence_source"], "licence_verdict": s["licence_verdict"],
             "citation": s["citation"], "hm_date": s["hm_date"], "genome_build_original": s["genome_build_original"],
             "panel_json": json.dumps(sc.as_dict(), ensure_ascii=False),
+            # the same entry with the English text of panels/en/prs.yaml (None without that file): `summarise` reads it
+            "panel_json_en": json.dumps(s["score_en"].as_dict(), ensure_ascii=False) if s.get("score_en") else None,
             "matching_json": json.dumps(cats), "calibration_json": json.dumps(cal), "exactness_json": json.dumps(exact),
         })  # fmt: skip
     validation = {
@@ -441,4 +477,8 @@ def write_tables(sites: pl.DataFrame, weights: pl.DataFrame, scores: list[dict],
                    w_alt="w_alt", const="const", abs_weight="abs_weight", n_rows="n_rows", match="match",
                    effect_allele="effect_allele", other_allele="other_allele", weight="weight",
                    rsid="rsid").write_parquet(lake / "prs_weights" / "prs_weights.parquet", compression="zstd")  # fmt: skip
-    pq.write_table(pa.Table.from_pylist(score_rows), lake / "prs_scores" / "prs_scores.parquet", compression="zstd")
+    table = pa.Table.from_pylist(score_rows)
+    if "panel_json_en" in table.column_names and pa.types.is_null(table.schema.field("panel_json_en").type):
+        i = table.column_names.index("panel_json_en")  # no English file: a string column of nulls, not a null column
+        table = table.set_column(i, "panel_json_en", pa.nulls(table.num_rows, pa.string()))
+    pq.write_table(table, lake / "prs_scores" / "prs_scores.parquet", compression="zstd")

@@ -11,6 +11,14 @@ Two kinds of entry:
                each named haplotype, readings are keyed by diplotype "A/B" for every
                unordered pair of named haplotypes (names in declaration order). Optional
                keys "A/B|C/D" give the text for an unphased result that fits several pairs.
+
+Two languages. The schema is checked on the Chinese file. In English (`load_panel(lang="en")`, default: the
+language of the current request) panels/en/traits.yaml is laid over it (`genomemo.i18n.localise`) and the result is
+parsed again, so the English file can change the words and nothing else: a key, entry id or reading key the Chinese
+file lacks, or a list of another shape, is a PanelError; a value that is not Chinese text in the Chinese file (a
+position, an allele, a grade) is never taken from the English file (`traits validate` reports one that differs); a
+text the English file lacks, or leaves empty, stays Chinese. Nothing here is cached, so no panel is ever served in
+the wrong language.
 """
 
 from __future__ import annotations
@@ -25,6 +33,7 @@ from typing import Any
 import yaml
 
 from ..config import CHROMS, PAR, ROOT
+from ..i18n import keep, localise
 
 PANEL_PATH = ROOT / "panels" / "traits.yaml"
 
@@ -41,7 +50,7 @@ class PanelError(ValueError):
     """The panel file does not follow the schema."""
 
 
-_CJK = "⺀-鿿＀-￯“”‘’"
+_CJK = keep("⺀-鿿＀-￯“”‘’")  # a character class for the regex below, not text
 _CJK_GAP = re.compile(f"(?<=[{_CJK}])\\s+(?=[{_CJK}])")
 
 
@@ -332,7 +341,11 @@ def parse_panel(data: Any, path: Path = PANEL_PATH, sha256: str = "") -> Panel:
     )
 
 
-def load_panel(path: Path | str = PANEL_PATH) -> Panel:
+def load_panel(path: Path | str = PANEL_PATH, lang: str | None = None) -> Panel:
+    """The panel in `lang` (default: the language of the current request); module docstring, "Two languages"."""
     path = Path(path)
     blob = path.read_bytes()
-    return parse_panel(yaml.safe_load(blob), path, hashlib.sha256(blob).hexdigest())
+    data, sha256 = yaml.safe_load(blob), hashlib.sha256(blob).hexdigest()
+    panel = parse_panel(data, path, sha256)  # the Chinese file, checked as it always was
+    english = localise(path, data, lang, PanelError)
+    return panel if english is data else parse_panel(english, path, sha256)

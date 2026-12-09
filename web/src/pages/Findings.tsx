@@ -23,6 +23,7 @@ import {
   VariantLinks,
 } from "../components/ui";
 import * as fmt from "../lib/format";
+import { plural, t } from "../lib/i18n";
 import {
   aaShort,
   CARRIER_COVERAGE,
@@ -88,12 +89,16 @@ export default function Findings() {
   return (
     <div className="page">
       <PageHeader
-        title="临床发现"
-        lead={
+        title={t("临床发现", "Clinical findings")}
+        lead={t(
           <>
             这个样本携带的、在 <Term k="clinvar">ClinVar</Term> 中有记录的变异，按“对你可能意味着什么”分级。规则保守且公开，每一条都写明了它为什么在这一级。
-          </>
-        }
+          </>,
+          <>
+            Variants this sample carries that are listed in <Term k="clinvar">ClinVar</Term>, sorted into levels by "what
+            it may mean for you". The rules are cautious and open, and each entry says why it is at its level.
+          </>,
+        )}
       >
         <RulesBox version={source?.version ?? null} />
       </PageHeader>
@@ -101,12 +106,12 @@ export default function Findings() {
       {loading ? <Loading rows={6} /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
       {data && !data.available ? (
-        <NotGenerated what="临床筛查结果" command={`uv run genomemo screen -s ${id}`} onRecheck={reload} />
+        <NotGenerated what={t("临床筛查结果", "Clinical screen results")} command={`uv run genomemo screen -s ${id}`} onRecheck={reload} />
       ) : null}
 
       {data?.available ? (
         <>
-          <nav className="tier-nav" aria-label="分级导航">
+          <nav className="tier-nav" aria-label={t("分级导航", "Levels")}>
             {TIERS.map((t) => {
               const n = data.rows.filter((r) => r.tier === t.id).length;
               return (
@@ -122,26 +127,37 @@ export default function Findings() {
           <div className="toolbar">
             <label className="search-field">
               <Icon name="search" />
-              <span className="sr-only">筛选</span>
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="按基因、疾病、rsID 或位置筛选" />
+              <span className="sr-only">{t("筛选", "Filter")}</span>
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder={t("按基因、疾病、rsID 或位置筛选", "Filter by gene, disease, rsID or position")}
+              />
             </label>
             {q ? (
               <span className="muted">
-                匹配 {totalShown} / {totalAll} 条
+                {t(<>匹配 {totalShown} / {totalAll} 条</>, <>{totalShown} / {totalAll} match</>)}
               </span>
             ) : (
-              <span className="muted">共 {totalAll} 条</span>
+              <span className="muted">{t(<>共 {totalAll} 条</>, <>{totalAll} in total</>)}</span>
             )}
           </div>
 
           {TIERS.map((t) => (
             <TierSection key={t.id} tier={t} rows={byTier.get(t.id) ?? []} filtering={Boolean(q.trim())} />
           ))}
-          {unknownTiers.map((t) => (
+          {unknownTiers.map((u) => (
             <TierSection
-              key={t}
-              tier={{ id: t as TierInfo["id"], label: `其他分级：${t}`, short: t, intro: "前端尚不认识的分级。", collapsed: true }}
-              rows={byTier.get(t) ?? []}
+              key={u}
+              tier={{
+                id: u as TierInfo["id"],
+                label: t(`其他分级：${u}`, `Other level: ${u}`),
+                short: u,
+                intro: t("前端尚不认识的分级。", "A level the page does not recognise yet."),
+                collapsed: true,
+              }}
+              rows={byTier.get(u) ?? []}
               filtering={Boolean(q.trim())}
             />
           ))}
@@ -199,8 +215,8 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
   return (
     <section className="tier-section carrier-section" id="carrier" ref={ref} aria-labelledby="carrier-h">
       <h2 className="tier-head carrier-head" id="carrier-h">
-        <span className="tier-title">携带者筛查（按 ACMG 推荐的基因清单）</span>
-        {s ? <span className="tier-count">{s.n_genes} 个基因</span> : null}
+        <span className="tier-title">{t("携带者筛查（按 ACMG 推荐的基因清单）", "Carrier screening (on the gene list ACMG recommends)")}</span>
+        {s ? <span className="tier-count">{t(`${s.n_genes} 个基因`, plural(s.n_genes, "gene", "genes"))}</span> : null}
       </h2>
       {data?.intro ? (
         <p className="tier-intro">
@@ -208,7 +224,15 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
         </p>
       ) : (
         <p className="tier-intro">
-          逐个基因回答：你是不是某种<Term k="recessive">隐性遗传</Term>病或 X 连锁遗传病的<Term k="carrier">携带者</Term>。它关系的是孩子，通常不影响你自己。
+          {t(
+            <>
+              逐个基因回答：你是不是某种<Term k="recessive">隐性遗传</Term>病或 X 连锁遗传病的<Term k="carrier">携带者</Term>。它关系的是孩子，通常不影响你自己。
+            </>,
+            <>
+              Answered gene by gene: are you a <Term k="carrier">carrier</Term> of a <Term k="recessive">recessive</Term> or
+              X-linked disease? It matters for children and usually does not affect you yourself.
+            </>,
+          )}
         </p>
       )}
       {loading ? <Loading rows={2} /> : null}
@@ -216,22 +240,27 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
         <div className="state state-pending">
           <Icon name="flask" size={22} />
           <div>
-            <p className="state-title">这个服务器版本还没有携带者筛查</p>
-            <p>后台不认识这项分析，所以这里没有任何结果——这既不是“正常”，也不是“异常”。更新 genomemo 后重启 genomemo serve。</p>
+            <p className="state-title">{t("这个服务器版本还没有携带者筛查", "This server version does not have carrier screening yet")}</p>
+            <p>
+              {t(
+                "后台不认识这项分析，所以这里没有任何结果——这既不是“正常”，也不是“异常”。更新 genomemo 后重启 genomemo serve。",
+                'The backend does not know this analysis, so there is no result here at all: this is neither "normal" nor "abnormal". Update genomemo, then restart genomemo serve.',
+              )}
+            </p>
           </div>
         </div>
       ) : error ? (
         <ErrorState error={error} onRetry={reload} />
       ) : null}
-      {data && !data.available ? <NotGenerated what="携带者筛查结果" command={data.command} onRecheck={reload} /> : null}
+      {data && !data.available ? <NotGenerated what={t("携带者筛查结果", "Carrier screening results")} command={data.command} onRecheck={reload} /> : null}
       {data?.available && s ? (
         <>
           <p className="carrier-summary">
-            <strong>{s.sentence}。</strong>
+            <strong>{t(<>{s.sentence}。</>, <>{s.sentence}.</>)}</strong>
           </p>
           {data.off_list_note ? (
             <p className="muted small carrier-off-list">
-              <Marked text={data.off_list_note} /> <a href="#tier-carrier">看携带者一级</a>
+              <Marked text={data.off_list_note} /> <a href="#tier-carrier">{t("看携带者一级", "See the carrier level")}</a>
             </p>
           ) : null}
           <div className="carrier-notes">
@@ -251,7 +280,10 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
             ) : null}
             {data.missing_steps?.length ? (
               <p className="muted small">
-                这些从原始测序读段补查的步骤没有为这个样本运行，相关基因因此“无法评估”：
+                {t(
+                  "这些从原始测序读段补查的步骤没有为这个样本运行，相关基因因此“无法评估”：",
+                  'These steps, which check further from the raw sequencing reads, were not run for this sample, so the genes they cover read "could not be assessed":',
+                )}
                 {data.missing_steps.map((c) => (
                   <code key={c} className="carrier-cmd">
                     {c}
@@ -263,15 +295,24 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
           {s.hidden_genes.length ? (
             <div className="r-sensitive no-print">
               <Icon name={reveal ? "eye" : "eyeOff"} />
-              <span>{reveal ? `${s.hidden_genes.join("、")} 的结果正在显示（它仍然不计入上面的数字）。` : s.hidden_note}</span>
+              <span>
+                {reveal
+                  ? t(
+                      `${s.hidden_genes.join("、")} 的结果正在显示（它仍然不计入上面的数字）。`,
+                      s.hidden_genes.length === 1
+                        ? `The result for ${s.hidden_genes[0]} is shown (it still does not count in the numbers above).`
+                        : `The results for ${s.hidden_genes.join(", ")} are shown (they still do not count in the numbers above).`,
+                    )
+                  : s.hidden_note}
+              </span>
               <button type="button" className="btn btn-small" onClick={() => setReveal(!reveal)} aria-pressed={reveal}>
-                {reveal ? "重新隐藏" : "显示敏感条目"}
+                {reveal ? t("重新隐藏", "Hide again") : t("显示敏感条目", "Show sensitive items")}
               </button>
             </div>
           ) : null}
           {carrierCards.length ? (
             <div className="carrier-cards">
-              <h3 className="h3">携带者</h3>
+              <h3 className="h3">{t("携带者", "Carrier")}</h3>
               <div className="r-items">
                 {carrierCards.map((i) => (
                   <ItemCard key={i.id} item={i} />
@@ -281,7 +322,7 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
           ) : null}
           {unclearCards.length ? (
             <div className="carrier-cards">
-              <h3 className="h3">看到了，但说不清</h3>
+              <h3 className="h3">{t("看到了，但说不清", "Seen, but unclear")}</h3>
               <div className="r-items">
                 {unclearCards.map((i) => (
                   <ItemCard key={i.id} item={i} />
@@ -290,8 +331,8 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
             </div>
           ) : null}
           <div className="carrier-table">
-            <h3 className="h3">逐个基因</h3>
-            <div className="toggle-row carrier-filter" role="group" aria-label="按结果筛选">
+            <h3 className="h3">{t("逐个基因", "Gene by gene")}</h3>
+            <div className="toggle-row carrier-filter" role="group" aria-label={t("按结果筛选", "Filter by result")}>
               {["all", ...CARRIER_STATUS_ORDER].map((st) => {
                 const n = st === "all" ? genes.length : genes.filter((g) => g.status === st && !hidden(g)).length;
                 return (
@@ -302,7 +343,7 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
                     aria-pressed={filter === st}
                     onClick={() => setFilter(st)}
                   >
-                    {st === "all" ? "全部" : CARRIER_STATUS[st].short}
+                    {st === "all" ? t("全部", "All") : CARRIER_STATUS[st].short}
                     <span className="carrier-filter-n">{n}</span>
                   </button>
                 );
@@ -312,13 +353,29 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
               <table className="table table-compact carrier-genes">
                 <thead>
                   <tr>
-                    <th>基因</th>
-                    <th>疾病</th>
-                    <th>遗传方式</th>
-                    <th>结果</th>
-                    <th className="num" title="标准转录本编码区里，落在可评估区域内的比例">编码区可评估</th>
-                    <th className="num" title="ClinVar 里 2 星及以上的致病或可能致病位点，有多少个能读出基因型">已知致病位点测得到（2 星及以上）</th>
-                    <th>说明与看不到的</th>
+                    <th>{t("基因", "Gene")}</th>
+                    <th>{t("疾病", "Disease")}</th>
+                    <th>{t("遗传方式", "Inheritance")}</th>
+                    <th>{t("结果", "Result")}</th>
+                    <th
+                      className="num"
+                      title={t(
+                        "标准转录本编码区里，落在可评估区域内的比例",
+                        "The share of the canonical transcript's coding region that lies inside the callable regions",
+                      )}
+                    >
+                      {t("编码区可评估", "Coding region callable")}
+                    </th>
+                    <th
+                      className="num"
+                      title={t(
+                        "ClinVar 里 2 星及以上的致病或可能致病位点，有多少个能读出基因型",
+                        "How many of ClinVar's pathogenic or likely pathogenic sites with 2 stars or more have a genotype that could be read",
+                      )}
+                    >
+                      {t("已知致病位点测得到（2 星及以上）", "Known pathogenic sites read (2 stars or more)")}
+                    </th>
+                    <th>{t("说明与看不到的", "Notes and what cannot be seen")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -326,9 +383,15 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
                 </tbody>
               </table>
             </div>
-            {!rows.length ? <p className="muted small">没有这一类结果的基因。</p> : null}
+            {!rows.length ? <p className="muted small">{t("没有这一类结果的基因。", "No gene has this result.")}</p> : null}
           </div>
-          <Collapsible summary="对每个基因都看不到的变异类型，以及这份清单从哪里来" level={3}>
+          <Collapsible
+            summary={t(
+              "对每个基因都看不到的变异类型，以及这份清单从哪里来",
+              "Variant types that cannot be seen in any gene, and where this list comes from",
+            )}
+            level={3}
+          >
             <ul className="carrier-plain-list">
               {(data.general_not_seen ?? []).map((n) => (
                 <li key={n.key}>
@@ -342,7 +405,9 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
             <p className="muted small">
               <Marked text={data.freq_note} />
             </p>
-            {data.panel?.read ? <p className="muted small">清单的读取方式：{data.panel.read}。</p> : null}
+            {data.panel?.read ? (
+              <p className="muted small">{t(<>清单的读取方式：{data.panel.read}。</>, <>How the list was read: {data.panel.read}.</>)}</p>
+            ) : null}
           </Collapsible>
         </>
       ) : null}
@@ -359,11 +424,11 @@ function CarrierRow({ g }: { g: CarrierGene }) {
         <SLink to={`/gene/${g.gene}`} className="mono">
           {g.gene}
         </SLink>
-        {g.paper_symbol && g.paper_symbol !== g.gene ? <div className="muted small">论文写作 {g.paper_symbol}</div> : null}
+        {g.paper_symbol && g.paper_symbol !== g.gene ? <div className="muted small">{t(<>论文写作 {g.paper_symbol}</>, <>The paper writes {g.paper_symbol}</>)}</div> : null}
       </td>
       <td>
         {g.condition_zh}
-        {g.paper_frequency ? <div className="muted small">论文列出的携带率：{g.paper_frequency}</div> : null}
+        {g.paper_frequency ? <div className="muted small">{t(<>论文列出的携带率：{g.paper_frequency}</>, <>Carrier rate listed in the paper: {g.paper_frequency}</>)}</div> : null}
       </td>
       <td>{CARRIER_INHERITANCE[g.inheritance] ?? g.inheritance}</td>
       <td>
@@ -376,12 +441,12 @@ function CarrierRow({ g }: { g: CarrierGene }) {
         {assessed ? pct(c.cds_callable_share) : "—"}
         {assessed ? <div className="muted small">{CARRIER_COVERAGE[c.coverage_level] ?? c.coverage_level}</div> : null}
       </td>
-      <td className="num">{c.plp2_sites ? `${c.plp2_sites_assessable ?? 0} / ${c.plp2_sites}` : "无"}</td>
+      <td className="num">{c.plp2_sites ? `${c.plp2_sites_assessable ?? 0} / ${c.plp2_sites}` : t("无", "None")}</td>
       <td className="carrier-note">
         <Marked text={g.note} />
         {g.lead_note ? (
           <div className="muted small">
-            <Marked text={g.lead_note} /> <SLink to="/leads">罕见变异线索</SLink>
+            <Marked text={g.lead_note} /> <SLink to="/leads">{t("罕见变异线索", "Rare-variant leads")}</SLink>
           </div>
         ) : null}
         {g.review_note ? (
@@ -396,7 +461,7 @@ function CarrierRow({ g }: { g: CarrierGene }) {
         ) : null}
         {g.not_seen.length ? (
           <details className="carrier-not-seen">
-            <summary>看不到的（{g.not_seen.length}）</summary>
+            <summary>{t(<>看不到的（{g.not_seen.length}）</>, <>What cannot be seen ({g.not_seen.length})</>)}</summary>
             <ul>
               {g.not_seen.map((n) => (
                 <li key={n.key}>
@@ -419,13 +484,16 @@ function CarrierHiddenRow({ g }: { g: CarrierGene }) {
       <td>{CARRIER_INHERITANCE[g.inheritance] ?? g.inheritance}</td>
       <td>
         <span className="pill pill-neutral">
-          <Icon name="eyeOff" size={12} /> 已评估，默认隐藏
+          <Icon name="eyeOff" size={12} /> {t("已评估，默认隐藏", "Assessed, hidden by default")}
         </span>
       </td>
       <td className="num">—</td>
       <td className="num">—</td>
       <td className="carrier-note muted small">
-        这个基因从原始测序读段量过，结果属于敏感条目：选择“显示敏感条目”之后才会出现在这里，也可以在报告的“重复序列扩增”一节看到。
+        {t(
+          "这个基因从原始测序读段量过，结果属于敏感条目：选择“显示敏感条目”之后才会出现在这里，也可以在报告的“重复序列扩增”一节看到。",
+          'This gene was measured from the raw sequencing reads, and its result is a sensitive item: it appears here only after you choose "Show sensitive items", and it can also be seen in the "Repeat expansions" part of the report.',
+        )}
       </td>
     </tr>
   );
@@ -445,16 +513,26 @@ function MitoSection({ id }: { id: string }) {
   return (
     <section className="tier-section mito-section" id="mito" ref={ref} aria-labelledby="mito-h">
       <h2 className="tier-head mito-head" id="mito-h">
-        <span className="tier-title">线粒体 DNA</span>
+        <span className="tier-title">{t("线粒体 DNA", "Mitochondrial DNA")}</span>
         {s ? <span className="tier-count">{MITO_DATA_STATUS[s.status] ?? s.status}</span> : null}
       </h2>
       <p className="tier-intro">
-        <Term k="mito">线粒体 DNA</Term> 只从母亲遗传，每个细胞里有成百上千份拷贝。上面按“一份或两份、显性或隐性”分级的规则在这里不适用，所以单独分析：看的是带有某个变异的读段占多少比例。占比低于
-        10% 的变异不评估。与用药有关的 MT-RNR1 在“用药”页。
+        {t(
+          <>
+            <Term k="mito">线粒体 DNA</Term> 只从母亲遗传，每个细胞里有成百上千份拷贝。上面按“一份或两份、显性或隐性”分级的规则在这里不适用，所以单独分析：看的是带有某个变异的读段占多少比例。占比低于
+            10% 的变异不评估。与用药有关的 MT-RNR1 在“用药”页。
+          </>,
+          <>
+            <Term k="mito">Mitochondrial DNA</Term> is inherited from the mother only, and each cell holds hundreds to thousands
+            of copies. The rules above, which sort by "one copy or two, dominant or recessive", do not apply here, so it
+            is analysed on its own: what counts is the share of reads that carry a variant. Variants below a 10% share are not
+            assessed. MT-RNR1, which matters for drugs, is on the "Drugs" page.
+          </>,
+        )}
       </p>
       {loading ? <Loading rows={2} /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
-      {data && !data.available ? <NotGenerated what="线粒体分析结果" command={data.command} onRecheck={reload} /> : null}
+      {data && !data.available ? <NotGenerated what={t("线粒体分析结果", "Mitochondrial analysis results")} command={data.command} onRecheck={reload} /> : null}
       {data?.available ? (
         <>
           <div className="r-items">
@@ -465,23 +543,46 @@ function MitoSection({ id }: { id: string }) {
           </div>
           {s && s.status === "ok" ? (
             <p className="muted small mito-counts">
-              读到 {s.n_calls ?? 0} 个线粒体变异：{s.n_homoplasmic ?? 0} 个几乎全部拷贝都带有（多数是母系祖先留下的普通差异），{s.n_heteroplasmy ?? 0} 个位置两种版本并存，
-              {(s.n_uncertain ?? 0) + (s.n_likely_artefact ?? 0)} 个存疑或更像测序假象，{s.n_low_level ?? 0} 个占比不到 10%（不评估）。
-              {s.input === "reads" ? "已回到原始读段复查测序假象。" : "这个样本没有原始读段，没能复查测序假象。"}
+              {t(
+                <>
+                  读到 {s.n_calls ?? 0} 个线粒体变异：{s.n_homoplasmic ?? 0} 个几乎全部拷贝都带有（多数是母系祖先留下的普通差异），{s.n_heteroplasmy ?? 0} 个位置两种版本并存，
+                  {(s.n_uncertain ?? 0) + (s.n_likely_artefact ?? 0)} 个存疑或更像测序假象，{s.n_low_level ?? 0} 个占比不到 10%（不评估）。
+                  {s.input === "reads" ? "已回到原始读段复查测序假象。" : "这个样本没有原始读段，没能复查测序假象。"}
+                </>,
+                <>
+                  {plural(s.n_calls ?? 0, "mitochondrial variant was", "mitochondrial variants were")} read:{" "}
+                  {s.n_homoplasmic ?? 0} {(s.n_homoplasmic ?? 0) === 1 ? "is" : "are"} carried by nearly every copy (mostly
+                  ordinary differences left by maternal ancestors), at {s.n_heteroplasmy ?? 0}{" "}
+                  {(s.n_heteroplasmy ?? 0) === 1 ? "position" : "positions"} two versions are present together,{" "}
+                  {(s.n_uncertain ?? 0) + (s.n_likely_artefact ?? 0)}{" "}
+                  {(s.n_uncertain ?? 0) + (s.n_likely_artefact ?? 0) === 1 ? "is doubtful or looks" : "are doubtful or look"} more
+                  like sequencing artefacts, and {s.n_low_level ?? 0} {(s.n_low_level ?? 0) === 1 ? "is" : "are"} below a 10% share (not
+                  assessed).{" "}
+                  {s.input === "reads"
+                    ? "The raw reads were checked again for sequencing artefacts."
+                    : "This sample has no raw reads, so sequencing artefacts could not be checked."}
+                </>,
+              )}
             </p>
           ) : null}
           {variants.length ? (
-            <Collapsible summary={`明细：有致病记录、两种版本并存或与 MT-RNR1 有关的 ${variants.length} 个变异`} level={3}>
+            <Collapsible
+              summary={t(
+                `明细：有致病记录、两种版本并存或与 MT-RNR1 有关的 ${variants.length} 个变异`,
+                `Details: the ${plural(variants.length, "variant", "variants")} with a pathogenic record, with two versions present together, or linked to MT-RNR1`,
+              )}
+              level={3}
+            >
               <div className="table-wrap">
                 <table className="table table-compact">
                   <thead>
                     <tr>
-                      <th>变异</th>
-                      <th>基因</th>
-                      <th className="num">占比</th>
-                      <th>有多少拷贝带有</th>
+                      <th>{t("变异", "Variant")}</th>
+                      <th>{t("基因", "Gene")}</th>
+                      <th className="num">{t("占比", "Share")}</th>
+                      <th>{t("有多少拷贝带有", "How many copies carry it")}</th>
                       <th>ClinVar</th>
-                      <th>判断</th>
+                      <th>{t("判断", "Assessment")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -501,7 +602,7 @@ function MitoSection({ id }: { id: string }) {
 
 function MitoRow({ v }: { v: MitoVariant }) {
   const flags = (v.flags ?? []).map((f) => MITO_FLAG[f] ?? f);
-  const verdict = v.tier ? (MITO_TIER[v.tier] ?? v.tier) : v.status ? (MITO_STATUS[v.status] ?? v.status) : v.mt_rnr1_allele ? "MT-RNR1 位点表里的变异" : "";
+  const verdict = v.tier ? (MITO_TIER[v.tier] ?? v.tier) : v.status ? (MITO_STATUS[v.status] ?? v.status) : v.mt_rnr1_allele ? t("MT-RNR1 位点表里的变异", "A variant in the MT-RNR1 site table") : "";
   return (
     <tr>
       <td className="mono">
@@ -517,15 +618,17 @@ function MitoRow({ v }: { v: MitoVariant }) {
         {v.sig ? (
           <>
             {sigLabel(v.sig)}
-            {v.stars !== null ? <span className="muted">（{v.stars} 星）</span> : null}
+            {v.stars !== null ? (
+              <span className="muted">{t(<>（{v.stars} 星）</>, <> ({v.stars} {v.stars === 1 ? "star" : "stars"})</>)}</span>
+            ) : null}
           </>
         ) : (
-          <span className="muted">无致病记录</span>
+          <span className="muted">{t("无致病记录", "No pathogenic record")}</span>
         )}
       </td>
       <td>
         {verdict}
-        {flags.length ? <div className="muted small">{flags.join("；")}</div> : null}
+        {flags.length ? <div className="muted small">{flags.join(t("；", "; "))}</div> : null}
       </td>
     </tr>
   );
@@ -533,29 +636,90 @@ function MitoRow({ v }: { v: MitoVariant }) {
 
 function RulesBox({ version }: { version: string | null }) {
   return (
-    <Collapsible summary={<>分级规则与数据版本{version ? <span className="muted">（{version}）</span> : null}</>} className="rules">
+    <Collapsible
+      summary={t(
+        <>分级规则与数据版本{version ? <span className="muted">（{version}）</span> : null}</>,
+        <>Level rules and data version{version ? <span className="muted"> ({version})</span> : null}</>,
+      )}
+      className="rules"
+    >
       <ul className="rules-list">
         <li>
-          <strong>候选：</strong>ClinVar 中为致病 / 可能致病、至少一个提交者认为致病的“分类冲突”条目，以及风险因子、保护性、药物反应条目。
+          {t(
+            <>
+              <strong>候选：</strong>ClinVar 中为致病 / 可能致病、至少一个提交者认为致病的“分类冲突”条目，以及风险因子、保护性、药物反应条目。
+            </>,
+            <>
+              <strong>Candidates:</strong> entries that ClinVar lists as pathogenic / likely pathogenic, entries with
+              "conflicting classifications" where at least one submitter says pathogenic, and risk-factor, protective
+              and drug-response entries.
+            </>,
+          )}
         </li>
         <li>
-          <strong>检测质量：</strong>FILTER 为 PASS、GQ ≥ 30、测序深度 DP ≥ 10、且不在可评估区域之外，才算可信；否则一律归入“检测质量待确认”。
+          {t(
+            <>
+              <strong>检测质量：</strong>FILTER 为 PASS、GQ ≥ 30、测序深度 DP ≥ 10、且不在可评估区域之外，才算可信；否则一律归入“检测质量待确认”。
+            </>,
+            <>
+              <strong>Call quality:</strong> a call counts as reliable only with FILTER PASS, GQ ≥ 30, read depth DP ≥ 10, and
+              not outside the callable regions; anything else goes to "Call quality to be confirmed".
+            </>,
+          )}
         </li>
         <li>
-          <strong>遗传方式：</strong>优先采用 GenCC 中与该变异所对应疾病匹配的记录，否则用该基因的全部策展记录。
+          {t(
+            <>
+              <strong>遗传方式：</strong>优先采用 GenCC 中与该变异所对应疾病匹配的记录，否则用该基因的全部策展记录。
+            </>,
+            <>
+              <strong>Inheritance:</strong> GenCC records that match the disease the variant is linked to come first; otherwise
+              all curated records for the gene are used.
+            </>,
+          )}
         </li>
         <li>
-          <strong>拷贝数与遗传方式：</strong>隐性基因中只有一份 = 携带者；两份（或同一基因两个不同变异）= 可能双等位。没有 reads 或父母数据时无法确定两个变异是否分处两份拷贝。
+          {t(
+            <>
+              <strong>拷贝数与遗传方式：</strong>隐性基因中只有一份 = 携带者；两份（或同一基因两个不同变异）= 可能双等位。没有 reads 或父母数据时无法确定两个变异是否分处两份拷贝。
+            </>,
+            <>
+              <strong>Copies and inheritance:</strong> one copy in a recessive gene = carrier; two copies (or two different
+              variants in the same gene) = possibly biallelic. Without reads or the parents' data, whether two variants sit
+              one on each copy cannot be told.
+            </>,
+          )}
         </li>
         <li>
-          <strong>证据：</strong>ClinVar 星级 ≥ 2 为较强，1 星为单一提交者，0 星为无评估标准；人群频率超过 1% 视为常见，很少是高外显的致病变异。
+          {t(
+            <>
+              <strong>证据：</strong>ClinVar 星级 ≥ 2 为较强，1 星为单一提交者，0 星为无评估标准；人群频率超过 1% 视为常见，很少是高外显的致病变异；隐性遗传的情形放宽到 5%，因为有些隐性致病变异在某个人群里确实有这么常见。
+            </>,
+            <>
+              <strong>Evidence:</strong> ClinVar stars ≥ 2 are fairly strong, 1 star is a single submitter, 0 stars means no
+              assertion criteria; a population frequency above 1% counts as common, and such a variant is rarely a
+              high-penetrance pathogenic one; for recessive patterns the line is 5%, because some recessive pathogenic
+              variants really are that common in one population.
+            </>,
+          )}
         </li>
         <li>
-          <strong>ACMG SF v3.3：</strong>该基因的报告规则必须被基因型满足（例如有些基因要求两份拷贝都受影响）。
+          {t(
+            <>
+              <strong>ACMG SF v3.3：</strong>该基因的报告规则必须被基因型满足（例如有些基因要求两份拷贝都受影响）。
+            </>,
+            <>
+              <strong>ACMG SF v3.3:</strong> the genotype must meet the gene's reporting rule (some genes, for example,
+              require both copies to be affected).
+            </>,
+          )}
         </li>
       </ul>
       <p className="note">
-        这一页只覆盖 ClinVar 已有记录的变异。ClinVar 里没有的新变异、结构变异和数据盲区（见数据概况页）都不在其中。
+        {t(
+          "这一页只覆盖 ClinVar 已有记录的变异。ClinVar 里没有的新变异、结构变异和数据盲区（见数据概况页）都不在其中。",
+          "This page covers only variants that ClinVar already lists. New variants that ClinVar does not have, structural variants and the blind spots of the data (see the Data overview page) are not included.",
+        )}
       </p>
     </Collapsible>
   );
@@ -587,7 +751,7 @@ function TierSection({ tier, rows, filtering }: { tier: TierInfo; rows: Finding[
             <Icon name={tier.id} size={20} />
           </span>
           <span className="tier-title">{tier.label}</span>
-          <span className="tier-count">{rows.length ? `${rows.length} 项` : "未发现"}</span>
+          <span className="tier-count">{rows.length ? t(`${rows.length} 项`, plural(rows.length, "item", "items")) : t("未发现", "None found")}</span>
         </button>
       </h2>
       <p className="tier-intro">{tier.intro}</p>
@@ -603,10 +767,19 @@ function TierSection({ tier, rows, filtering }: { tier: TierInfo; rows: Finding[
             )}
           </div>
         ) : (
-          <Empty title={filtering ? "没有符合筛选条件的条目" : "在可评估的范围内未发现此类结果"}>
+          <Empty
+            title={
+              filtering
+                ? t("没有符合筛选条件的条目", "No entries match the filter")
+                : t("在可评估的范围内未发现此类结果", "Nothing of this kind found in what could be assessed")
+            }
+          >
             {filtering ? null : (
               <p>
-                这不代表没有风险：不可评估的区域、ClinVar 尚未收录的变异，以及结构变异、重复扩增等这份数据看不到的类型都不在其中。
+                {t(
+                  "这不代表没有风险：不可评估的区域、ClinVar 尚未收录的变异，以及结构变异、重复扩增等这份数据看不到的类型都不在其中。",
+                  "This does not mean there is no risk: regions that could not be assessed, variants ClinVar has not listed yet, and types these data cannot see, such as structural variants and repeat expansions, are not included.",
+                )}
               </p>
             )}
           </Empty>
@@ -625,7 +798,7 @@ function Headline({ f }: { f: Finding }) {
           {f.gene}
         </SLink>
       ) : (
-        <span className="gene-sym muted">无基因注释</span>
+        <span className="gene-sym muted">{t("无基因注释", "No gene annotation")}</span>
       )}
       {aa ? (
         <span className="mono aa" title={f.aa_change ?? undefined}>
@@ -645,7 +818,7 @@ function FindingRow({ f }: { f: Finding }) {
     return (
       <div className="finding-row-open">
         <button type="button" className="link-btn collapse-btn" onClick={() => setOpen(false)} aria-expanded>
-          <Icon name="chevronDown" /> 收起
+          <Icon name="chevronDown" /> {t("收起", "Collapse")}
         </button>
         <FindingCard f={f} />
       </div>
@@ -656,15 +829,18 @@ function FindingRow({ f }: { f: Finding }) {
         <span className="mono strong">{f.gene ?? "—"}</span>
         {f.rsid ? <span className="mono muted small">{f.rsid}</span> : null}
       </span>
-      <span className="fr-cond">{conds[0] ?? <span className="muted">未注明疾病</span>}{conds.length > 1 ? <span className="muted"> 等 {conds.length} 项</span> : null}</span>
+      <span className="fr-cond">
+        {conds[0] ?? <span className="muted">{t("未注明疾病", "No disease given")}</span>}
+        {conds.length > 1 ? <span className="muted">{t(<> 等 {conds.length} 项</>, <> and others ({conds.length} in all)</>)}</span> : null}
+      </span>
       <span className="fr-sig">
         {sigLabel(f.sig)} <Stars n={f.stars} />
       </span>
       <span className="fr-gt">
         <GenotypeGlyph status={f.zygosity} /> {ZYGOSITY_SHORT[f.zygosity] ?? f.zygosity}
       </span>
-      <span className="fr-af" title="分级所用的最高人群频率">
-        <AfValue value={f.af_max} label="频率" />
+      <span className="fr-af" title={t("分级所用的最高人群频率", "The highest population frequency, used for the level")}>
+        <AfValue value={f.af_max} label={t("频率", "Frequency")} />
       </span>
       <Icon name="chevron" className="fr-chev" />
     </button>
@@ -678,9 +854,9 @@ function FindingCard({ f }: { f: Finding }) {
   const reasons = [...(basis ? [basis] : []), ...(f.reasons ?? []).map((r) => reasonText(r))];
   const originals = [...(basis ? [""] : []), ...(f.reasons ?? [])];
   const freqs: [string, number | null | undefined][] = [
-    ["gnomAD 全体", f.af_gnomad],
-    ["gnomAD 东亚", f.af_gnomad_eas],
-    ["WBBC 中国汉族", f.af_wbbc],
+    [t("gnomAD 全体", "gnomAD overall"), f.af_gnomad],
+    [t("gnomAD 东亚", "gnomAD East Asian"), f.af_gnomad_eas],
+    [t("WBBC 中国汉族", "WBBC Han Chinese"), f.af_wbbc],
   ];
   const hasDetailFreq = freqs.some(([, v]) => v !== null && v !== undefined);
 
@@ -692,50 +868,71 @@ function FindingCard({ f }: { f: Finding }) {
       </header>
 
       <div className="finding-conds">
-        <span className="label">相关疾病/性状</span>
+        <span className="label">{t("相关疾病/性状", "Related diseases/traits")}</span>
         <MoreList items={conds} max={3} />
       </div>
 
       <div className="finding-grid">
         <div className="fcell">
-          <div className="label">基因型</div>
+          <div className="label">{t("基因型", "Genotype")}</div>
           <div className="fcell-main">
             <GenotypeGlyph status={f.zygosity} size={16} />
             <span>{copiesText(f.zygosity)}</span>
           </div>
           {f.pattern && PATTERN[f.pattern] ? <p className="fcell-note">{PATTERN[f.pattern]}</p> : null}
           {f.n_plp_in_gene && f.n_plp_in_gene >= 2 ? (
-            <p className="fcell-note">该基因中共有 {f.n_plp_in_gene} 个致病/可能致病变异，是否分处两份拷贝未确定。</p>
-          ) : null}
-        </div>
-
-        <div className="fcell">
-          <div className="label">
-            遗传方式（<Term k="dominant">显性</Term> / <Term k="recessive">隐性</Term>）
-          </div>
-          <div className="fcell-main">{mois.length ? mois.map(moiLabel).join("、") : <span className="unknown-text">没有策展的遗传方式</span>}</div>
-          {f.moi_source ? <p className="fcell-note">来源：{MOI_SOURCE[f.moi_source] ?? f.moi_source}</p> : null}
-          {f.in_acmg_sf ? (
             <p className="fcell-note">
-              <Pill tone="info" title={f.acmg_conditions ?? undefined}>
-                ACMG SF v3.3 基因
-              </Pill>{" "}
-              {f.acmg_rule_met ? "基因型符合报告规则" : "基因型未达到报告规则"}
-              {f.acmg_conditions ? `（${f.acmg_conditions}）` : ""}
+              {t(
+                <>该基因中共有 {f.n_plp_in_gene} 个致病/可能致病变异，是否分处两份拷贝未确定。</>,
+                <>
+                  This gene has {f.n_plp_in_gene} pathogenic/likely pathogenic variants in all; whether they sit one on each
+                  copy has not been determined.
+                </>,
+              )}
             </p>
           ) : null}
         </div>
 
         <div className="fcell">
           <div className="label">
-            <Term k="frequency">人群频率</Term>
+            {t(
+              <>
+                遗传方式（<Term k="dominant">显性</Term> / <Term k="recessive">隐性</Term>）
+              </>,
+              <>
+                Inheritance (<Term k="dominant">dominant</Term> / <Term k="recessive">recessive</Term>)
+              </>,
+            )}
+          </div>
+          <div className="fcell-main">
+            {mois.length ? mois.map(moiLabel).join(t("、", ", ")) : <span className="unknown-text">{t("没有策展的遗传方式", "No curated inheritance mode")}</span>}
+          </div>
+          {f.moi_source ? (
+            <p className="fcell-note">{t(<>来源：{MOI_SOURCE[f.moi_source] ?? f.moi_source}</>, <>Source: {MOI_SOURCE[f.moi_source] ?? f.moi_source}</>)}</p>
+          ) : null}
+          {f.in_acmg_sf ? (
+            <p className="fcell-note">
+              <Pill tone="info" title={f.acmg_conditions ?? undefined}>
+                {t("ACMG SF v3.3 基因", "ACMG SF v3.3 gene")}
+              </Pill>{" "}
+              {f.acmg_rule_met
+                ? t("基因型符合报告规则", "The genotype meets the reporting rule")
+                : t("基因型未达到报告规则", "The genotype does not meet the reporting rule")}
+              {f.acmg_conditions ? t(`（${f.acmg_conditions}）`, ` (${f.acmg_conditions})`) : ""}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="fcell">
+          <div className="label">
+            <Term k="frequency">{t("人群频率", "Population frequency")}</Term>
           </div>
           <div className="fcell-main">
             <AfValue value={f.af_max} />
-            {f.common ? <Pill tone="neutral">常见（&gt;1%）</Pill> : null}
-            {f.low_penetrance ? <Pill tone="neutral">低外显</Pill> : null}
+            {f.common ? <Pill tone="neutral">{t("常见", "Common")}</Pill> : null}
+            {f.low_penetrance ? <Pill tone="neutral">{t("低外显", "Low penetrance")}</Pill> : null}
           </div>
-          <p className="fcell-note">分级所用的最高频率。</p>
+          <p className="fcell-note">{t("分级所用的最高频率。", "The highest frequency, used for the level.")}</p>
           {hasDetailFreq ? (
             <ul className="freq-mini">
               {freqs.map(([label, v]) => (
@@ -750,13 +947,13 @@ function FindingCard({ f }: { f: Finding }) {
 
       {f.clnsigconf ? (
         <div className="finding-block">
-          <div className="label">ClinVar 提交者意见</div>
+          <div className="label">{t("ClinVar 提交者意见", "ClinVar submitters' views")}</div>
           <ConflictBar raw={f.clnsigconf} />
         </div>
       ) : null}
 
       <div className="finding-block">
-        <div className="label">为什么在这一级</div>
+        <div className="label">{t("为什么在这一级", "Why it is at this level")}</div>
         {reasons.length ? (
           <ul className="reasons">
             {reasons.map((r, i) => (
@@ -766,7 +963,7 @@ function FindingCard({ f }: { f: Finding }) {
             ))}
           </ul>
         ) : (
-          <p className="muted">（未记录具体原因）</p>
+          <p className="muted">{t("（未记录具体原因）", "(no specific reason recorded)")}</p>
         )}
       </div>
 
@@ -774,14 +971,27 @@ function FindingCard({ f }: { f: Finding }) {
         <p className="callout callout-act">
           <Icon name="act" />
           <span>
-            <strong>下一步：</strong>带上基因、变异和 rsID 去咨询医生或遗传咨询师；在采取任何措施之前，请临床实验室用独立方法复核这个变异。
+            {t(
+              <>
+                <strong>下一步：</strong>带上基因、变异和 rsID 去咨询医生或遗传咨询师；在采取任何措施之前，请临床实验室用独立方法复核这个变异。
+              </>,
+              <>
+                <strong>Next step:</strong> take the gene, the variant and the rsID to a doctor or a genetic counsellor; before
+                taking any action, have a clinical laboratory confirm this variant with an independent method.
+              </>,
+            )}
           </span>
         </p>
       ) : null}
       {f.tier === "carrier" ? (
         <p className="callout callout-carrier">
           <Icon name="carrier" />
-          <span>与生育相关：如有生育计划，可以考虑让伴侣检测同一基因；结果需经临床实验室确认。</span>
+          <span>
+            {t(
+              "与生育相关：如有生育计划，可以考虑让伴侣检测同一基因；结果需经临床实验室确认。",
+              "Matters for having children: if you plan to have children, you could consider having your partner tested for the same gene; the result needs to be confirmed by a clinical laboratory.",
+            )}
+          </span>
         </p>
       ) : null}
 
@@ -789,7 +999,7 @@ function FindingCard({ f }: { f: Finding }) {
         <div className="finding-quality">
           <span className={f.trusted_call ? "qual-badge qual-ok" : "qual-badge qual-bad"}>
             <Icon name={f.trusted_call ? "equal" : "unknown"} size={14} />
-            {f.trusted_call ? "检测质量达标" : "检测质量待确认"}
+            {f.trusted_call ? t("检测质量达标", "Call quality met") : t("检测质量待确认", "Call quality to be confirmed")}
           </span>
           <QualityLine q={f} />
         </div>
@@ -800,7 +1010,7 @@ function FindingCard({ f }: { f: Finding }) {
             {f.dna_change && !/^\d+[ACGTN]+>[ACGTN]+$/.test(f.dna_change) ? ` · ${f.dna_change}` : ""}
           </span>
           <span className="links">
-            <SLink to={`/variant?chrom=${f.chrom}&pos=${f.pos}&ref=${f.ref}&alt=${f.alt}`}>位点查询</SLink>
+            <SLink to={`/variant?chrom=${f.chrom}&pos=${f.pos}&ref=${f.ref}&alt=${f.alt}`}>{t("位点查询", "Site lookup")}</SLink>
             <VariantLinks v={f} />
           </span>
         </div>

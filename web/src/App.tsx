@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { ErrorState, Loading } from "./components/ui";
+import { t } from "./lib/i18n";
 import { SampleProvider, useSample } from "./lib/sample";
 import { Report } from "./pages/Report";
 
@@ -24,8 +25,8 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 
 function Pages() {
   const { meta, sample } = useSample();
-  if (meta.error) return <ErrorState error={meta.error} onRetry={meta.reload} title="无法读取样本列表" />;
-  if (!sample) return <Loading label="正在读取样本…" />;
+  if (meta.error) return <ErrorState error={meta.error} onRetry={meta.reload} title={t("无法读取样本列表", "Could not read the sample list")} />;
+  if (!sample) return <Loading label={t("正在读取样本…", "Reading the samples…")} />;
   return (
     <Suspense fallback={<Loading />}>
       <Routes>

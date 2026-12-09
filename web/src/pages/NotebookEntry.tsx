@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import Markdown from "../components/Markdown";
 import { Empty, ErrorState, Loading, PageHeader, Pill } from "../components/ui";
 import { asList } from "../lib/format";
+import { t } from "../lib/i18n";
 import { CONFIDENCE } from "../lib/labels";
 import { SLink, useSample } from "../lib/sample";
 
@@ -19,10 +20,17 @@ export default function NotebookEntry() {
   if (error?.status === 404)
     return (
       <div className="page">
-        <PageHeader title="找不到这条记录" />
-        <Empty title={`没有名为 “${slug}” 的笔记`}>
+        <PageHeader title={t("找不到这条记录", "Entry not found")} />
+        <Empty title={t(`没有名为 “${slug}” 的笔记`, `There is no note named "${slug}"`)}>
           <p>
-            返回<SLink to="/notebook">已回答的问题</SLink>列表。
+            {t(
+              <>
+                返回<SLink to="/notebook">已回答的问题</SLink>列表。
+              </>,
+              <>
+                Back to the list of <SLink to="/notebook">Answered questions</SLink>.
+              </>,
+            )}
           </p>
         </Empty>
       </div>
@@ -41,19 +49,19 @@ export default function NotebookEntry() {
   return (
     <div className="page page-narrow">
       <p className="crumbs">
-        <SLink to="/notebook">已回答的问题</SLink> <Icon name="chevron" size={12} /> <span className="muted">{data.date}</span>
+        <SLink to="/notebook">{t("已回答的问题", "Answered questions")}</SLink> <Icon name="chevron" size={12} /> <span className="muted">{data.date}</span>
       </p>
-      <PageHeader title={data.title ?? data.slug} lead={data.question ? `问题：${String(data.question)}` : undefined} />
+      <PageHeader title={data.title ?? data.slug} lead={data.question ? t(`问题：${String(data.question)}`, `Question: ${String(data.question)}`) : undefined} />
       <dl className="nb-meta card">
         {data.date ? (
           <div>
-            <dt>日期</dt>
+            <dt>{t("日期", "Date")}</dt>
             <dd>{data.date}</dd>
           </div>
         ) : null}
         {data.confidence ? (
           <div>
-            <dt>可信度</dt>
+            <dt>{t("可信度", "Confidence")}</dt>
             <dd>
               <Pill tone="neutral">{CONFIDENCE[String(data.confidence).toLowerCase()] ?? String(data.confidence)}</Pill>
             </dd>
@@ -61,7 +69,7 @@ export default function NotebookEntry() {
         ) : null}
         {samples.length ? (
           <div>
-            <dt>样本</dt>
+            <dt>{t("样本", "Samples")}</dt>
             <dd>
               {samples.map((s) => (
                 <SLink key={s} to={`/?s=${encodeURIComponent(s)}`} className="tag">
@@ -73,7 +81,7 @@ export default function NotebookEntry() {
         ) : null}
         {genes.length ? (
           <div>
-            <dt>基因</dt>
+            <dt>{t("基因", "Genes")}</dt>
             <dd>
               {genes.map((g) => (
                 <SLink key={g} to={`/gene/${encodeURIComponent(g)}?s=${noteSample ?? ""}`} className="tag mono">
@@ -85,7 +93,7 @@ export default function NotebookEntry() {
         ) : null}
         {variants.length ? (
           <div>
-            <dt>位点</dt>
+            <dt>{t("位点", "Sites")}</dt>
             <dd>
               {variants.map((v) =>
                 /^rs\d+$/i.test(v) ? (
@@ -103,7 +111,7 @@ export default function NotebookEntry() {
         ) : null}
         {sources.length ? (
           <div className="nb-meta-wide">
-            <dt>来源</dt>
+            <dt>{t("来源", "Sources")}</dt>
             <dd>
               <ul className="plain-list">
                 {sources.map((s) => (
@@ -116,7 +124,7 @@ export default function NotebookEntry() {
         {extra.map(([k, v]) => (
           <div key={k}>
             <dt className="mono">{k}</dt>
-            <dd>{Array.isArray(v) ? v.join("、") : typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
+            <dd>{Array.isArray(v) ? v.join(t("、", ", ")) : typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
           </div>
         ))}
       </dl>

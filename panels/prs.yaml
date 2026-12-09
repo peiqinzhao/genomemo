@@ -11,10 +11,25 @@
 #   evaluation.unit_note  where "per standard deviation" was confirmed: the paper's full text
 #                         (PubMed Central) or abstract, quoted briefly. "not confirmed" means the
 #                         catalog gives the metric without a unit and the paper could not be read.
+#   evaluation.caveat_zh  a sentence for the reader on what about the study makes its number read too
+#                         large or the score too useful (how controls were chosen, how the disease was
+#                         recorded, how little the score adds); shown right after the effect size. Checked
+#                         at the paper; the same fact is kept under unconfirmed with where it was read.
+#   evaluation.catalog_column  "Beta" where the catalog lists the paper's per-SD odds ratio in its
+#                         Beta column instead of the OR column (the paper's table says it is an OR);
+#                         the catalog then gives no confidence interval: ci is the paper's, marked
+#                         ci_source: paper, and unit_note quotes it.
 #   context               lifetime risk by score group from the validation paper itself, only
 #                         where the abstract or methods state it; otherwise absent, and absolute
 #                         risk is not given.
 #   unconfirmed           anything that could not be checked at the source.
+#
+# Other fields
+#   group                 where the page and the report show the score: cardiometabolic | cancer | other,
+#                         and check for the pipeline check (height). Scores are listed group by group.
+#   measurement_zh        for something a routine check measures directly (blood pressure, body weight, blood
+#                         lipids, bone density): what to measure. Every placed result of such a score says that
+#                         the measurement is the answer and the score only an inherited tendency (prs/plain.py).
 #
 # Evidence grade of the population-level evidence in East Asians (not of any one person's result):
 #   strong    evaluated in East Asians independent of the score's training data, >= 1,000 cases
@@ -29,7 +44,7 @@
 # reading one's own genome is not research). Sex-specific scores apply to that sex only.
 
 schema: 1
-version: "2026.12.05"
+version: "2026.12.08"
 catalog_release: "2026-12"
 
 scores:
@@ -38,6 +53,7 @@ scores:
     pgs_name: metaPRS_CAD
     trait_en: Coronary artery disease
     trait_zh: 冠心病
+    group: cardiometabolic
     kind: disease
     sex: any
     n_variants: 540
@@ -83,6 +99,7 @@ scores:
     pgs_name: PRScsx_T2D
     trait_en: Type 2 diabetes
     trait_zh: 2 型糖尿病
+    group: cardiometabolic
     kind: disease
     sex: any
     n_variants: 1259754
@@ -120,6 +137,7 @@ scores:
     pgs_name: metaPRS_Stroke
     trait_en: Stroke
     trait_zh: 脑卒中（中风）
+    group: cardiometabolic
     kind: disease
     sex: any
     n_variants: 534
@@ -165,6 +183,7 @@ scores:
     pgs_name: AF-PRS
     trait_en: Atrial fibrillation
     trait_zh: 心房颤动（房颤）
+    group: cardiometabolic
     kind: disease
     sex: any
     n_variants: 4520
@@ -199,11 +218,98 @@ scores:
       - "No confidence interval for the OR in the catalog."
       - "Japanese, not Chinese, evaluation population."
 
+  - key: hypertension
+    pgs_id: PGS005144
+    pgs_name: Hypertension (PRS-CS; EAS)
+    trait_en: Hypertension
+    trait_zh: 高血压
+    group: cardiometabolic
+    kind: disease
+    sex: any
+    n_variants: 908466
+    why: >-
+      Genome-wide score from a BioBank Japan GWAS (145,505 people) made with PRS-CS auto, which takes no
+      parameter from the evaluation data; tested in 37,185 Koreans of the HEXA cohort, which none of the GWAS
+      used. The same paper's cross-population CT-SLEB score had a larger OR, but its parameters were optimised
+      and the paper does not say on which data, so the untuned score is used.
+    measurement_zh: 血压
+    publication: {first_author: Jung HU, year: 2025, journal: Commun Biol, pmid: 40045046, doi: 10.1038/s42003-025-07767-9}
+    development:
+      method: PRS-CS (auto)
+      gwas_ancestry: East Asian 100%
+      training: none (weights from a BioBank Japan GWAS)
+    evaluation:
+      ppm: PPM022364
+      pss: PSS011921
+      cohorts: HEXA (Health Examinees study)
+      population: Koreans
+      population_zh: 韩国人
+      design: case-control within a cohort
+      design_zh: 队列内的病例对照
+      n: 37185
+      cases: 17073
+      metric: OR
+      estimate: 1.71
+      ci: [1.67, 1.75]
+      per_sd: true
+      catalog_column: Beta
+      ci_source: paper
+      unit_note: "paper, Table 2: perSD OR 1.71 (95% CI 1.67-1.75), 'Odds ratio per 1 SD PRS'"
+      caveat_zh: 这项研究的对照只取了血压低于 120/80 的人，介于两者之间的人没有计入，所以这个倍数比放到整个人群里要偏大。
+      covariates: age, sex
+      independent: true
+    evidence: strong
+    unconfirmed:
+      - "Controls had blood pressure below 120/80 mmHg (paper, Methods); people between that and hypertension were left out, which makes the OR larger than across the whole population."
+      - "The confidence interval is the paper's (Table 2); the catalog gives none."
+
+  - key: obesity
+    pgs_id: PGS005145
+    pgs_name: Obesity (PRS-CS; EAS)
+    trait_en: Obesity (BMI 25 or more)
+    trait_zh: 肥胖（BMI 25 及以上）
+    group: cardiometabolic
+    kind: disease
+    sex: any
+    n_variants: 908466
+    why: >-
+      Genome-wide score from a BioBank Japan GWAS (163,835 people) made with PRS-CS auto; tested in 58,688
+      Koreans of the HEXA cohort, which none of the GWAS used. Obesity was a body-mass index of 25 or more.
+    measurement_zh: 体重和身高（算出 BMI）
+    publication: {first_author: Jung HU, year: 2025, journal: Commun Biol, pmid: 40045046, doi: 10.1038/s42003-025-07767-9}
+    development:
+      method: PRS-CS (auto)
+      gwas_ancestry: East Asian 100%
+      training: none (weights from a BioBank Japan GWAS)
+    evaluation:
+      ppm: PPM022365
+      pss: PSS011928
+      cohorts: HEXA (Health Examinees study)
+      population: Koreans
+      population_zh: 韩国人
+      design: cross-sectional, within a cohort
+      design_zh: 队列内的横断面比较
+      n: 58688
+      cases: 18895
+      metric: OR
+      estimate: 1.61
+      ci: [1.58, 1.64]
+      per_sd: true
+      catalog_column: Beta
+      ci_source: paper
+      unit_note: "paper, Table 2: perSD OR 1.61 (95% CI 1.58-1.64), 'Odds ratio per 1 SD PRS'"
+      covariates: age, sex
+      independent: true
+    evidence: strong
+    unconfirmed:
+      - "The confidence interval is the paper's (Table 2); the catalog gives none."
+
   - key: breast
     pgs_id: PGS000344
     pgs_name: PRS287_BC
     trait_en: Breast cancer
     trait_zh: 乳腺癌
+    group: cancer
     kind: disease
     sex: female
     n_variants: 287
@@ -241,6 +347,7 @@ scores:
     pgs_name: PRS-PC
     trait_en: Prostate cancer
     trait_zh: 前列腺癌
+    group: cancer
     kind: disease
     sex: male
     n_variants: 157
@@ -280,6 +387,7 @@ scores:
     pgs_name: PRS-CRC
     trait_en: Colorectal cancer
     trait_zh: 结直肠癌
+    group: cancer
     kind: disease
     sex: any
     n_variants: 11462
@@ -312,13 +420,306 @@ scores:
       independent: true
     evidence: moderate
     unconfirmed:
-      - "Whether any CKB participants were in the colorectal GWAS was not checked."
+      - "The paper's Table 2 gives 95% CI 1.44-1.66; the catalog's lower bound is 1.43."
+
+  - key: gastric
+    pgs_id: PGS005161
+    pgs_name: PRS-GC
+    trait_en: Stomach cancer
+    trait_zh: 胃癌
+    group: cancer
+    kind: disease
+    sex: any
+    n_variants: 12
+    why: >-
+      12 genome-wide significant SNPs from a Chinese stomach cancer GWAS, evaluated prospectively in 100,219
+      participants of the China Kadoorie Biobank, which the paper says none of the GWAS included; fewer than
+      1,000 cases.
+    publication: {first_author: Zhu M, year: 2025, journal: PLoS Med, pmid: 40019942, doi: 10.1371/journal.pmed.1004534}
+    development:
+      method: genome-wide significant SNPs (P < 5e-8, LD-pruned)
+      gwas_ancestry: East Asian 100%
+      training: none (weights from published GWAS)
+    evaluation:
+      ppm: PPM022398
+      pss: PSS011938
+      cohorts: China Kadoorie Biobank
+      population: Chinese
+      population_zh: 中国人
+      design: prospective cohort
+      design_zh: 前瞻性队列
+      n: 100219
+      cases: 745
+      follow_up: median 11.3 years
+      metric: HR
+      estimate: 1.27
+      ci: [1.18, 1.38]
+      per_sd: true
+      unit_note: "paper, Table 2: 'HR per s.d. (95% CI)' 1.27 (1.18-1.37)"
+      covariates: age, sex, region, top 10 PCs
+      discrimination: {metric: C-index, value: 0.572, ci: null}
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "745 cases."
+      - "The paper's Table 2 gives 95% CI 1.18-1.37; the catalog's upper bound is 1.38."
+
+  - key: oesophageal
+    pgs_id: PGS005160
+    pgs_name: PRS-ESC
+    trait_en: Oesophageal cancer
+    trait_zh: 食管癌
+    group: cancer
+    kind: disease
+    sex: any
+    n_variants: 11
+    why: >-
+      11 genome-wide significant SNPs from a Chinese oesophageal cancer GWAS, evaluated prospectively in
+      100,219 participants of the China Kadoorie Biobank, which the paper says none of the GWAS included; fewer
+      than 1,000 cases.
+    publication: {first_author: Zhu M, year: 2025, journal: PLoS Med, pmid: 40019942, doi: 10.1371/journal.pmed.1004534}
+    development:
+      method: genome-wide significant SNPs (P < 5e-8, LD-pruned)
+      gwas_ancestry: East Asian 100%
+      training: none (weights from published GWAS)
+    evaluation:
+      ppm: PPM022397
+      pss: PSS011937
+      cohorts: China Kadoorie Biobank
+      population: Chinese
+      population_zh: 中国人
+      design: prospective cohort
+      design_zh: 前瞻性队列
+      n: 100219
+      cases: 499
+      follow_up: median 11.3 years
+      metric: HR
+      estimate: 1.26
+      ci: [1.16, 1.38]
+      per_sd: true
+      unit_note: "paper, Table 2: 'HR per s.d. (95% CI)' 1.28 (1.17-1.39); the catalog's 1.26 (1.16-1.38) is shown"
+      covariates: age, sex, region, top 10 PCs
+      discrimination: {metric: C-index, value: 0.559, ci: null}
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "499 cases."
+      - "The paper's Table 2 gives HR 1.28 (1.17-1.39); the catalog has 1.26 (1.16-1.38). The panel follows the catalog."
+
+  - key: cervical
+    pgs_id: PGS005165
+    pgs_name: PRS-CC
+    trait_en: Cervical cancer
+    trait_zh: 宫颈癌
+    group: cancer
+    kind: disease
+    sex: female
+    n_variants: 15
+    why: >-
+      15 genome-wide significant SNPs from East Asian cervical cancer GWAS (BioBank Japan and Chinese studies),
+      evaluated prospectively in 57,359 women of the China Kadoorie Biobank, which the paper says none of the
+      GWAS included; few cases.
+    publication: {first_author: Zhu M, year: 2025, journal: PLoS Med, pmid: 40019942, doi: 10.1371/journal.pmed.1004534}
+    development:
+      method: genome-wide significant SNPs (P < 5e-8, LD-pruned)
+      gwas_ancestry: East Asian 100%
+      training: none (weights from published GWAS)
+    evaluation:
+      ppm: PPM022403
+      pss: PSS011943
+      cohorts: China Kadoorie Biobank
+      population: Chinese women
+      population_zh: 中国女性
+      design: prospective cohort
+      design_zh: 前瞻性队列
+      n: 57359
+      cases: 237
+      follow_up: median 11.3 years
+      metric: HR
+      estimate: 1.20
+      ci: [1.06, 1.36]
+      per_sd: true
+      unit_note: "paper, Table 2: 'HR per s.d. (95% CI)' 1.20 (1.06-1.36)"
+      covariates: age, region, top 10 PCs
+      discrimination: {metric: C-index, value: 0.566, ci: null}
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "Only 237 cases."
+
+  - key: ovarian
+    pgs_id: PGS002250
+    pgs_name: PRS_S4
+    trait_en: Ovarian cancer (epithelial)
+    trait_zh: 卵巢癌（上皮性）
+    group: cancer
+    kind: disease
+    sex: female
+    n_variants: 27240
+    why: >-
+      Developed in women of European ancestry of the Ovarian Cancer Association Consortium (OCAC); tested in
+      7,669 OCAC women of East Asian ancestry (2,841 cases), who were not in the development data.
+    publication: {first_author: Dareng EO, year: 2022, journal: Eur J Hum Genet, pmid: 35027648, doi: 10.1038/s41431-021-00987-7}
+    development:
+      method: S4 (select and shrink for summary statistics)
+      gwas_ancestry: European 100%
+      training: 54,990 OCAC women of European ancestry
+    evaluation:
+      ppm: PPM016272
+      pss: PSS010090
+      cohorts: OCAC (OncoArray)
+      population: women of East Asian ancestry (studies in China, Japan, Korea, Malaysia and elsewhere)
+      population_zh: 东亚血统的女性（来自中国、日本、韩国、马来西亚等地的研究）
+      design: case-control study
+      design_zh: 病例对照
+      n: 7669
+      cases: 2841
+      metric: OR
+      estimate: 1.14
+      ci: [1.08, 1.19]
+      per_sd: true
+      unit_note: "paper, Table 4: OR per unit standard deviation 1.14 (1.08-1.19), select and shrink (OCAC), East Asian ancestries"
+      covariates: none stated (scores mean-centred within each ancestry group)
+      discrimination: {metric: AUROC, value: 0.538, ci: null}
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "Mixed Asian sample: women with more than 80% Asian ancestry from studies in China, Japan, Korea and Malaysia and Asian women in the US, Europe and Australia."
+      - "The outcome was non-mucinous invasive epithelial ovarian cancer."
+
+  - key: osteoporosis
+    pgs_id: PGS005155
+    pgs_name: Osteoporosis (PRS-CSx; EAS+EUR)
+    trait_en: Osteoporosis
+    trait_zh: 骨质疏松
+    group: other
+    kind: disease
+    sex: any
+    n_variants: 908465
+    why: >-
+      PRS-CSx score from BioBank Japan and UK Biobank GWAS, whose parameters the paper says were learnt from the
+      GWAS without tuning; tested in 58,611 Koreans of the HEXA cohort, which none of the GWAS used. It barely
+      adds to age and sex.
+    measurement_zh: 骨密度
+    publication: {first_author: Jung HU, year: 2025, journal: Commun Biol, pmid: 40045046, doi: 10.1038/s42003-025-07767-9}
+    development:
+      method: PRS-CSx (auto)
+      gwas_ancestry: European 71.9%, East Asian 28.1%
+      training: none (weights from BioBank Japan and UK Biobank GWAS)
+    evaluation:
+      ppm: PPM022375
+      pss: PSS011922
+      cohorts: HEXA (Health Examinees study)
+      population: Koreans
+      population_zh: 韩国人
+      design: cross-sectional, within a cohort
+      design_zh: 队列内的横断面比较
+      n: 58611
+      cases: 3074
+      metric: OR
+      estimate: 1.14
+      ci: [1.10, 1.19]
+      per_sd: true
+      catalog_column: Beta
+      ci_source: paper
+      unit_note: "paper, Table 3: perSD OR 1.14 (95% CI 1.10-1.19), 'Odds ratio per 1 SD PRS'"
+      caveat_zh: 这项研究里的骨质疏松是本人报告的诊断、用药或治疗，不是骨密度测量；在年龄和性别之外，加上这个评分几乎没有让预测更准（AUC 从 82.25% 到 82.33%）。
+      covariates: age, sex
+      independent: true
+    evidence: strong
+    unconfirmed:
+      - "The confidence interval is the paper's (Table 3); the catalog gives none."
+      - "Osteoporosis was a reported diagnosis, medicine or treatment, not a bone-density measurement."
+      - "Adding the score to age and sex raised the AUC from 82.25% to 82.33% (paper, Table 3)."
+
+  - key: asthma
+    pgs_id: PGS005148
+    pgs_name: Asthma (PRS-CSx; EAS+EUR)
+    trait_en: Asthma
+    trait_zh: 哮喘
+    group: other
+    kind: disease
+    sex: any
+    n_variants: 792583
+    why: >-
+      PRS-CSx score from the East Asian and European GWAS of the Global Biobank Meta-analysis Initiative, whose
+      parameters the paper says were learnt without tuning; tested in 58,621 Koreans of the HEXA cohort, which
+      none of the GWAS used; fewer than 1,000 cases.
+    publication: {first_author: Jung HU, year: 2025, journal: Commun Biol, pmid: 40045046, doi: 10.1038/s42003-025-07767-9}
+    development:
+      method: PRS-CSx (auto)
+      gwas_ancestry: European 80.1%, East Asian 19.9%
+      training: none (weights from GBMI GWAS)
+    evaluation:
+      ppm: PPM022368
+      pss: PSS011924
+      cohorts: HEXA (Health Examinees study)
+      population: Koreans
+      population_zh: 韩国人
+      design: cross-sectional, within a cohort
+      design_zh: 队列内的横断面比较
+      n: 58621
+      cases: 977
+      metric: OR
+      estimate: 1.31
+      ci: [1.23, 1.40]
+      per_sd: true
+      catalog_column: Beta
+      ci_source: paper
+      unit_note: "paper, Table 3: perSD OR 1.31 (95% CI 1.23-1.40), 'Odds ratio per 1 SD PRS'"
+      covariates: age, sex
+      independent: true
+    evidence: moderate
+    unconfirmed:
+      - "977 cases."
+      - "The confidence interval is the paper's (Table 3); the catalog gives none."
+
+  - key: gallstones
+    pgs_id: PGS005150
+    pgs_name: Cholelithiasis (PRS-CSx; EAS+EUR)
+    trait_en: Gallstones
+    trait_zh: 胆结石
+    group: other
+    kind: disease
+    sex: any
+    n_variants: 908465
+    why: >-
+      PRS-CSx score from BioBank Japan and UK Biobank GWAS, whose parameters the paper says were learnt without
+      tuning; tested in 58,628 Koreans of the HEXA cohort, which none of the GWAS used.
+    publication: {first_author: Jung HU, year: 2025, journal: Commun Biol, pmid: 40045046, doi: 10.1038/s42003-025-07767-9}
+    development:
+      method: PRS-CSx (auto)
+      gwas_ancestry: European 72%, East Asian 28%
+      training: none (weights from BioBank Japan and UK Biobank GWAS)
+    evaluation:
+      ppm: PPM022370
+      pss: PSS011920
+      cohorts: HEXA (Health Examinees study)
+      population: Koreans
+      population_zh: 韩国人
+      design: cross-sectional, within a cohort
+      design_zh: 队列内的横断面比较
+      n: 58628
+      cases: 1784
+      metric: OR
+      estimate: 1.19
+      ci: [1.14, 1.25]
+      per_sd: true
+      catalog_column: Beta
+      ci_source: paper
+      unit_note: "paper, Table 3: perSD OR 1.19 (95% CI 1.14-1.25), 'Odds ratio per 1 SD PRS'"
+      covariates: age, sex
+      independent: true
+    evidence: strong
+    unconfirmed:
+      - "The confidence interval is the paper's (Table 3); the catalog gives none."
 
   - key: height
     pgs_id: PGS002802
     pgs_name: GIANT_HEIGHT_YENGO_2022_PGS_WEIGHTS_ALL
     trait_en: Height
     trait_zh: 身高（检验用）
+    group: check
     kind: quantitative
     sex: any
     n_variants: 1103042

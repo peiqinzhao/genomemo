@@ -3,6 +3,9 @@
 validate_panel  every REF equals the GRCh38 FASTA, every site is already normalised, every
                 rsID resolves (genomemo.rsid.resolve) to the stored allele; palindromic
                 SNVs (A/T, C/G) are listed for manual attention.
+english_findings  the English file panels/en/traits.yaml against the Chinese one: every line of
+                `i18n.panel_problems`, and every value that is not text but differs from the Chinese
+                file, is a failure; without the file, one info line.
 trio_check      on a parent-child trio, the child's genotype at every panel site must be
                 made of one allele from each parent (X in a son: the mother's allele).
 """
@@ -19,6 +22,7 @@ import duckdb
 
 from ..config import REF_FASTA, get_sample
 from ..genotype import Site, genotype_sites
+from ..i18n import english_path, panel_problems
 from ..rsid import normalise, resolve
 from .evaluate import SiteCall, evaluate_rule, site_call
 from .panel import Panel, PanelSite
@@ -61,6 +65,23 @@ def reference_bases(sites: list[PanelSite]) -> dict[tuple[str, int, int], str]:
 
 def is_palindromic(site: PanelSite) -> bool:
     return len(site.ref) == 1 and len(site.alt) == 1 and {site.ref, site.alt} in PALINDROMIC
+
+
+def english_findings(path: Path) -> list[Finding]:
+    """The English panel file next to `path` (panels/en/<name>.yaml): one failure per problem, or one info line
+    when there is no such file (then English readers see the Chinese text)."""
+    import yaml
+
+    path = Path(path)
+    en = english_path(path)
+    where = f"{en.parent.name}/{en.name}"
+    if not en.exists():
+        return [Finding("info", "", "", "english", f"{where} does not exist: English readers see the Chinese text")]
+    try:
+        problems = panel_problems(path)  # what is missing, and any value that is not text but differs
+    except yaml.YAMLError as e:
+        return [Finding("fail", "", "", "english", f"{where}: {e}")]
+    return [Finding("fail", "", "", "english", f"{where}: {p}") for p in problems]
 
 
 def validate_panel(

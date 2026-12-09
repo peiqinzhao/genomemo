@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import * as fmt from "../lib/format";
+import { t } from "../lib/i18n";
 
 // Small, dependency-free figures. Every figure has a text equivalent (legend, labels, or a table).
 
@@ -18,7 +19,14 @@ export function SegmentedBar({ segments, total, label, unit = "" }: { segments: 
   const visible = segments.filter((s) => s.value > 0);
   return (
     <figure className="segbar">
-      <div className="segbar-track" role="img" aria-label={`${label}：${segments.map((s) => `${s.label} ${fmt.int(s.value)}${unit}（${fmt.pct(s.value, sum)}）`).join("，")}`}>
+      <div
+        className="segbar-track"
+        role="img"
+        aria-label={t(
+          `${label}：${segments.map((s) => `${s.label} ${fmt.int(s.value)}${unit}（${fmt.pct(s.value, sum)}）`).join("，")}`,
+          `${label}: ${segments.map((s) => `${s.label} ${fmt.int(s.value)}${unit} (${fmt.pct(s.value, sum)})`).join(", ")}`,
+        )}
+      >
         {visible.map((s) => {
           const share = s.value / sum;
           return (
@@ -26,7 +34,10 @@ export function SegmentedBar({ segments, total, label, unit = "" }: { segments: 
               key={s.key}
               className={`segbar-part ${s.className}`}
               style={{ flexGrow: s.value, flexBasis: 0 }}
-              title={`${s.label}：${fmt.int(s.value)}${unit}（${fmt.pct(s.value, sum)}）`}
+              title={t(
+                `${s.label}：${fmt.int(s.value)}${unit}（${fmt.pct(s.value, sum)}）`,
+                `${s.label}: ${fmt.int(s.value)}${unit} (${fmt.pct(s.value, sum)})`,
+              )}
             >
               {share >= 0.12 ? <span className="segbar-in">{fmt.pct(s.value, sum, share >= 0.995 ? 0 : 1)}</span> : null}
             </div>
@@ -54,17 +65,26 @@ export function SegmentedBar({ segments, total, label, unit = "" }: { segments: 
 export function CoverageMeter({ part, whole, partLabel, restLabel, format = fmt.int }: { part: number; whole: number; partLabel: string; restLabel: string; format?: (n: number) => string }) {
   const share = whole ? Math.max(0, Math.min(1, part / whole)) : 0;
   return (
-    <div className="meter" role="img" aria-label={`${partLabel} ${format(part)}，占 ${fmt.pct(part, whole)}；${restLabel} ${format(whole - part)}`}>
+    <div
+      className="meter"
+      role="img"
+      aria-label={t(
+        `${partLabel} ${format(part)}，占 ${fmt.pct(part, whole)}；${restLabel} ${format(whole - part)}`,
+        `${partLabel} ${format(part)}, ${fmt.pct(part, whole)} of the whole; ${restLabel} ${format(whole - part)}`,
+      )}
+    >
       <div className="meter-track">
         <div className="meter-fill" style={{ width: `${share * 100}%` }} />
         <div className="meter-rest seg-unknown" style={{ width: `${(1 - share) * 100}%` }} />
       </div>
       <div className="meter-labels">
         <span>
-          <span className="legend-swatch meter-swatch" aria-hidden /> {partLabel} <strong>{format(part)}</strong>（{fmt.pct(part, whole)}）
+          <span className="legend-swatch meter-swatch" aria-hidden /> {partLabel} <strong>{format(part)}</strong>
+          {t(<>（{fmt.pct(part, whole)}）</>, <> ({fmt.pct(part, whole)})</>)}
         </span>
         <span>
-          <span className="legend-swatch seg-unknown" aria-hidden /> {restLabel} {format(whole - part)}（{fmt.pct(whole - part, whole)}）
+          <span className="legend-swatch seg-unknown" aria-hidden /> {restLabel} {format(whole - part)}
+          {t(<>（{fmt.pct(whole - part, whole)}）</>, <> ({fmt.pct(whole - part, whole)})</>)}
         </span>
       </div>
     </div>
@@ -84,15 +104,15 @@ function niceTicks(max: number): number[] {
   const pow = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= rough) ?? pow * 10;
   const ticks = [];
-  for (let t = 0; t <= max + step * 0.001; t += step) ticks.push(t);
+  for (let tick = 0; tick <= max + step * 0.001; tick += step) ticks.push(tick);
   if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
   return ticks;
 }
 
-function tickLabel(t: number): string {
-  if (t >= 1e6) return `${t / 1e6}M`;
-  if (t >= 1e3) return `${t / 1e3}K`;
-  return String(t);
+function tickLabel(tick: number): string {
+  if (tick >= 1e6) return `${tick / 1e6}M`;
+  if (tick >= 1e3) return `${tick / 1e3}K`;
+  return String(tick);
 }
 
 /** Single-series column chart. A null value is drawn as a hatched "no data" stub, never as zero. */
@@ -106,9 +126,9 @@ export function ColumnChart({ columns, label, height = 150 }: { columns: Column[
     <figure className="colchart" aria-label={label}>
       <div className="colchart-plot" style={{ height }}>
         <div className="colchart-grid" aria-hidden>
-          {ticks.map((t) => (
-            <div key={t} className="colchart-gridline" style={{ bottom: `${(t / top) * 100}%` }}>
-              <span>{tickLabel(t)}</span>
+          {ticks.map((tick) => (
+            <div key={tick} className="colchart-gridline" style={{ bottom: `${(tick / top) * 100}%` }}>
+              <span>{tickLabel(tick)}</span>
             </div>
           ))}
         </div>
@@ -121,7 +141,7 @@ export function ColumnChart({ columns, label, height = 150 }: { columns: Column[
               onMouseEnter={() => setActive(c.key)}
               onFocus={() => setActive(c.key)}
               onBlur={() => setActive(null)}
-              aria-label={typeof c.tip === "string" ? c.tip : `${c.label}: ${c.value === null ? "无数据" : fmt.int(c.value)}`}
+              aria-label={typeof c.tip === "string" ? c.tip : `${c.label}: ${c.value === null ? t("无数据", "no data") : fmt.int(c.value)}`}
             >
               {c.value === null ? (
                 <span className="colchart-bar colchart-nodata seg-unknown" style={{ height: "28%" }} />

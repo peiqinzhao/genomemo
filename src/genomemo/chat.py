@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 
 from . import tools
 from .config import DATA, NOTEBOOK, load_samples
+from .i18n import keep
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +98,8 @@ question may have been asked before.
 No images and no raw HTML.
 """
 
-NOTE_REQUEST = """\
+# written for the model, the same in both languages (it names the Chinese headings a Chinese note uses)
+NOTE_REQUEST = keep("""\
 Turn the answer you gave to the question quoted below into a notebook entry that can be read \
 later without this conversation. Use only what the tool results in this conversation support; \
 add no new claims. Write in the language the question was asked in.
@@ -122,7 +124,7 @@ with one line saying this is not a clinical test and needs confirmation in a cli
 
 Do not call any tool. Reply with one JSON object holding exactly these eight keys and nothing \
 else: no text before or after it.
-"""
+""")
 
 NOTE_SCHEMA: dict[str, Any] = {
     "type": "object",
