@@ -162,6 +162,18 @@ TABLE_NOTES = {
                     "out as a close relative of another founder (exclusion, relatives, kinship_max); filter on "
                     "in_reference to count the reference. No genotypes.",
     "ancestry_model": "Constants of the ancestry model (regional marks, PCA eigenvalues).",
+    "ancestry_groups": "The wider reference groups (`genomemo ancestry build-groups`, gnomAD's HGDP + 1000 Genomes "
+                       "callset): one row per group with its cluster, region, project, n_people and how often its own "
+                       "held-out people were placed back in it. Groups of one cluster cannot be told apart and are "
+                       "only ever reported together. Sample-independent.",
+    "ancestry_group_ref": "The people behind `ancestry_groups`: population, region, in_reference, exclusion "
+                          "(child_in_pedigree | close_relative | contamination | group_too_small | other_project), "
+                          "and where each reference person was placed when held out. No genotypes.",
+    "ancestry_group_match": "Per sample, `genomemo ancestry groups`: which cluster of the wider reference groups the "
+                            "genome is most similar to. status ok|unclear|too_few_sites|no_callable; cluster, "
+                            "groups_in_cluster, margin. Use the ancestry tool to read it with its limits: unclear and "
+                            "the other statuses mean cannot tell, and a group that is not in the reference cannot be "
+                            "recognised.",
     "prs": "Per sample, `genomemo prs run`: one row per polygenic score; status ok|too_few_sites|reference_mismatch|"
            "not_applicable|sex_unknown|no_callable, percentile and z among the reference people. Use the "
            "polygenic_scores tool to read it with the effect sizes and limits.",
@@ -1301,6 +1313,24 @@ ANCESTRY_NOTES = [
      "means no estimate was made: report it as cannot tell, not as a result."),
     "Y-chromosome and mitochondrial haplogroups are a separate analysis: the haplogroups tool.",
 ]
+GROUP_NOTES = [
+    ("`groups` is a fourth, separate answer (`genomemo ancestry groups`): which of a wider set of reference groups "
+     "the genome is most similar to, from gnomAD's HGDP + 1000 Genomes callset (78 groups, the same panel sites). "
+     "It adds some of China's minority groups and neighbouring populations that the five groups above do not hold."),
+    ("Report a cluster, never a single group: groups.cluster (with groups_in_cluster) is a set of reference groups "
+     "that this method cannot tell apart, and only the cluster is supported. Single-group accuracy is 74% held out "
+     "and is not reportable; the cluster is right for 96% of held-out reference people, 99% of those above the "
+     "margin the module needs. Those shares are optimistic (the same people defined the clusters); "
+     "groups.validation.known_answer is the test that shares nothing with the reference, so quote it first."),
+    ("Wording: 'genetically most similar to the reference people of <cluster> in this dataset', fairly sure at most. "
+     "Never 'you are <group>', never an ethnicity, a nationality, a share of ancestry or a place of origin. The "
+     "group names are the dataset's sampling labels."),
+    ("status unclear (two clusters too close), too_few_sites and no_callable all mean cannot tell. A group that is "
+     "not among the reference groups cannot be recognised: such a genome lands on the nearest group with nothing to "
+     "show it (people of 1000 Genomes KHV, a population the HGDP side lacks, split between three clusters and half "
+     "came out unclear). A genome that is a mixture at continental level lands on whichever single group is "
+     "nearest: a hint only."),
+]
 
 
 @_tool(
@@ -1313,23 +1343,50 @@ ANCESTRY_NOTES = [
     lingnan). `populations`, `regions` and `limits` say who the reference groups are and what the
     result cannot show; `validation` gives how often the method is right on reference people. Use
     for questions such as "where in China are my ancestors from". Returns available=false when the
-    reference has not been built or the sample not run. It cannot name a province. The paternal
-    and maternal lines are in the haplogroups tool.
+    reference has not been built or the sample not run. It cannot name a province. `groups` holds a
+    separate, wider comparison (HGDP + 1000 Genomes, 78 reference groups) which can name a cluster of
+    groups, not a single group; the notes say how to word it. The paternal and maternal lines are in
+    the haplogroups tool.
     """,
     {"sample": SAMPLE_PROP},
 )
 def ancestry(sample: str | None = None) -> dict[str, Any]:
+    from .ancestry.groups import summarise as groups_summarise
     from .ancestry.run import summarise
 
     s = _sample(sample)
     with _lake() as con:
         out = summarise(con, s)
+        groups = groups_summarise(con, s)
+        names = _group_names(con) if groups.get("available") else {}
+    if not groups.get("available"):
+        why = {"reference_missing": "The wider reference groups have not been built: `genomemo fetch hgdp_1kgp`, "
+                                    "`genomemo ancestry build-groups`. This is not a result.",
+               "not_run": f"Not run for {s}: `genomemo ancestry groups {s}`. This is not a result."}  # fmt: skip
+        groups = {"available": False, "reason": why.get(groups.get("reason"), groups.get("reason"))}
+    else:
+        groups.pop("clusters", None)  # the full list of reference groups is long; `reference_groups` holds the names
+        groups["reference_groups"] = names
     if not out["available"]:
         why = {"reference_missing": "The ancestry reference has not been built: `genomemo fetch 1000g`, `genomemo fetch wbbc`, "
                                     "`genomemo ancestry build`.",
                "not_run": f"Not run for {s}: `genomemo ancestry run {s}`."}  # fmt: skip
-        return {"sample": s, "available": False, "reason": why.get(out.get("reason"), out.get("reason"))}
-    out["notes"] = [*out.get("notes", []), *ANCESTRY_NOTES]
+        return {"sample": s, "available": False, "reason": why.get(out.get("reason"), out.get("reason")),
+                "groups": groups, "notes": GROUP_NOTES}  # fmt: skip
+    out["groups"] = groups
+    out["notes"] = [*out.get("notes", []), *ANCESTRY_NOTES, *GROUP_NOTES]
+    return out
+
+
+def _group_names(con) -> dict[str, list[str]]:
+    """The wider reference groups by region, as cluster names: which groups the comparison can recognise."""
+    from .ancestry.groups import GROUPS_TABLE
+
+    out: dict[str, list[str]] = {}
+    for region, cluster in con.execute(
+        f'SELECT region, cluster FROM "{GROUPS_TABLE}" GROUP BY region, cluster ORDER BY region, cluster'
+    ).fetchall():
+        out.setdefault(region, []).append(cluster)
     return out
 
 
@@ -1541,8 +1598,9 @@ PRS_NOTES = [
      "two principal components. It is a population tendency, not a prediction for one person: never say 'you will "
      "get X' or 'high risk' without the effect size and the population it was measured in."),
     ("Word every placed score as a hint. Quote result.percentile, then effect (HR or OR per standard deviation in "
-     "the named cohort, with its PPM id). Absolute risk only from `context` (lifetime risk by score fifth in the "
-     "validation study); without it, say that no absolute risk is given."),
+     "the named cohort, with its PPM id; for a level such as LDL cholesterol an R2, the share of differences "
+     "explained, with what effect.caveat_zh says it includes). Absolute risk only from `context` (lifetime risk by "
+     "score fifth in the validation study); without it, say that no absolute risk is given."),
     ("status too_few_sites, reference_mismatch, sex_unknown or no_callable = cannot tell: never 'average' or "
      "'normal'. not_applicable = a score for the other sex."),
     ("Common variants only: rare high-impact variants (BRCA1/2, LDLR, Lynch genes) are in clinical_findings, and a "
@@ -1558,7 +1616,7 @@ PRS_NOTES = [
     """
     Published polygenic scores (PGS Catalog, `genomemo prs run`) for one sample, in groups:
     cardiometabolic (coronary artery disease, type 2 diabetes, stroke, atrial fibrillation, hypertension,
-    obesity), cancer (breast and cervical (women), prostate (men), colorectal, stomach,
+    obesity, LDL cholesterol), cancer (breast and cervical (women), prostate (men), colorectal, stomach,
     oesophageal, ovarian (women)), other (osteoporosis, asthma, gallstones), and height as a
     plausibility check. Per score: status, the percentile and adjusted
     z among the reference people (1000 Genomes East Asians without close relatives among them, adjusted

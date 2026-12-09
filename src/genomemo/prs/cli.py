@@ -1,7 +1,7 @@
 """Polygenic scores: published scores from the PGS Catalog, placed against matched reference people.
 
 fetch             download the panel's scoring files and metadata (panels/prs.yaml) from the PGS
-                  Catalog into data/sources/pgs_catalog/GRCh38/ (about 140 MB; only PGS IDs are sent)
+                  Catalog into data/sources/pgs_catalog/GRCh38/ (about 150 MB; only PGS IDs are sent)
 validate          check the panel against the downloaded files (numbers, licence, md5)
 build             match the scores to 1000 Genomes and score its East Asian reference people (needs
                   `genomemo fetch 1000g`, `genomemo ancestry build` and plink2); writes prs_sites, prs_weights,

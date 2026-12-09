@@ -7,7 +7,15 @@
 // whatever the state of the rest of the page.
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useApi } from "../api/client";
-import type { AncestryPoint, AncestryResponse, AncestryValidation, LineageLine, LineagesPlain } from "../api/types";
+import type {
+  AncestryGroupCluster,
+  AncestryGroups,
+  AncestryPoint,
+  AncestryResponse,
+  AncestryValidation,
+  LineageLine,
+  LineagesPlain,
+} from "../api/types";
 import { Icon } from "../components/Icon";
 import { Marked } from "../components/Term";
 import { Collapsible, ErrorState, Loading, NotGenerated, PageHeader, Section } from "../components/ui";
@@ -717,6 +725,223 @@ function ReferencePeople({ v }: { v: AncestryValidation }) {
   );
 }
 
+// ---------------------------------------------------------------- the wider reference groups
+// A separate reference (gnomAD's HGDP + 1000 Genomes callset, `genomemo ancestry build-groups`): more
+// groups, and an answer only at the level of a cluster of groups that the method cannot tell apart.
+// The sentence comes from the backend (report.groups_plain); this block adds the table of what the
+// reference holds, because "a group that is not in it cannot be recognised" needs that list to be read.
+
+function GroupRows({ clusters, chosen }: { clusters: AncestryGroupCluster[]; chosen?: string }) {
+  const byRegion = new Map<string, AncestryGroupCluster[]>();
+  for (const c of clusters) byRegion.set(c.region, [...(byRegion.get(c.region) ?? []), c]);
+  return (
+    <div className="table-wrap">
+      <table className="table table-compact">
+        <thead>
+          <tr>
+            <th>{t("地区", "Region")}</th>
+            <th>{t("参考人群（同一行的几个人群分不开）", "Reference groups (those in one row cannot be told apart)")}</th>
+            <th className="num">{t("人数", "People")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[...byRegion.values()].map((list) =>
+            list.map((c, i) => (
+              <tr key={c.cluster} className={c.cluster === chosen ? "row-mine" : undefined}>
+                {i === 0 ? <th rowSpan={list.length}>{c.region_label}</th> : null}
+                <td>
+                  {c.label}
+                  {c.cluster === chosen ? t(" ← 最接近这一组", " ← closest to this one") : null}
+                </td>
+                <td className="num">{c.n_people}</td>
+              </tr>
+            )),
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function WiderGroups({ g, id, onRecheck }: { g: AncestryGroups; id: string; onRecheck: () => void }) {
+  const p = g.plain;
+  const v = g.validation ?? {};
+  const pct = (x?: number | null) => fmt.pctValue(x == null ? null : 100 * x, 0);
+  const known = v.known_answer;
+  const same = known?.same_name_total;
+  const fst = v.fst;
+  const f5 = (x?: number) => (x == null ? "?" : x.toFixed(5));
+  return (
+    <Section
+      id="anc-groups"
+      title={t("更广的参考人群：最接近哪一组", "A wider set of reference groups: which one it is closest to")}
+      sub={t(
+        "上面三层结果的参考人群只有东亚五组。这里换一套公开数据，参考人群多得多，包括中国的一部分少数民族和周边地区的人群。",
+        "The three levels above have only five East Asian reference groups. This block uses another public dataset with many more reference groups, including some of China's minority groups and populations of neighbouring regions.",
+      )}
+    >
+      {p.status === "not_run" ? (
+        <div className="state state-pending">
+          <Icon name="flask" size={22} />
+          <div>
+            <p className="state-title">{t("这一项还没有算", "This has not been computed yet")}</p>
+            <p>{p.text}</p>
+            <pre className="cmd">{p.command}</pre>
+            <button type="button" className="btn btn-small" onClick={onRecheck}>
+              <Icon name="refresh" /> {t("重新检查", "Check again")}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <article className={`r-item conf-${p.confidence ?? "unknown"}`}>
+            <header className="r-item-head">
+              <h3 className="r-item-title">{t("最接近的参考人群", "The closest reference groups")}</h3>
+              <ConfidenceChip c={p.confidence ?? "unknown"} />
+            </header>
+            <p className="r-what">
+              <Marked text={p.text} />
+            </p>
+          </article>
+          <p className="r-note">
+            <Marked text={p.limits} />
+          </p>
+          {g.clusters?.length ? (
+            <Collapsible
+              summary={t(
+                `这套数据里的参考人群（${v.n_groups ?? "?"} 个人群，归为 ${g.clusters.length} 组）`,
+                `The reference groups of this dataset (${v.n_groups ?? "?"} groups in ${g.clusters.length} clusters)`,
+              )}
+              level={4}
+            >
+              <GroupRows clusters={g.clusters} chosen={g.cluster} />
+            </Collapsible>
+          ) : null}
+          <Collapsible summary={t("这一项的方法和验证", "Method and validation of this block")} level={4}>
+            <ul className="anc-method">
+              <li>
+                {t(
+                  <>
+                    <strong>怎么比。</strong>和上面用的是同一批位点（这套数据里有 {fmt.int(v.n_sites_used)} 个），把这份基因组和每个人群的参考个体的“中心”比远近，最近的就是结果。这份基因组有 {fmt.int(g.n_assessed)} 个位点的基因型是确定的，参与了计算。
+                  </>,
+                  <>
+                    <strong>How the comparison is made.</strong> The same panel sites as above ({fmt.int(v.n_sites_used)} of
+                    them are in this dataset): the genome is compared with the "centre" of each group of reference people,
+                    and the nearest group is the answer. {fmt.int(g.n_assessed)} sites of this genome have a known genotype
+                    and took part.
+                  </>,
+                )}
+              </li>
+              <li>
+                {t(
+                  <>
+                    <strong>为什么只说“哪一组”而不说哪个人群。</strong>把每一位参考个体轮流拿出来、用其余的人重算一遍，单个人群只能认对 {pct(v.loo_group)}（东亚 {pct(v.loo_group_east_asia)}），分不开的人群合成一组之后是 {pct(v.loo_cluster)}
+                    （东亚 {pct(v.loo_cluster_east_asia)}）。所以这里只报一组，组里的人群一起列出。
+                  </>,
+                  <>
+                    <strong>Why only a cluster, not a single group.</strong> Holding out each reference person in turn and
+                    recomputing from the others, a single group is right only {pct(v.loo_group)} of the time (East Asia{" "}
+                    {pct(v.loo_group_east_asia)}); once the groups that cannot be told apart are merged, it is {pct(v.loo_cluster)}{" "}
+                    (East Asia {pct(v.loo_cluster_east_asia)}). So only a cluster is reported, with its groups listed together.
+                  </>,
+                )}
+              </li>
+              <li>
+                {t(
+                  <>
+                    <strong>差距太小就不说。</strong>最近的两组差距不到 {g.margin_min} 时结果是“无法判断”，参考个体里有 {pct(v.share_unclear)} 落在这种情况；说得出名字的那些人里，认对的是 {pct(v.loo_cluster_named)}。
+                  </>,
+                  <>
+                    <strong>Too close to call.</strong> When the two nearest clusters are less than {g.margin_min} apart the
+                    result is "cannot tell"; {pct(v.share_unclear)} of the reference people fall in that case. Among those
+                    that were named, {pct(v.loo_cluster_named)} were right.
+                  </>,
+                )}
+              </li>
+              {known && same ? (
+                <li>
+                  {t(
+                    <>
+                      <strong>更严格的一次检验。</strong>上面的比例是在参考个体自己身上算的，哪些人群合成一组、差距多小算“无法判断”也是用他们定的，所以会偏乐观。另做了一次互不沾边的检验：参考人群只留 HGDP 的 {fmt.int(known.reference.people)} 人，再让千人基因组计划里与 HGDP 同名的 {Object.keys(known.same_name).length} 个人群（共 {fmt.int(same.n)} 人）来比。{fmt.int(same.named_right + same.named_wrong)} 人说得出名字，其中 {fmt.int(same.named_right)} 人落在对应的那一组；另外 {fmt.int(same.unclear)} 人是“无法判断”。HGDP 没有采样的{known.absent.label ?? known.absent.population}（{fmt.int(known.absent.n)} 人）里，{fmt.int(known.absent.unclear)} 人是“无法判断”，其余 {fmt.int(known.absent.n - known.absent.unclear)} 人被归到了邻近的 {known.absent.clusters_named} 组里。
+                    </>,
+                    <>
+                      <strong>A stricter test.</strong> The shares above were measured on the reference people themselves, and the
+                      same people decided which groups are merged and how small a gap counts as "cannot tell", so they are
+                      on the optimistic side. A separate test shares nothing with them: the reference keeps only the{" "}
+                      {fmt.int(known.reference.people)} HGDP people, and the {Object.keys(known.same_name).length} populations of
+                      the 1000 Genomes Project that the HGDP sampled under the same name ({fmt.int(same.n)} people) are placed
+                      in it. {fmt.int(same.named_right + same.named_wrong)} were named, {fmt.int(same.named_right)} of them in the
+                      cluster of their namesake; another {fmt.int(same.unclear)} came out as "cannot tell". Of the{" "}
+                      {fmt.int(known.absent.n)} people of {known.absent.label ?? known.absent.population}, a population the
+                      HGDP did not sample, {fmt.int(known.absent.unclear)} came out as "cannot tell" and the other{" "}
+                      {fmt.int(known.absent.n - known.absent.unclear)} were put in {known.absent.clusters_named} neighbouring
+                      clusters.
+                    </>,
+                    /* i18n: numbers differ (千人基因组计划 is the 1000 Genomes Project) */
+                  )}
+                </li>
+              ) : null}
+              <li>
+                {t(
+                  <>
+                    <strong>没有的人群认不出来。</strong>比较只能在上面那张表里的人群之间进行。表里没有的族群，结果会落到最近的一组，而且看不出哪里不对——这是这套方法最大的局限。
+                  </>,
+                  <>
+                    <strong>A group that is not there cannot be recognised.</strong> The comparison can only choose among the
+                    groups in the table above. A population that is not in it lands on the nearest group, and nothing in the
+                    result shows that anything is wrong. That is this method's biggest limitation.
+                  </>,
+                )}
+              </li>
+              <li>
+                {t(
+                  <>
+                    <strong>数据来源。</strong>
+                    {g.reference_version ?? "gnomAD HGDP+1KGP"}，共 {fmt.int(v.n_reference_people)} 位参考个体（家系记录里的子女、从基因组看出的近亲、人数太少的人群都已排除）。
+                    {fst?.same_name && fst.neighbours && fst.random_halves ? (
+                      <>
+                        两个计划都采样过日本人和南方汉族：两边样本之间的遗传差异（Fst）是 {f5(fst.same_name["JPT|Japanese"])} 和{" "}
+                        {f5(fst.same_name["CHS|Han"])}，和把同一个人群随机分成两半的差异（{f5(fst.random_halves[0])} 到{" "}
+                        {f5(fst.random_halves[1])}）一样小，远小于北京汉族与南方汉族之间的差异（{f5(fst.neighbours["CHB|CHS"])}）。所以两个计划的数据放在一起比，不会因为出处不同而走样。
+                      </>
+                    ) : null}
+                  </>,
+                  <>
+                    <strong>Data source.</strong> {g.reference_version ?? "gnomAD HGDP+1KGP"}, {fmt.int(v.n_reference_people)}{" "}
+                    reference people (children in the pedigree records, close relatives seen in the genomes, and groups with
+                    too few people are all left out).{" "}
+                    {fst?.same_name && fst.neighbours && fst.random_halves ? (
+                      <>
+                        Both projects sampled Japanese and southern Han people: the genetic difference (Fst) between the two
+                        projects' samples is {f5(fst.same_name["JPT|Japanese"])} and {f5(fst.same_name["CHS|Han"])}, as small
+                        as between random halves of one population ({f5(fst.random_halves[0])} to {f5(fst.random_halves[1])})
+                        and far smaller than between Han Chinese in Beijing and southern Han Chinese (
+                        {f5(fst.neighbours["CHB|CHS"])}). So comparing the two projects' data side by side is not distorted
+                        by where the data came from.
+                      </>
+                    ) : null}
+                  </>,
+                )}
+              </li>
+            </ul>
+          </Collapsible>
+          <p className="r-note small">
+            {t(
+              <>
+                这一项不计入健康统计，也不进“最值得注意”的清单。命令：<code>uv run genomemo ancestry groups {id}</code>
+              </>,
+              <>
+                This block is not counted in the health totals and never enters the "most worth noting" list. Command:{" "}
+                <code>uv run genomemo ancestry groups {id}</code>
+              </>,
+            )}
+          </p>
+        </>
+      )}
+    </Section>
+  );
+}
+
 function Method({ a }: { a: AncestryResponse }) {
   const v = a.validation ?? {};
   const correct = v.nearest_pop_correct ?? {};
@@ -1135,6 +1360,8 @@ export default function Ancestry() {
           </span>
         </p>
       ) : null}
+
+      {data?.groups ? <WiderGroups g={data.groups} id={id} onRecheck={reload} /> : null}
 
       {data?.lineages ? <Lineages p={data.lineages} onRecheck={reload} /> : null}
 

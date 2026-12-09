@@ -698,13 +698,24 @@ def test_measured_traits_say_the_measurement_is_the_answer():
             assert ("研究" not in m_ldl["short"]) if lang == "zh" else ("In a study" not in m_ldl["short"])
     with use_lang("zh"):
         it = prs_plain(base | {"scores": [ldl | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]
-        assert "血脂（LDL 胆固醇）可以直接测量" in it["text"] and "约能解释 7% 的LDL 胆固醇差异" in it["text"]
+        assert "血脂（LDL 胆固醇）可以直接测量" in it["text"] and "约能解释 7% 的 LDL 胆固醇差异" in it["text"]
+        # a quantitative health score says which way it points, in the long and the short reading
+        assert it["text"].count("评分越高，遗传上这项指标越容易偏高。") == 1 and "评分越高" in it["short"]
+        # what the share includes (panel: evaluation.caveat_zh) follows the R2 sentence, and only when the panel gives it
+        cav = ldl | {"effect": ldl["effect"] | {"caveat_zh": "这个比例是评分连同年龄、性别一起算出来的。"}}
+        with_caveat = prs_plain(base | {"scores": [cav | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]["text"]
+        assert "PPM022364）。这个比例是评分连同年龄、性别一起算出来的。血脂" in with_caveat
+        assert with_caveat.replace("这个比例是评分连同年龄、性别一起算出来的。", "") == it["text"]
         assert "PGS Catalog 没有列出置信区间" in prs_plain(base | {"scores": [bp | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]["text"]
     with use_lang("en"):
         en_ldl = ldl | {"trait_zh": "LDL cholesterol", "measurement": "blood lipids (LDL cholesterol)"}
         it = prs_plain(base | {"scores": [en_ldl | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]
         assert "Blood lipids (LDL cholesterol) can be measured directly" in it["text"]
         assert "of the differences in LDL cholesterol" in it["text"]  # an acronym keeps its capitals mid-sentence
+        assert "A higher score means an inherited tendency towards a higher value." in it["text"] and "A higher score" in it["short"]
+        cav = en_ldl | {"effect": en_ldl["effect"] | {"caveat_zh": "This share is for the score together with age and sex."}}
+        with_caveat = prs_plain(base | {"scores": [cav | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]["text"]
+        assert "PPM022364). This share is for the score together with age and sex. Blood lipids" in with_caveat
         assert it["group"] == "cardiometabolic"
         # a reference built before the English text was stored holds only the Chinese measurement
         old = prs_plain(base | {"scores": [ldl | {"result": {"percentile": 50.0, "z": 0.0}}]})["items"][0]

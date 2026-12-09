@@ -17,6 +17,7 @@
 | TogoVar | 上面 gnomAD 频率的精简文件 | 第三方数据按原提供方条款；发表研究时请引用 TogoVar 论文 | 同上 |
 | **WBBC**（Westlake BioBank for Chinese） | 汉族人群频率、祖源中的南北位置 | **没有授予再分发许可**；发表时请引用三篇论文 | `genomemo fetch wbbc` |
 | 1000 Genomes 30x (IGSR / NYGC) | 祖源和多基因评分的参考人群；同一批 3,202 人的结构变异结果，作为第二套结构变异频率（`1kg_sv`，1.8 GB，可选，下载约一小时） | 无 embargo；要求致谢和引用 | `genomemo fetch 1000g`、`1kg_sv` |
+| gnomAD 的 HGDP + 1000 Genomes 合并检出（Broad） | 祖源里可选的「更广的参考人群」：数据里有 4,091 人、80 个人群，用同一套流程检出；用作参考的是其中 3,374 人、78 个人群 | 同 gnomAD：主数据 CC0，请求署名，不得尝试重新识别参与者 | `genomemo fetch hgdp_1kgp`（样本表，6 MB）；`genomemo ancestry build-groups` 再按祖源位点远程读取约 270 MB 的基因型，不下载整份数据 |
 | AlphaMissense (Google DeepMind) | 错义变异的致病性预测 | CC BY 4.0（见下面的说明） | `genomemo fetch alphamissense` |
 | Ensembl 116、MANE | 基因和转录本模型 | 不限制使用；EMBL-EBI 期望署名 | `genomemo fetch ensembl`、`genelists` |
 | GenCC、ClinGen | 基因与疾病的关系、遗传方式、剂量敏感性（基因，以及反复出现的缺失和重复区域） | CC0；请求署名并注明访问日期 | `genomemo fetch genelists`、`clingen_dosage`、`clingen_regions` |
@@ -104,6 +105,9 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
 
 - **gnomAD**：This tool includes data from the gnomAD v4.1 release. 引用 Chen et al., Nature 2024
   （doi:10.1038/s41586-023-06045-0）。gnomAD™ 是 The Broad Institute, Inc. 的商标。
+- **gnomAD 的 HGDP + 1000 Genomes 合并检出**：Koenig et al., Genome Research 2024;34:796-809（doi:10.1101/gr.278378.123）。
+  条款读自 gnomAD 浏览器仓库里政策页的原文（`broadinstitute/gnomad-browser` 的 `browser/about/policies/terms.md`，2026-12-08），
+  因为网页本身是脚本渲染的。取下来的基因型只留在 `data/`，不进仓库，也不再分发；谁和谁是近亲这类逐人的结果同样只留在 `data/`。
 - **TogoVar**：Mitsuhashi et al., Hum Genome Var 2022;9:44（doi:10.1038/s41439-022-00222-9）。
 - **1000 Genomes 高覆盖度数据**：Byrska-Bishop et al., Cell 2022。数据说明要求的致谢：样本来自 Coriell Institute for
   Medical Research 的 NIGMS Human Genetic Cell Repository；数据由 New York Genome Center 生成，
@@ -122,7 +126,7 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
   "PharmCAT is a research tool and that they are using PharmCAT at their own risk."
 - **PGS Catalog**：Lambert et al., Nat Genet 2021;53:420 和 2024（doi:10.1038/s41588-024-01937-x），以及每个评分自己的论文。
   每个评分的许可读自权重文件头或元数据并存入数据湖；只限研究或学术用途的评分不收录（看自己的基因组不算研究）。
-  面板 `panels/prs.yaml` 里的 17 个评分各自的论文（PMID）也写在面板里。
+  面板 `panels/prs.yaml` 里的 18 个评分各自的论文（PMID）也写在面板里。
 - **GIAB**：Zook et al. 以及所用的 release（v4.2.1）。
 - **GIAB 基因组分层文件**：Dwarshuis, Kalra, McDaniel et al., The GIAB genomic stratifications resource for human reference
   genomes（bioRxiv 2023.10.27.563846）；所用的 release 是 v3.6。其中的片段重复来自 UCSC 的 genomicSuperDups，

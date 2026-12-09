@@ -1807,8 +1807,8 @@ export const ANCESTRY_LIMITS: string[] = [
     "The north-south direction is defined with Han Chinese data. The Japanese reference people also fall towards the northern end, and the Kinh Vietnamese and Dai fall at the southern end, beyond Lingnan, so this position on its own does not tell which population someone belongs to.",
   ),
   t(
-    "参考人群只有千人基因组计划的 26 个群体。朝鲜族、蒙古族、藏族和大多数中国少数民族都不在其中，这类血统在这里认不出来。",
-    "The reference populations are only the 26 groups of the 1000 Genomes Project. The Korean, Mongol and Tibetan ethnic groups and most of China's ethnic minorities are not among them, and ancestry of these kinds cannot be recognised here.",
+    "以上三层结果的参考人群只有千人基因组计划的 26 个群体，其中东亚只有 5 组。本页下面“更广的参考人群”换了一套参考数据，人群多得多；即便如此，没有收进参考人群的族群仍然认不出来。",
+    "The reference populations of the three levels above are only the 26 groups of the 1000 Genomes Project, five of them in East Asia. The block “A wider set of reference groups” below this uses another reference dataset with many more groups; even so, a population that is not among the reference people still cannot be recognised.",
     /* i18n: numbers differ (千人基因组计划 is the 1000 Genomes Project) */
   ),
   t(

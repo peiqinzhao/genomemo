@@ -191,6 +191,17 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                left out of the summary counts and of the top list. A sample that could not be
                estimated (too few assessable sites, no callable regions) reads 无法判断.
 
+  groups       the stored result of `genomemo ancestry groups` (table `ancestry_group_match`), worded by
+               `groups_plain` for the report and the 祖源 page alike: one line about which cluster of a wider
+               set of reference groups (gnomAD's HGDP + 1000 Genomes callset) the genome is most similar to.
+               Only a cluster is ever named, with every group in it, because single groups cannot be told
+               apart (the numbers are in `ancestry/groups.py`); the dataset is named in the sentence. A named
+               cluster is fairly (比较确定) at most, and only a hint when the continental answer is not at
+               least 90% one group or is missing, because the comparison is with single groups. unclear, too
+               few sites and no callable regions read 无法判断, never a negative, and no group is named there.
+               No sentence says the reader is of a group, names an ethnicity, a share of ancestry, a place of
+               origin or a province. Like the rest of ancestry, out of the counts and the top list.
+
   lineages     the stored rows of `genomemo ancestry haplogroups` (table `haplogroups`): the maternal line
                (mitochondrial DNA) and the paternal line (Y chromosome), worded by `lineages_plain` for the
                report and the 祖源 page alike. Each is one line of ancestors out of thousands: no sentence
@@ -2611,6 +2622,104 @@ def ancestry_plain(a: dict[str, Any]) -> dict[str, Any]:
     return {"status": "ok", "lines": lines, "limits": T(*ANCESTRY_NO_PROVINCE), "used": used}
 
 
+# ------------------------------------------------------- the wider reference groups (ancestry_group_match)
+
+_KG_NAME = "the 1000 Genomes Project"  # the Chinese name writes the number as 千, so it is kept out of the digit check
+GROUPS_DATASET = ("人类基因组多样性计划（HGDP）与千人基因组计划的合并数据（gnomAD 用同一套流程重新检出）",
+                  ("the joint callset of the Human Genome Diversity Project (HGDP) and "
+                  f"{_KG_NAME} (gnomAD, called with one pipeline)"))  # fmt: skip
+GROUPS_LIMITS = (("这里说的是“和哪些参考个体最相似”，不是民族、国籍或籍贯，也与健康无关。参考人群里没有的族群认不出来："
+                 "这种情况下结果会落到最近的人群上，而结果本身看不出哪里不对。"),
+                 ("This says which reference people the genome most resembles. It is not an ethnicity, a "
+                 "nationality or a place of family origin, and it has nothing to do with health. A group that is not "
+                 "among the reference people cannot be recognised: such a genome lands on the nearest group, and "
+                 "nothing in the result shows that anything is wrong."))  # fmt: skip
+GROUPS_MIXED = (("这份基因组在大洲层面就不是单一来源，而这种比较是和单一人群比的：混合来源的基因组会落到最近的那一组，"
+                "所以这一条只能当作线索。"),
+                ("At the continental level this genome is not from one single source, and this comparison is with "
+                "single groups: a genome of mixed origin lands on whichever single group is nearest, so this line "
+                "can only be taken as a hint."))  # fmt: skip
+GROUPS_NO_CONTINENT = (("大洲层面的结果没有算，所以无法判断这份基因组是不是单一来源；混合来源的基因组会落到最近的那一组，"
+                       "因此这一条只能当作线索。"),
+                       ("The continental-level result was not computed, so whether this genome comes from one single "
+                       "source is unknown; a genome of mixed origin lands on whichever single group is nearest, so "
+                       "this line can only be taken as a hint."))  # fmt: skip
+
+
+def groups_plain(a: dict[str, Any], top_share: float | None = None) -> dict[str, Any]:
+    """Plain-Chinese reading of `ancestry.groups.summarise` (rules in that module's docstring).
+
+    Used by the report's ancestry part and by the 祖源 page, so both say the same thing. `top_share` is the
+    continental answer's largest share: a genome that is a mixture at that level lands on whichever single
+    group is nearest, which drops this line to a hint, and so does not knowing (`top_share` None). A named
+    cluster of a genome that is one continental group is 比较确定 at most: in the test that shares nothing with
+    the reference (`ancestry.groups.known_answer`: people of one project placed among the other project's
+    groups) nearly all who were named fell in the cluster of their namesake, and the numbers are in that
+    module's docstring. `unclear` and the other statuses are 无法判断, never a negative.
+    """
+    from .ancestry.group_labels import cluster_name
+
+    command = f"uv run genomemo ancestry groups {a.get('sample')}"
+    if not a.get("available"):
+        if a.get("reason") == "reference_missing":
+            return {"status": "not_run",
+                    "text": T("更多参考人群的对照数据还没有建立，所以这里没有结果。",
+                              "The comparison data for the wider set of reference groups has not been built yet, so "
+                              "there is no result here."),
+                    "command": "uv run genomemo fetch hgdp_1kgp && uv run genomemo ancestry build-groups"}  # fmt: skip
+        return {"status": "not_run", "text": T(*NOT_RUN), "command": command}
+    n_groups = (a.get("validation") or {}).get("n_groups")
+    n_clusters = (a.get("validation") or {}).get("n_clusters")
+    where = (T(f"在这套公开数据的 {n_groups} 个参考人群里", f"Among the {n_groups} reference groups of this public dataset")
+             if n_groups else T("在这套公开数据的参考人群里", "Among the reference groups of this public dataset"))  # fmt: skip
+    dataset = T(f"参考人群来自{T(*GROUPS_DATASET)}。", f"The reference people come from {T(*GROUPS_DATASET)}.")
+    used = f"{a['n_assessed']:,} / {a['n_sites']:,}"
+    out: dict[str, Any] = {"limits": T(*GROUPS_LIMITS), "used": used, "command": command,
+                           "n_groups": n_groups, "n_clusters": n_clusters}  # fmt: skip
+    if a["status"] in ("too_few_sites", "no_callable"):
+        why = (T("这个样本没有[[callable|可评估区域]]的信息，只看携带的变异会让比较出现偏差，所以没有做。",
+                 "This sample has no information on [[callable|callable regions]]; looking only at the variants it "
+                 "carries would bias the comparison, so it was not made.")
+               if a["status"] == "no_callable" else
+               T(f"基因型确定的位点太少（{used}），不足以和各组参考人群比较。",
+                 f"Too few sites have a known genotype ({used}) to compare with the reference groups."))  # fmt: skip
+        return out | {"status": "unknown", "confidence": "unknown",
+                      "text": _sentences(why, T("这是“无法判断”，不是一个结果。", "This is \"cannot tell\", not a result."))}  # fmt: skip
+    if a["status"] != "ok":  # unclear: two or more clusters are too close to choose between
+        near = [cluster_name(x["cluster"]) for x in (a.get("top") or [])[:2]]
+        pair = _and(near) if near else ""
+        return out | {
+            "status": "unclear", "confidence": "unknown",
+            "text": _sentences(
+                T(f"{where}，没有哪一个明显最接近" + (f"：{pair}差不多一样近。" if pair else "。"),
+                  f"{where}, no single one is clearly the closest" + (f": {pair} are about as near." if pair else ".")),
+                T("这是“无法判断”，不是一个结果。", "This is \"cannot tell\", not a result.")),
+        }  # fmt: skip
+    members = list(a.get("groups_in_cluster") or [])
+    name = cluster_name(a["cluster"])
+    if len(members) > 1:
+        text = _sentences(
+            T(f"{where}，这份基因组在遗传上最接近这几个人群的参考个体：{name}。",
+              f"{where}, this genome is genetically closest to the reference people of these groups: {name}."),
+            T(f"这 {len(members)} 个人群在这套方法下彼此分不开，所以只能一起说，不能单挑其中一个。",
+              f"This method cannot tell these {len(members)} groups apart, so they can only be named together, and "
+              "not one of them on its own."),
+            dataset)
+    else:
+        text = _sentences(T(f"{where}，这份基因组在遗传上最接近{name}的参考个体。",
+                            f"{where}, this genome is genetically closest to the reference people of {name}."),
+                          dataset)  # fmt: skip
+    level = 2
+    if top_share is None:  # no continental answer: admixture could not be checked, so no more than a hint
+        text = _sentences(text, T(*GROUPS_NO_CONTINENT))
+        level = 1
+    elif top_share < 0.9:
+        text = _sentences(text, T(*GROUPS_MIXED))
+        level = 1
+    return out | {"status": "ok", "confidence": _group(level), "text": text, "cluster": name,
+                  "groups_in_cluster": members}  # fmt: skip
+
+
 LINEAGE = {
     "maternal": {"title": ("母系", "Maternal line"), "dna": ("[[mito|线粒体 DNA]] ", "[[mito|mitochondrial DNA]]"),
                  "plain_dna": ("线粒体 DNA", "mitochondrial DNA"),
@@ -2789,13 +2898,23 @@ def _lineages_part(con, sample: str) -> dict[str, Any]:
 
 
 def _ancestry_part(con, sample: str) -> dict[str, Any]:
+    top_share = None
     try:
         from .ancestry.run import summarise
     except ModuleNotFoundError:  # numpy missing: the module is optional
         out = {"status": "not_run", "text": T(*NOT_RUN), "command": f"uv run genomemo ancestry run {sample}"}
     else:
-        out = ancestry_plain(summarise(con, sample))
+        full = summarise(con, sample)
+        shares = (full.get("continental") or {}).get("shares") or {}
+        top_share = max(shares.values()) if shares else None
+        out = ancestry_plain(full)
         out["links"] = [_link("/ancestry", T("祖源页", "Ancestry page"))]
+    try:
+        from .ancestry.groups import summarise as groups_summarise
+    except ModuleNotFoundError:
+        pass
+    else:
+        out["groups"] = groups_plain(groups_summarise(con, sample), top_share)
     out["lineages"] = _lineages_part(con, sample)
     return out
 

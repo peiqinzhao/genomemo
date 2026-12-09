@@ -181,6 +181,24 @@ CATALOG: dict[str, Source] = {
             },
         ),
         Source(
+            # The sample table and QC files of gnomAD's HGDP + 1000 Genomes callset (4,091 people of 78
+            # populations, called together on GRCh38; Koenig et al. 2024, doi 10.1101/gr.278378.123). Only the
+            # metadata is downloaded here, 6 MB: `genomemo ancestry build-groups` then reads the genotypes out of
+            # the published phased BCFs with a region query over HTTPS, at the ancestry panel's sites only
+            # (275 MB), because which sites are needed depends on the panel.
+            "hgdp_1kgp", "phased_haplotypes_v2",
+            "gnomAD HGDP + 1000 Genomes callset: sample metadata and QC, for the wider ancestry reference groups",
+            "CC0 for the primary data (gnomAD terms of use); users agree not to attempt to reidentify participants",
+            {name: f"https://storage.googleapis.com/gcp-public-data--gnomad/{path}" for name, path in (
+                ("gnomad_meta_updated.tsv",
+                 "release/3.1/secondary_analyses/hgdp_1kg_v2/metadata_and_qc/gnomad_meta_updated.tsv"),
+                ("post_qc_summary.tsv",
+                 "release/3.1/secondary_analyses/hgdp_1kg_v2/metadata_and_qc/post_qc_summary.tsv"),
+                ("pca_outliers.txt", "release/3.1/secondary_analyses/hgdp_1kg_v2/pca/pca_outliers.txt"),
+                ("README.md", "resources/hgdp_1kg/phased_haplotypes_v2/README.md"),
+            )},
+        ),
+        Source(
             "alphamissense", "hg38", "AlphaMissense pathogenicity for every possible missense SNV", "CC BY 4.0",
             {"AlphaMissense_hg38.tsv.gz": "https://storage.googleapis.com/dm_alphamissense/AlphaMissense_hg38.tsv.gz"},
         ),

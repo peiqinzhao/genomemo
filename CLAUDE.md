@@ -141,6 +141,9 @@ uv run genomemo mito run <id>                chrM: MT-RNR1 for PharmCAT, disease
                                              (before `pgx run`; `--no-reads` skips the read checks)
 uv run genomemo ancestry build               once: reference from 1000 Genomes + WBBC (`genomemo fetch 1000g` and `genomemo fetch wbbc` first)
 uv run genomemo ancestry run <id>            continental mixture, nearest East Asian group, Han cline -> ancestry
+uv run genomemo ancestry build-groups        once, optional: wider reference groups from gnomAD's HGDP + 1000 Genomes callset
+                                             (after `ancestry build` and `genomemo fetch hgdp_1kgp`)
+uv run genomemo ancestry groups <id>         nearest cluster of those reference groups -> ancestry_group_match (after `ancestry run`)
 uv run genomemo ancestry haplogroups <id>    maternal (mtDNA, Haplogrep 3) and paternal (chrY, Yleaf) lines -> haplogroups
 uv run genomemo prs fetch|validate|build     once: PGS Catalog scores of panels/prs.yaml + reference on the ancestry reference people
 uv run genomemo prs run <id>                 polygenic scores -> prs (after `genomemo ancestry run`)
@@ -520,6 +523,37 @@ Run `uv run genomemo tables` for the live list. Core tables:
     Haplogroups are a separate table (next bullet), not part of this result.
   - WBBC-derived numbers stay under `data/`: none in code, tests, fixtures, docs or screenshots
     that are published (WBBC grants no redistribution; see DATA_SOURCES.md).
+- `ancestry_group_match` (per sample; `genomemo ancestry groups <id>`), with the reference `ancestry_groups` (one row per
+  reference group: `cluster`, `region`, `project`, `n_people`, its hold-out shares), `ancestry_group_ref` (one row per
+  person of the callset: `in_reference`, `exclusion`) and the group sums in `data/lake/_ancestry_groups/`: a fourth,
+  optional answer of the ancestry module. Which of 78 reference groups of gnomAD's HGDP + 1000 Genomes callset the
+  genome is closest to (24 of them East Asian, among them the 14 minority groups of China that the HGDP sampled).
+  - Built by `genomemo ancestry build-groups` on the ancestry panel's sites: the genotypes are read over HTTPS at those
+    sites only (266 MB, about 10 minutes, kept under `data/sources/hgdp_1kgp/`), then about 4 minutes and 2.5 GB RAM;
+    `groups` takes about 40 seconds and 1.3 GB a sample. It needs the ancestry reference and never rewrites it: the
+    `ancestry` row, the Han cline and the score reference stay as they are. Not part of `setup --ancestry`; the
+    pipeline runs it after `ancestry run` once the reference exists and skips it with a message otherwise.
+  - Only a cluster is ever reported. Groups that the hold-out placement confuses are merged (78 groups in 49
+    clusters; the East Asian ones in 14), and `cluster` / `groups_in_cluster` are what the page, the report and the
+    tool show. The single nearest `group` stays in the table and is never shown or said: held out, a single group is
+    right 74% of the time (61% in East Asia).
+  - `status` ok | unclear (the two nearest clusters are closer than `margin_min`) | too_few_sites | no_callable. Only
+    ok names a cluster; the rest are 无法判断. No row means not run and no reference means not built: neither is a result.
+  - Wording rule: "closest to these reference people". Never an ethnicity, a nationality, a place of family origin
+    or a share of ancestry. A group missing from the reference cannot be recognised and nothing in the result shows
+    it (the data hold no Korean, Tibetan, Zhuang, Hui or Manchu group, among others): say so. 比较确定 at most;
+    仅是线索 when the top continental share is below 0.9 or unknown (`report.groups_plain`).
+  - Validation: the hold-out shares are optimistic, because the same people chose the clusters and the margin. The
+    test that shares nothing with the reference is `known_answer` (an HGDP-only reference, with the 1000 Genomes
+    populations of the same name placed in it). It is stored, with the Fst between the two projects' samples of one
+    population, in the `sources` row `ancestry_groups` (`details.known_answer`, `details.fst`) and shown on the page:
+    quote it first, and the checks that were measured once from the docstring of `ancestry/groups.py`. Nobody's
+    self-reported group was available as truth.
+  - Reference people: children in the pedigree, close relatives (the ancestry module's `find_relatives` rule),
+    contaminated samples and groups of fewer than 6 people leave; 3,374 of 4,091 stay. The callset's own related flag
+    is stored and not acted on (why is in the docstring). Who left and who was placed where is per-person data: it
+    stays under `data/`, aggregate counts only anywhere else. gnomAD's terms: no attempt to re-identify participants;
+    nothing downloaded from the callset is redistributed.
 - `haplogroups` (one row per sample and line, `genomemo ancestry haplogroups <id>`): `line` maternal (mitochondrial
   DNA; Haplogrep 3 on PhyloTree 17 FU 1.3, from `calls` + `callable`) | paternal (Y chromosome; Yleaf on YFull
   v14.01, from the reads when there is a CRAM, else from the VCF through `genotype_sites_from`). It needs neither
@@ -541,8 +575,8 @@ Run `uv run genomemo tables` for the live list. Core tables:
     calls, families, two aligners, mixtures) are in the docstring of `ancestry/haplogroups.py`: quote the numbers
     from there. Not covered: Y deletions, Y-STRs. Heteroplasmy and mitochondrial disease variants are in `mito`.
 - `prs` (per sample), with the reference `prs_scores`, `prs_sites`, `prs_weights` and the genotypes in
-  `data/lake/_prs/` (`genomemo prs build`: about 1.5 min and 2.5 GB RAM; `run` takes 3 to 3.5 min and 1.9 GB).
-  - Scores are PGS Catalog files harmonised to GRCh38, listed in `panels/prs.yaml` (17 scores, shown in the groups
+  `data/lake/_prs/` (`genomemo prs build`: about 2 min and 2.5 GB RAM; `run` takes 3 to 4 min and 1.9 GB).
+  - Scores are PGS Catalog files harmonised to GRCh38, listed in `panels/prs.yaml` (18 scores, shown in the groups
     cardiometabolic, cancer and other, plus height as the pipeline check) with their East
     Asian performance metric (PPM id) and an evidence grade. Choice rules are in the file: developed or evaluated
     in East Asians, one per condition, no behaviour, cognition or psychiatric traits, and licence terms that allow
@@ -551,10 +585,14 @@ Run `uv run genomemo tables` for the live list. Core tables:
   - A new score needs grade strong or moderate and at least 75% of its weight matched on the reference. Adult-onset
     neurodegeneration (Alzheimer's disease and the like) is not added without the owner's decision. What was
     considered and left out, with the reason, is in ROADMAP.md.
-  - A score of something a routine check measures (`measurement_zh`: blood pressure, body weight, bone density) says
-    in every reading that the measured value is the answer, the score only an inherited tendency, and a low score no
-    reason to skip the measurement. `evaluation.caveat_zh` is a sentence shown right after the effect size when the
-    study's design makes its number read too large (hypertension: controls below 120/80 only).
+  - A score of something a routine check measures (`measurement_zh`: blood pressure, body weight, blood lipids, bone
+    density) says in every reading that the measured value is the answer, the score only an inherited tendency, and
+    a low score no reason to skip the measurement. `evaluation.caveat_zh` is a sentence shown right after the effect
+    size when the study's design makes its number read too large (hypertension: controls below 120/80 only; LDL
+    cholesterol: the R2 is that of the score together with age and sex).
+  - A quantitative score other than the check (LDL cholesterol) is a score of the trait's level: it carries no
+    disease framing, says that a higher score points to a higher value, and gives an R2 (share of the differences
+    explained), never a risk.
   - SNVs on autosomes only, matched to 1000 Genomes by (chrom, pos, ref, alt). A palindromic SNP is kept only when
     the file gives an Asian frequency that agrees with the reference on the minor allele (both MAF <= 0.4). A row
     whose other allele the file leaves open between several bases takes it from the one 1000 Genomes record at the
@@ -567,9 +605,9 @@ Run `uv run genomemo tables` for the live list. Core tables:
     ancestry PC1/PC2. Two is a measured choice, not a storage limit: by two held-out tests of different design,
     run before and after the relatives were taken out, more components never predicted a held-out person's score
     better, and what is left between the five reference groups (adjusted range 0.09-0.36 SD) is the size chance
-    gives with about 100 people per group. Both tests covered the first eight scores; the nine added later went
-    through the comparison with chance only (adjusted range 0.06-0.39 SD over all 17; one, the seven-site stomach
-    cancer score, lies just above the 95th percentile of chance, which is what chance gives among 17). The build
+    gives with about 100 people per group. Both tests covered the first eight scores; the ten added later went
+    through the comparison with chance only (adjusted range 0.06-0.39 SD over all 18; one, the seven-site stomach
+    cancer score, lies just above the 95th percentile of chance, which is what chance gives among 18). The build
     stores that chance level beside the observed range
     (`pop_mean_range_chance`, `pop_mean_range_p_adjusted` in the `sources` row `prs_ref`): quote both from there,
     and the test numbers from the docstring of `prs/model.py`.
@@ -614,7 +652,7 @@ npm run chat-e2e                         real browser test of the chat page. Spe
   an entry there (unknown values fall back to the English original).
 - Unknown / not callable is drawn hatched + dashed + "?"; hom_ref solid + "=". Green never means
   "all clear". An empty result reads "nothing found in what could be assessed", never "healthy".
-- Pages: 报告 `/`, 临床发现 (with 携带者筛查 at `#carrier` and 线粒体 DNA at `#mito`), 罕见变异线索 `/leads` (with 大片段变化 at `#sv`), 用药, 性状, 祖源 `/ancestry` (with 母系和父系), 多基因评分 `/prs`, 基因 and 位点 lookups,
+- Pages: 报告 `/`, 临床发现 (with 携带者筛查 at `#carrier` and 线粒体 DNA at `#mito`), 罕见变异线索 `/leads` (with 大片段变化 at `#sv`), 用药, 性状, 祖源 `/ancestry` (with 更广的参考人群 at `#anc-groups` and 母系和父系), 多基因评分 `/prs`, 基因 and 位点 lookups,
   数据概况, 已回答的问题, 提问.
 - Charts (祖源) are plain SVG and follow one set of rules: the form is chosen before colour;
   series colours are the validated tokens `--seg-1`, `--seg-2`, `--seg-5` and a group keeps its
@@ -719,7 +757,9 @@ rules: no LLM, offline, the same every time, printable for a doctor.
 - 罕见变异线索 (rows of `candidates`) are always 仅是线索 whatever the tier, at most three items,
   and only tier lead can enter the top list. 祖源 is not a health item: it stays out of the
   counts and the top list, and no sentence names a province. The maternal and paternal lines
-  (`haplogroups`, worded by `report.lineages_plain` for the report and the 祖源 page) follow the same rule.
+  (`haplogroups`, worded by `report.lineages_plain` for the report and the 祖源 page) follow the same rule, and so
+  does the nearest cluster of the wider reference groups (`ancestry_group_match`, worded by `report.groups_plain`):
+  one line, a cluster and never a single group, 比较确定 at most, "not run" with its two commands when not built.
 - A frequency that rests on five or fewer observed copies is worded as that count among N people,
   never as "1 in N" (`_freq_sentence`).
 - Rules live in the docstring of `report.py`; change them there with a test in

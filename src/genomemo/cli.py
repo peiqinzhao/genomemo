@@ -461,6 +461,7 @@ def pipeline(
         if name in MOUNTED and name not in NO_RUN_COMMAND:
             steps.append((name, [name, "run", sample_id]))
             if name == "ancestry":
+                steps += _group_step(sample_id)
                 steps += _haplogroup_step(sample_id)
             if name == "candidates" and (sample.sv_vcf is not None or sample.cnv_vcf is not None):
                 # After the screen and the small-variant leads: a second hit in a recessive gene is read from both.
@@ -480,6 +481,20 @@ def _splice_step() -> list[tuple[str, list[str]]]:
                       f"bases stays not assessed.[/yellow] [dim]{str(e).splitlines()[0][:200]}[/dim]")  # fmt: skip
         return []
     return [("splice predictions (SpliceAI, local)", ["ingest", "splice"])]
+
+
+def _group_step(sample_id: str) -> list[tuple[str, list[str]]]:
+    """The wider reference groups, when that extension has been built (`genomemo ancestry build-groups`).
+
+    Without it there is nothing to compare against: skipped with a line saying so, and the result stays
+    "not run", never a negative."""
+    from .ancestry.groups import reference_ready
+
+    if not reference_ready():
+        console.print("[yellow]wider reference groups: skipped, that reference is not built.[/yellow] "
+                      "[dim]genomemo fetch hgdp_1kgp && genomemo ancestry build-groups[/dim]")  # fmt: skip
+        return []
+    return [("wider reference groups", ["ancestry", "groups", sample_id])]
 
 
 def _haplogroup_step(sample_id: str) -> list[tuple[str, list[str]]]:

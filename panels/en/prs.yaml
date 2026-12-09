@@ -42,6 +42,13 @@ scores:
     evaluation:
       population_zh: "Koreans"
       design_zh: "cross-sectional comparison within a cohort"
+  - key: ldl
+    trait_zh: "LDL cholesterol"
+    measurement_zh: "blood lipids (LDL cholesterol)"
+    evaluation:
+      population_zh: "Koreans"
+      design_zh: "cross-sectional study"
+      caveat_zh: "This share is for the score together with age and sex; the score on its own explains no more than that."
   - key: breast
     trait_zh: "Breast cancer"
     evaluation:

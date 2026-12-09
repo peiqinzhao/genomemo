@@ -57,8 +57,8 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 | 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异；装了 SpliceAI 时，还包括外显子边界附近、预测会改变剪接的罕见变异。全部只是线索，不是诊断；落在读段难以准确定位的区域（片段重复等）里的自动降一级 |
 | 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它；数据里有线粒体时，MT-RNR1（氨基糖苷类抗生素致聋）也一并交给它 |
 | 性状 | 56 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、ABO 血型（由基因推断，不能代替血型鉴定）、血脂和血糖相关位点、几种常见遗传病位点等，每条带证据等级 |
-| 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份。另有母系（线粒体 DNA）和父系（Y 染色体）单倍群：各代表一条祖先线 |
-| 多基因评分 | 17 项常见病和性状的评分在东亚参考人群里排在什么位置：心血管和代谢（冠心病、2 型糖尿病、中风、房颤、高血压、肥胖），癌症（乳腺癌、前列腺癌、结直肠癌、胃癌、食管癌、宫颈癌、卵巢癌），其他（骨质疏松、哮喘、胆结石），以及用来检验流程的身高。全部只是线索，不给个人的患病概率；血压、体重、骨密度这类能直接测量的，页面写明测出来的数值才是答案 |
+| 祖源 | 大洲比例、最接近的东亚参考人群、在汉族南北方向上的位置。不到省份。可选的「更广的参考人群」：在 78 个公开参考人群里最接近哪一组，只报分不开的一组人群，不报单个人群。另有母系（线粒体 DNA）和父系（Y 染色体）单倍群：各代表一条祖先线 |
+| 多基因评分 | 18 项常见病和性状的评分在东亚参考人群里排在什么位置：心血管和代谢（冠心病、2 型糖尿病、中风、房颤、高血压、肥胖、LDL 胆固醇），癌症（乳腺癌、前列腺癌、结直肠癌、胃癌、食管癌、宫颈癌、卵巢癌），其他（骨质疏松、哮喘、胆结石），以及用来检验流程的身高。全部只是线索，不给个人的患病概率；血压、体重、血脂、骨密度这类能直接测量的，页面写明测出来的数值才是答案 |
 | 基因、位点查询 | 任意基因或 rsID 的基因型、覆盖情况、ClinVar 背景和人群频率 |
 | 提问 | 直接问问题，AI 查数据后回答，可以追问，回答可以存为笔记 |
 
@@ -95,8 +95,8 @@ bcftools 需要 1.25 或更新；Node.js 需要 22.22 或更新；Java 17 或更
 uv sync
 uv run genomemo setup              # 下载参考序列和知识库（约 23 GB），建好所有样本共用的表；中断后重跑会接着下
 uv run genomemo setup --ancestry   # 可选：再下载 1000 Genomes（3.7 GB）并建祖源参考
-uv run genomemo prs fetch          # 可选：多基因评分的权重文件（约 140 MB，来自 PGS Catalog）；需要先建好祖源参考
-uv run genomemo prs build          # 约 1.5 分钟，峰值内存约 2.5 GB
+uv run genomemo prs fetch          # 可选：多基因评分的权重文件（约 150 MB，来自 PGS Catalog）；需要先建好祖源参考
+uv run genomemo prs build          # 约 2 分钟，峰值内存约 2.5 GB
 ```
 
 **3. 用公开的测试基因组试一遍**
@@ -117,7 +117,7 @@ callable_bed = "raw/HG005/HG005_GRCh38_1_22_v4.2.1_benchmark.bed"
 
 ```
 uv run genomemo pipeline HG005   # 导入、注释、频率、临床筛查、用药、性状、线索、祖源、多基因评分
-                                 # 实测约 5 分钟、峰值内存 2.3 GB；建了多基因评分参考的话再多 3 到 3.5 分钟
+                                 # 实测约 5 分钟、峰值内存 2.3 GB；建了多基因评分参考的话再多 3 到 4 分钟
 ```
 
 **4. 打开网页**
@@ -238,6 +238,28 @@ HLA 分型第一次运行时会下载 IPD-IMGT/HLA 的等位基因库，并按�
 
 想先看效果，可以用一份公开的、带 CRAM 的基因组：`uv run genomemo fetch dragen_hg00465`（1000 Genomes 的一位南方汉族男性，
 Illumina 公开的 DRAGEN 重分析，约 15 GB），然后照上面的方式登记 `vcf` 和 `cram`。
+
+### 祖源：更广的参考人群（可选）
+
+```
+uv run genomemo fetch hgdp_1kgp        # 样本表和质控文件，6 MB
+uv run genomemo ancestry build-groups  # 只做一次：按位点远程读取约 270 MB 的基因型，再建参考；约 15 分钟，峰值内存约 2.5 GB
+uv run genomemo ancestry groups <id>   # 每个样本约 40 秒；参考建好以后 `genomemo pipeline` 会自动跑
+```
+
+祖源页原有的三层结果只用 1000 Genomes 的人，东亚只有 5 个参考人群。这一步换用 gnomAD 把人类基因组多样性计划（HGDP）和
+1000 Genomes 合在一起、用同一套流程检出的公开数据：78 个参考人群，其中东亚 24 个，包括 HGDP 采样的 14 个中国少数民族。
+它回答一个问题：在这些参考人群里，这份基因组在遗传上最接近哪一组。它要先建好祖源参考（`setup --ancestry`），
+原有的三层结果和多基因评分的参考人群都不受它影响。
+
+- **只说「一组」，不说单个人群。** 遗传上分不开的人群合成一组（78 个人群归为 49 组，东亚的 24 个归为 14 组）。
+  把参考个体逐个拿出来检验，单个人群只认对 74%（东亚 61%），按组是 96%。
+- **更严格的一次检验**：参考只留 HGDP 的人，让 1000 Genomes 里与之同名的 6 个人群（628 人）来比。596 人说得出名字，
+  其中 590 人落在对应的那一组；另外 32 人是「无法判断」。
+- **参考里没有的人群认不出来，结果本身也看不出来。** HGDP 没有采样的越南京族 101 人里，47 人是「无法判断」，
+  其余 54 人被归到了邻近的 3 组。这套数据里没有朝鲜族、藏族、壮族、回族、满族等人群。
+- **它不是民族、国籍或籍贯的判定**，说的只是和哪些参考个体最相似，也没有任何人自报的族群可以对照。报告里最多标「比较确定」；
+  大洲层面是混合来源的基因组只算「仅是线索」。
 
 ### 母系和父系（单倍群）
 
@@ -410,7 +432,7 @@ uv run pytest                              # 测试（只用合成数据）
 ```
 
 单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|phase`、`genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`、`genomemo screen`、
-`genomemo candidates run|sv`、`genomemo carrier run|validate`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|haplogroups`、`genomemo prs fetch|validate|build|run`。
+`genomemo candidates run|sv`、`genomemo carrier run|validate`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|build-groups|groups|haplogroups`、`genomemo prs fetch|validate|build|run`。
 
 可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、
 `GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`、`GENOMEMO_SMNCOPYNUMBERCALLER`、`GENOMEMO_GAUCHIAN`、`GENOMEMO_EXPANSIONHUNTER`、`GENOMEMO_WHATSHAP`、`GENOMEMO_HAPLOGREP`、`GENOMEMO_YLEAF`，以及可选数据的位置 `GENOMEMO_GNOMAD_MT`。读段定相同时算几条染色体由 `GENOMEMO_PHASE_JOBS` 决定（每条最多约 2 GB 内存）。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。

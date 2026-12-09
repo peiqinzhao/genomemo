@@ -5114,8 +5114,16 @@ a.gene-sym:hover {
   overflow-wrap: anywhere;
 }
 
-.r-lineages {
+.r-lineages,
+.r-groups {
   margin-top: 14px;
+}
+
+/* the cluster a sample was placed in, in the table of reference groups */
+.row-mine > td,
+.row-mine > th {
+  background: var(--surface-2);
+  font-weight: 600;
 }
 
 .r-ancestry {

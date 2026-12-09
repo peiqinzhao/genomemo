@@ -14,7 +14,8 @@
 #   evaluation.caveat_zh  a sentence for the reader on what about the study makes its number read too
 #                         large or the score too useful (how controls were chosen, how the disease was
 #                         recorded, how little the score adds); shown right after the effect size. Checked
-#                         at the paper; the same fact is kept under unconfirmed with where it was read.
+#                         at the paper; the same fact is kept under unconfirmed with where it was read. For an
+#                         R2 it says what the share includes (the covariates).
 #   evaluation.catalog_column  "Beta" where the catalog lists the paper's per-SD odds ratio in its
 #                         Beta column instead of the OR column (the paper's table says it is an OR);
 #                         the catalog then gives no confidence interval: ci is the paper's, marked
@@ -44,7 +45,7 @@
 # reading one's own genome is not research). Sex-specific scores apply to that sex only.
 
 schema: 1
-version: "2026.12.08"
+version: "2026.12.08-2"
 catalog_release: "2026-12"
 
 scores:
@@ -303,6 +304,49 @@ scores:
     evidence: strong
     unconfirmed:
       - "The confidence interval is the paper's (Table 2); the catalog gives none."
+
+  - key: ldl
+    pgs_id: PGS000890
+    pgs_name: GLGC_2021_EAS_LDL_PRS_weights_PRS-CS
+    trait_en: LDL cholesterol
+    trait_zh: LDL 胆固醇（低密度脂蛋白胆固醇）
+    group: cardiometabolic
+    kind: quantitative
+    sex: any
+    n_variants: 1029158
+    why: >-
+      Genome-wide score from the East Asian GWAS of the Global Lipids Genetics Consortium, made with PRS-CS;
+      tested in 118,260 Koreans (KoGES) and 28,217 Japanese (ToMMo) who were in none of the GWAS, with the
+      same result in both. Its scoring file names both alleles; the Taiwanese score considered first
+      (PGS019849) names the effect allele only and cannot be matched.
+    measurement_zh: 血脂（LDL 胆固醇）
+    publication: {first_author: Graham SE, year: 2021, journal: Nature, pmid: 34887591, doi: 10.1038/s41586-021-04064-3}
+    development:
+      method: PRS-CS (1000 Genomes East Asian LD reference)
+      gwas_ancestry: East Asian 100%
+      training: the method was chosen in 1,441 East Asian participants of the UK Biobank, outside the GWAS
+    evaluation:
+      ppm: PPM002571
+      pss: PSS001152
+      cohorts: KoGES (Korean Genome and Epidemiology Study)
+      population: Koreans
+      population_zh: 韩国人
+      design: cross-sectional
+      design_zh: 横断面研究
+      n: 118260
+      cases: null
+      metric: R2
+      estimate: 0.094
+      ci: null
+      per_sd: false
+      unit_note: "catalog: R2 = 0.094 with age, sex and recruitment area; paper, Methods: the adjusted R2 of a linear model for LDL cholesterol with the covariates, in cohorts 'not included in the discovery GWAS'; the same 0.094 in 28,217 Japanese (ToMMo, PPM002620)"
+      covariates: age, sex, recruitment area
+      independent: true
+      caveat_zh: 这个比例是评分连同年龄、性别一起算出来的；只看评分自己，不会比这更多。
+    evidence: moderate
+    unconfirmed:
+      - "The R2 is that of the model with the score and the covariates (paper, Methods). The score's own share, and the paper's bootstrap interval, are in Supplementary Table 17, which could not be read."
+      - "A related score from the same consortium's East Asian GWAS (PGS003975) had an incremental R2 of 9.3% over age, sex and 4 PCs in 68,978 Taiwanese (PMID 38075701); that paper does not say whether those people were outside the GWAS."
 
   - key: breast
     pgs_id: PGS000344

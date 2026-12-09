@@ -27,6 +27,7 @@ from .config import NOTEBOOK, ROOT, load_samples
 from .genotype import Site, genotype_sites
 from .queries import FREQ_COLS, FREQ_NULL_COLS, _rows, gene_report, has_table
 from .report import ancestry_plain, build_report, glossary, lineages_plain, mito_checks
+from .report import groups_plain as report_groups_plain
 from .screen import MIN_AN_EAS
 
 WEB_DIST = ROOT / "web" / "dist"
@@ -204,7 +205,10 @@ def sv_leads(sample: str) -> dict[str, Any]:
 def ancestry(sample: str) -> dict[str, Any]:
     """Ancestry (`genomemo ancestry run`): continental shares, nearest East Asian reference group, position on
     the Han north-south cline, with the reference people for plotting. `available: false` + `reason`
-    (reference_missing | not_run) when there is nothing to show."""
+    (reference_missing | not_run) when there is nothing to show. `groups` is the wider set of reference
+    groups (`genomemo ancestry groups`), an extension with its own `available` and its own wording."""
+    from .ancestry.group_labels import cluster_name, group_name, project_name, region_name
+    from .ancestry.groups import summarise as groups_summarise
     from .ancestry.haplogroups import read_rows
     from .ancestry.run import summarise
 
@@ -212,6 +216,22 @@ def ancestry(sample: str) -> dict[str, Any]:
     con = db.connect()
     out = summarise(con, sample, points=True)
     out["plain"] = ancestry_plain(out)
+    shares = (out.get("continental") or {}).get("shares") or {}
+    groups = groups_summarise(con, sample)
+    # Names in the reader's language, so the page never has to know the dataset's labels.
+    for cluster in groups.get("clusters") or []:
+        cluster["label"] = cluster_name(cluster["cluster"])
+        cluster["region_label"] = region_name(cluster["region"])
+        for g in cluster["groups"]:
+            g["label"] = group_name(g["group"])
+            g["project_label"] = project_name(g["project"])
+    for row in groups.get("top") or []:
+        row["label"] = cluster_name(row["cluster"])
+    known = (groups.get("validation") or {}).get("known_answer")
+    if known:
+        known["absent"]["label"] = group_name(known["absent"]["population"])
+    groups["plain"] = report_groups_plain(groups, max(shares.values()) if shares else None)
+    out["groups"] = groups
     # The maternal and paternal lines need no ancestry reference: they are present whatever `available` says.
     out["lineages"] = lineages_plain(read_rows(con, sample), sample)
     return _clean(out)

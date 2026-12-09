@@ -877,6 +877,8 @@ export interface AncestryPlain {
   limits?: string;
   used?: string;
   links?: ReportLink[];
+  /** the wider reference groups, one line in the report's ancestry part */
+  groups?: AncestryGroupsPlain;
   /** present in the report; the 祖源 page reads AncestryResponse.lineages */
   lineages?: LineagesPlain;
 }
@@ -920,6 +922,81 @@ export interface AncestryRelatives {
   removed_all_groups?: number | null;
 }
 
+// ---- the wider reference groups (`genomemo ancestry groups`): a separate, additive answer
+
+/** One cluster of the wider reference: groups this method cannot tell apart, only ever named together. */
+export interface AncestryGroupCluster {
+  cluster: string;
+  /** the cluster's name in the reader's language, groups joined with "+" */
+  label: string;
+  region: string;
+  region_label: string;
+  n_people: number;
+  groups: { group: string; label: string; project: string; project_label: string; n_people: number; loo_own_cluster: number }[];
+}
+
+/** Plain-language reading of `ancestry_group_match` (report.groups_plain); shared with the report page. */
+export interface AncestryGroupsPlain {
+  status: "ok" | "unclear" | "unknown" | "not_run";
+  confidence?: Confidence;
+  text?: string;
+  command?: string;
+  limits?: string;
+  used?: string;
+  cluster?: string;
+  groups_in_cluster?: string[];
+  n_groups?: number | null;
+  n_clusters?: number | null;
+}
+
+export interface AncestryGroups {
+  available: boolean;
+  /** when not available: reference_missing | not_run */
+  reason?: string;
+  status?: "ok" | "unclear" | "too_few_sites" | "no_callable";
+  n_sites?: number;
+  n_assessed?: number;
+  notes?: string[];
+  margin?: number | null;
+  margin_min?: number;
+  cluster?: string;
+  groups_in_cluster?: string[];
+  second_cluster?: string;
+  top?: { cluster: string; label: string; score: number }[];
+  clusters?: AncestryGroupCluster[];
+  reference_version?: string | null;
+  computed_at?: string | null;
+  validation?: {
+    n_sites_used?: number | null;
+    n_reference_people?: number | null;
+    n_groups?: number | null;
+    n_clusters?: number | null;
+    loo_cluster?: number | null;
+    loo_cluster_east_asia?: number | null;
+    loo_group?: number | null;
+    loo_group_east_asia?: number | null;
+    loo_cluster_named?: number | null;
+    share_unclear?: number | null;
+    loo_by_region?: Record<string, { n: number; cluster: number; group: number }> | null;
+    loo_fewer_sites?: Record<string, { group: number; cluster: number; cluster_east_asia: number }> | null;
+    /** the test with no leak: 1000 Genomes people against a reference built from the HGDP people only */
+    known_answer?: {
+      reference: { people: number; groups: number; clusters: number };
+      n_tested: number;
+      same_name: Record<string, { n: number; cluster: string | null; named_right: number; named_wrong: number; unclear: number }>;
+      same_name_total: { n: number; named_right: number; named_wrong: number; unclear: number };
+      absent: { population: string; label?: string; n: number; unclear: number; clusters_named: number };
+    } | null;
+    /** Hudson's Fst: one population in the two projects, two neighbouring populations, random halves of one */
+    fst?: {
+      same_name?: Record<string, number>;
+      neighbours?: Record<string, number>;
+      random_halves?: [number, number];
+    } | null;
+  };
+  plain: AncestryGroupsPlain;
+}
+
 export interface AncestryResponse {
   sample: string;
   available: boolean;
@@ -951,6 +1028,8 @@ export interface AncestryResponse {
   };
   reference_points?: AncestryPoint[];
   plain: AncestryPlain;
+  /** the wider reference groups: its own `available`, built and run separately */
+  groups?: AncestryGroups;
   /** maternal and paternal lines: present whatever `available` says (they need no ancestry reference) */
   lineages?: LineagesPlain;
 }

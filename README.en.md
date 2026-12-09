@@ -69,8 +69,8 @@ on its output. The code is released under Apache-2.0, see [LICENSE](LICENSE) and
 | Rare-variant leads | Rare variants that ClinVar has no conclusion on but that are predicted to break a protein. With SpliceAI installed, also rare variants near an exon boundary that are predicted to change splicing. All of them are leads, not diagnoses; one that lies where reads cannot be placed with certainty (segmental duplications and the like) loses a level automatically |
 | Drugs | Pharmacogenes called with PharmCAT and matched to the CPIC, DPWG and FDA recommendations. With raw reads (CRAM), CYP2D6, HLA-A and HLA-B are typed from the reads by dedicated tools and handed to it; when the data includes mitochondrial DNA, so is MT-RNR1 (hearing loss from aminoglycoside antibiotics) |
 | Traits | 56 sites and haplotypes with published evidence: alcohol metabolism, lactose, caffeine, the ABO blood group (inferred from the genes, never a substitute for blood typing), sites that bear on blood lipids and blood sugar, several well-known inherited-disease sites and more, each with an evidence grade |
-| Ancestry | Continental proportions, the nearest East Asian reference group, and a position on the north-south gradient among Han Chinese. Never a province. Also the maternal (mitochondrial DNA) and paternal (Y chromosome) haplogroups: each stands for one line of ancestors |
-| Polygenic scores | Where the scores for 17 common diseases and traits sit among East Asian reference people: heart, blood vessels and metabolism (coronary artery disease, type 2 diabetes, stroke, atrial fibrillation, hypertension, obesity), cancer (breast, prostate, colorectal, stomach, oesophageal, cervical, ovarian), other (osteoporosis, asthma, gallstones), and height as a check of the pipeline. All are hints only; no personal probability of disease is given; for what a routine check measures directly (blood pressure, body weight, bone density) the page says that the measured value is the answer |
+| Ancestry | Continental proportions, the nearest East Asian reference group, and a position on the north-south gradient among Han Chinese. Never a province. Optionally a wider set of reference groups: which cluster of 78 public reference groups the genome is closest to, named only as a cluster of groups that cannot be told apart, never as a single group. Also the maternal (mitochondrial DNA) and paternal (Y chromosome) haplogroups: each stands for one line of ancestors |
+| Polygenic scores | Where the scores for 18 common diseases and traits sit among East Asian reference people: heart, blood vessels and metabolism (coronary artery disease, type 2 diabetes, stroke, atrial fibrillation, hypertension, obesity, LDL cholesterol), cancer (breast, prostate, colorectal, stomach, oesophageal, cervical, ovarian), other (osteoporosis, asthma, gallstones), and height as a check of the pipeline. All are hints only; no personal probability of disease is given; for what a routine check measures directly (blood pressure, body weight, blood lipids, bone density) the page says that the measured value is the answer |
 | Gene and site lookups | The genotype, coverage, ClinVar context and population frequency for any gene or rsID |
 | Ask | Ask a question directly; the AI queries the data, answers, takes follow-ups, and an answer can be saved as a note |
 
@@ -114,8 +114,8 @@ bcftools must be 1.25 or newer; Node.js 22.22 or newer; Java 17 or newer.
 uv sync
 uv run genomemo setup              # downloads the reference and the knowledge bases (about 23 GB) and builds the shared tables; re-running after an interruption resumes
 uv run genomemo setup --ancestry   # optional: also downloads 1000 Genomes (3.7 GB) and builds the ancestry reference
-uv run genomemo prs fetch          # optional: weight files for the polygenic scores (about 140 MB, from the PGS Catalog); needs the ancestry reference
-uv run genomemo prs build          # about 1.5 minutes, peak memory about 2.5 GB
+uv run genomemo prs fetch          # optional: weight files for the polygenic scores (about 150 MB, from the PGS Catalog); needs the ancestry reference
+uv run genomemo prs build          # about 2 minutes, peak memory about 2.5 GB
 ```
 
 **3. Try it with a public test genome**
@@ -136,7 +136,7 @@ callable_bed = "raw/HG005/HG005_GRCh38_1_22_v4.2.1_benchmark.bed"
 
 ```
 uv run genomemo pipeline HG005   # ingest, annotation, frequencies, clinical screen, drugs, traits, leads, ancestry, polygenic scores
-                                 # measured: about 5 minutes, peak memory 2.3 GB; 3 to 3.5 more minutes with the polygenic-score reference built
+                                 # measured: about 5 minutes, peak memory 2.3 GB; 3 to 4 more minutes with the polygenic-score reference built
 ```
 
 **4. Open the web page**
@@ -284,6 +284,34 @@ CRAM's reference from EBI by their checksums (only the checksums of public seque
 To see it work first, use a public genome that comes with a CRAM: `uv run genomemo fetch dragen_hg00465` (a Southern
 Han Chinese man from 1000 Genomes, Illumina's public DRAGEN re-analysis, about 15 GB), then register `vcf` and `cram`
 as above.
+
+### Ancestry: a wider set of reference groups (optional)
+
+```
+uv run genomemo fetch hgdp_1kgp        # the sample table and QC files, 6 MB
+uv run genomemo ancestry build-groups  # once: reads about 270 MB of genotypes site by site over the network, then builds the reference; about 15 minutes, peak memory about 2.5 GB
+uv run genomemo ancestry groups <id>   # about 40 seconds a sample; once the reference is built, `genomemo pipeline` runs it
+```
+
+The three levels of the Ancestry page use only the 1000 Genomes people, with 5 reference groups in East Asia. This step
+uses the public data in which gnomAD called the Human Genome Diversity Project (HGDP) and 1000 Genomes together with
+one pipeline: 78 reference groups, 24 of them in East Asia, including the 14 minority groups of China that the HGDP
+sampled. It answers one question: which of these reference groups the genome is genetically closest to. It needs the
+ancestry reference first (`setup --ancestry`), and it changes neither the three existing levels nor the reference
+people of the polygenic scores.
+
+- **A cluster, never a single group.** Groups that cannot be told apart genetically are merged into a cluster (78
+  groups in 49 clusters; the 24 East Asian ones in 14). Holding out the reference people one at a time, a single group
+  is right only 74% of the time (East Asia 61%), a cluster 96%.
+- **A stricter test**: the reference keeps only the HGDP people, and the 6 populations of 1000 Genomes that the HGDP
+  sampled under the same name (628 people) are placed in it. 596 were named, 590 of them in the cluster of their
+  namesake; another 32 came out as "cannot tell".
+- **A group that is not in the reference cannot be recognised, and nothing in the result shows it.** Of the 101 Kinh
+  Vietnamese, a population the HGDP did not sample, 47 came out as "cannot tell" and the other 54 were put in 3
+  neighbouring clusters. This dataset has no Korean, Tibetan, Zhuang, Hui or Manchu group, among others.
+- **It is not a statement of ethnicity, nationality or place of family origin**: it says only which reference people
+  the genome most resembles, and nobody's self-reported group was available to check it against. The report words it
+  as "fairly certain" at most, and as "a hint only" for a genome that is a mixture at the continental level.
 
 ### Maternal and paternal lines (haplogroups)
 
@@ -481,7 +509,7 @@ uv run pytest                              # tests (synthetic data only)
 ```
 
 Single steps: `genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|phase`, `genomemo ingest sample|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`, `genomemo screen`,
-`genomemo candidates run|sv`, `genomemo carrier run|validate`, `genomemo mito run`, `genomemo pgx run`, `genomemo traits run|validate`, `genomemo ancestry build|run|haplogroups`, `genomemo prs fetch|validate|build|run`.
+`genomemo candidates run|sv`, `genomemo carrier run|validate`, `genomemo mito run`, `genomemo pgx run`, `genomemo traits run|validate`, `genomemo ancestry build|run|build-groups|groups|haplogroups`, `genomemo prs fetch|validate|build|run`.
 
 Environment variables: `GENOMEMO_DATA` (the data directory, for example on an external disk), `GENOMEMO_DUCKDB_MEMORY`
 (such as `8GB`), `GENOMEMO_DUCKDB_THREADS`, `GENOMEMO_JAVA`, `GENOMEMO_JAVA_XMX`; the locations of the outside tools

@@ -12,7 +12,9 @@ score of something a routine check measures (`measurement` set: blood pressure, 
 density) says, at every percentile and in the short reading too, that the measurement is the answer and the score only
 an inherited tendency, and that a low score is no reason to skip the measurement (MEASURED). Any other disease score
 gets the disease framing, and a clearly low one (20th percentile or below) says it is no reason to have fewer check-ups
-and screenings (LOW_IS_NO_PASS). A quantitative score other than the check carries no disease framing. Every item
+and screenings (LOW_IS_NO_PASS). A quantitative score other than the check carries no disease framing and says which
+way it points (HIGHER_IS_HIGHER: the panel's quantitative scores are scores of the trait's level). A sentence the panel
+gives about the study (`caveat_zh`) follows the effect size, whichever metric it is. Every item
 carries its `group` (cardiometabolic | cancer | other | check) for the page and the report.
 
 Both languages: every sentence is written in Chinese and in English (`genomemo.i18n.T`). In English the trait,
@@ -92,6 +94,12 @@ def _is_check(s: dict[str, Any]) -> bool:
     return s.get("group") == "check" or (s.get("group") is None and s.get("kind") == "quantitative")
 
 
+# A quantitative score in the panel is a score of the trait's level (LDL cholesterol), so a higher score points to a
+# higher value. The check (height) does not say it: it is no health item.
+HIGHER_IS_HIGHER = ("评分越高，遗传上这项指标越容易偏高。",
+                    "A higher score means an inherited tendency towards a higher value.")
+
+
 MEASURED_EN_GENERIC = ("This can be measured directly, and the measured value is the answer; this score only describes "
                        "an inherited tendency. A low score is no reason to skip the measurement.")  # fmt: skip
 
@@ -156,20 +164,21 @@ def _effect_text(s: dict[str, Any]) -> str:
     # Chinese: who the study was in; English: the opening of the sentence, the design beside the size
     who = T(f"{e.get('population_zh') or e.get('population')}的{e.get('design_zh') or '研究'}",
             f"In a study of {population} ({f'{design}; ' if design else ''}{size})")
+    # what about the study makes its number read too large or too well (panel: evaluation.caveat_zh), right after it
+    caveat_en = _english(e.get("caveat_zh"), None)
+    caveat = T(e.get("caveat_zh") or "", f" {caveat_en}" if caveat_en else "")
     if e.get("metric") == "R2":
         name = _short(s)
-        return T((f"在{who}里（{size}），这个评分约能解释 {100 * e['estimate']:.0f}% 的{name}差异"
-                  f"（PGS Catalog {e['ppm']}）。"),
+        gap = " " if name[:1].isascii() else ""  # "的 LDL 胆固醇差异", "的身高差异"
+        return T((f"在{who}里（{size}），这个评分约能解释 {100 * e['estimate']:.0f}% 的{gap}{name}差异"
+                  f"（PGS Catalog {e['ppm']}）。{caveat}"),
                  (f"{who}, this score explains about {100 * e['estimate']:.0f}% of the differences in {_mid(name)} "
-                  f"(PGS Catalog {e['ppm']})."))  # fmt: skip
+                  f"(PGS Catalog {e['ppm']}).{caveat}"))  # fmt: skip
     # an interval the catalog lacks and the panel took from the paper's table (ci_source: paper) says so
     src = T("（据原文）", " (from the paper)") if e.get("ci_source") == "paper" else ""
     ci = (T(f"，95% 置信区间 {_num(e['ci'][0])}–{_num(e['ci'][1])}{src}", f", 95% confidence interval {_num(e['ci'][0])}–{_num(e['ci'][1])}{src}")
           if e.get("ci") else T("，PGS Catalog 没有列出置信区间", ", no confidence interval in the PGS Catalog"))  # fmt: skip
     metric, chance = METRIC_ZH[e["metric"]], CHANCE_ZH[e["metric"]]
-    # what about the study makes its number read too large or too well (panel: evaluation.caveat_zh), right after it
-    caveat_en = _english(e.get("caveat_zh"), None)
-    caveat = T(e.get("caveat_zh") or "", f" {caveat_en}" if caveat_en else "")
     return T((f"在{who}里（{size}），评分每高 1 个标准差，得{s['trait_zh']}的{chance[0]}约是原来的 {_num(e['estimate'])} 倍"
               f"（{metric[0]}{ci}；PGS Catalog {e['ppm']}）。{caveat}{ONE_SD[0]}"),
              (f"{who}, for each 1 standard deviation higher score, the {chance[1]} of getting this disease "
@@ -289,8 +298,8 @@ def prs_plain(a: dict[str, Any]) -> dict[str, Any]:
             head = T(f"{s['trait_zh']}的评分{_pct_text(pct, n)}，{band(pct)}。",
                      f"{_trait(s)}: the score is {_pct_text(pct, n)}, {band(pct)}.")
             if s["kind"] == "quantitative":  # a measured trait: no disease framing, the measurement is the answer
-                text = _sentences(head, _effect_text(s), _measured(s))
-                short = _sentences(head, _measured(s))
+                text = _sentences(head, T(*HIGHER_IS_HIGHER), _effect_text(s), _measured(s))
+                short = _sentences(head, T(*HIGHER_IS_HIGHER), _measured(s))
             else:
                 text = _sentences(head, _effect_text(s), _framing(s, low=pct < 50), _measured(s))
                 short = _sentences(head, _framing(s, short=True, low=pct < 50), _measured(s))

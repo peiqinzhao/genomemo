@@ -1030,8 +1030,8 @@ export default function Prs() {
             <p className="state-title">{t("参考数据还没有建立", "The reference data has not been built yet")}</p>
             <p>
               {t(
-                "多基因评分需要先从 PGS Catalog 下载评分文件（约 140 MB），并在祖源分析的参考人群上算一遍（需要先建立祖源参考数据）。在那之前这里没有任何结果，这不是“查不出来”。",
-                "Polygenic scores first need the score files downloaded from the PGS Catalog (about 140 MB) and computed once over the reference people of the ancestry analysis (the ancestry reference data must be built first). Until then there is no result here at all; this does not mean “nothing could be found”.",
+                "多基因评分需要先从 PGS Catalog 下载评分文件（约 150 MB），并在祖源分析的参考人群上算一遍（需要先建立祖源参考数据）。在那之前这里没有任何结果，这不是“查不出来”。",
+                "Polygenic scores first need the score files downloaded from the PGS Catalog (about 150 MB) and computed once over the reference people of the ancestry analysis (the ancestry reference data must be built first). Until then there is no result here at all; this does not mean “nothing could be found”.",
               )}
             </p>
             <pre className="cmd">{`uv run genomemo prs fetch\nuv run genomemo prs build\nuv run genomemo prs run ${id}`}</pre>

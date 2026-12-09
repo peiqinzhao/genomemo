@@ -17,6 +17,12 @@ is matched this way (99.4-99.5% matched in all, 76-82% without the rule), and at
 independent BMI score that gives both alleles (PGS002360) the obesity score's weights agree with it as well
 on these rows as on the others (r +0.58 against +0.57 on 203,847 and 656,055 sites; the same sign at all of the
 1% largest weights in both groups).
+The LDL cholesterol score (PGS000890) names both alleles and needs none of this (98.9% of its weight matched). Its
+orientation was checked on the reference people, not site by site: two genome-wide scores from different GWAS
+agree at the few heavy loci and hardly at all in the sign of the small weights (rank correlation of the weights
+0.01). Over the 500 reference people it correlates +0.41 with a score built from another GWAS (PGS019849,
+Taiwanese; that file names the effect allele only and was aligned to the stored alleles for this check) and +0.67
+with one built from the same consortium's GWAS by another method (PGS003975).
 Score = sum over sites of weight x copies of the effect allele, written per site as
 `w_alt * ALT dosage + const` (effect allele = ALT: w, 0; effect allele = REF: -w, 2w).
 
@@ -66,9 +72,9 @@ the 512 founders before the relatives were taken out in data/results/prs_validat
     spread of the training people's coordinates (SD ratio 1.00-1.01 on PCs 1-2, 1.00 on the cleaned
     PC3), and projecting with only a lake sample's known sites changes them by a slope of 0.99 or
     more on PCs 1-2 (0.96 on the cleaned PC3).
-  - Tests A and B were run on the panel's first eight scores. The nine scores added in panel version
-    2026.12.08 went through only the comparison with chance that every build stores (next line), not
-    through tests A and B.
+  - Tests A and B were run on the panel's first eight scores. The ten scores added later (nine in panel
+    version 2026.12.08, LDL cholesterol in 2026.12.08-2) went through only the comparison with chance that
+    every build stores (next line), not through tests A and B.
 `calibration` stores that chance level beside the observed range, so the page can say which is which.
 """
 

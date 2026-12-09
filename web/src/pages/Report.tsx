@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useApi } from "../api/client";
 import type {
+  AncestryGroupsPlain,
   Confidence,
   LineageLine,
   LineagesPlain,
@@ -1330,8 +1331,38 @@ function AncestrySection({ r }: { r: ReportData }) {
           </p>
         </>
       )}
+      {p.groups ? <GroupLine p={p.groups} /> : null}
       {p.lineages ? <LineageLines p={p.lineages} /> : null}
     </Section>
+  );
+}
+
+/** The wider reference groups (`genomemo ancestry groups`): one line, outside the counts and the top list. */
+function GroupLine({ p }: { p: AncestryGroupsPlain }) {
+  return (
+    <div className="r-sub r-groups">
+      <h3 className="h3">{t("更广的参考人群", "A wider set of reference groups")}</h3>
+      {p.status === "not_run" ? (
+        <NotRun p={{ status: "not_run", text: p.text ?? "", command: p.command ?? "" }} />
+      ) : (
+        <>
+          <ul className="r-ancestry">
+            <li className={`conf-${p.confidence ?? "unknown"}`}>
+              <ConfidenceChip c={p.confidence ?? "unknown"} />
+              <span>
+                <Marked text={p.text} />
+              </span>
+            </li>
+          </ul>
+          <p className="r-lower">
+            <Marked text={p.limits} />{" "}
+            <SLink to="/ancestry#anc-groups" className="no-print r-lower-link">
+              {t("祖源页", "Ancestry page")}
+            </SLink>
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 
