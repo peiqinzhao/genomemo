@@ -41,7 +41,7 @@ import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .. import config, db
+from .. import config, db, staging
 from ..ancestry.panel import EAS_POPS, _plink2, kgp_dir, read_bed
 from ..ancestry.run import REFERENCE_PEOPLE, reference_is_current
 from ..config import DUCKDB_THREADS, physical_memory_gb
@@ -463,22 +463,19 @@ def assemble(rows: pl.DataFrame, sites: pl.DataFrame, scores: list[dict[str, Any
 
 
 def write_tables(sites: pl.DataFrame, weights: pl.DataFrame, scores: list[dict], score_rows: list[dict]) -> None:
-    lake = config.LAKE
-    for name in TABLES:
-        d = lake / name
-        if d.exists():
-            shutil.rmtree(d)
-        d.mkdir(parents=True)
+    out = {name: staging.stage(config.LAKE / name) for name in TABLES}
     sites.select("idx", pl.concat_str(pl.lit("chr"), "chrom").alias("chrom"), pl.col("pos").cast(pl.Int32), "ref", "alt",
                  rsid=pl.col("kgp_id"), bed_row=pl.col("bed_row"), af_ref="af_ref").write_parquet(
-        lake / "prs_sites" / "prs_sites.parquet", compression="zstd")  # fmt: skip
+        out["prs_sites"] / "prs_sites.parquet", compression="zstd")  # fmt: skip
     ids = [s["score"].pgs_id for s in scores]
     weights.select(pgs_id=pl.col("score").replace_strict(dict(enumerate(ids)), return_dtype=pl.String), idx="idx",
                    w_alt="w_alt", const="const", abs_weight="abs_weight", n_rows="n_rows", match="match",
                    effect_allele="effect_allele", other_allele="other_allele", weight="weight",
-                   rsid="rsid").write_parquet(lake / "prs_weights" / "prs_weights.parquet", compression="zstd")  # fmt: skip
+                   rsid="rsid").write_parquet(out["prs_weights"] / "prs_weights.parquet", compression="zstd")  # fmt: skip
     table = pa.Table.from_pylist(score_rows)
     if "panel_json_en" in table.column_names and pa.types.is_null(table.schema.field("panel_json_en").type):
         i = table.column_names.index("panel_json_en")  # no English file: a string column of nulls, not a null column
         table = table.set_column(i, "panel_json_en", pa.nulls(table.num_rows, pa.string()))
-    pq.write_table(table, lake / "prs_scores" / "prs_scores.parquet", compression="zstd")
+    pq.write_table(table, out["prs_scores"] / "prs_scores.parquet", compression="zstd")
+    for d in out.values():
+        staging.publish(d)

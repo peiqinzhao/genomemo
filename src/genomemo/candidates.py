@@ -171,7 +171,6 @@ data/results/splice_validation/)
 
 from __future__ import annotations
 
-import shutil
 from typing import Any
 
 import duckdb
@@ -179,7 +178,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import typer
 
-from . import db, phasing
+from . import db, phasing, staging
 from .config import LAKE, expected_copies, get_sample, sample_sex
 from .genotype import copy_conflict, depth_floor
 from .queries import _rows, has_table
@@ -883,15 +882,13 @@ SCHEMA_HINT = {
 
 
 def _write(sample: str, rows: list[dict[str, Any]]) -> None:
-    out_dir = LAKE / "candidates" / f"sample={sample}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / "candidates" / f"sample={sample}")
     table = pa.Table.from_pylist(rows) if rows else pa.table({"tier": pa.array([], pa.string())})
     for name, typ in SCHEMA_HINT.items():
         if name in table.column_names and table.schema.field(name).type == pa.null():
             table = table.set_column(table.column_names.index(name), name, pa.array([None] * len(table), typ))
     pq.write_table(table, out_dir / "candidates.parquet", compression="zstd")
+    staging.publish(out_dir)
 
 
 def run_candidates(sample: str) -> dict[str, Any]:

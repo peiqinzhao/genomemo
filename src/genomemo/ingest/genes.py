@@ -20,7 +20,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, DATA, LAKE, REF_FASTA, SOURCES, TMP
 from ..vcftools import require, require_bcftools, run_pipeline
 
@@ -98,11 +98,8 @@ def ingest_genes() -> dict:
         """
     )
     order = "list_position([" + ", ".join(f"'{c}'" for c in CHROMS) + "], chrom)"
-    for table in ("genes", "transcripts", "cds"):
-        d = LAKE / table
-        if d.exists():
-            shutil.rmtree(d)
-        d.mkdir(parents=True)
+    # Each table's next version is written outside the lake's views; the later ones read the earlier ones there.
+    out = {t: staging.stage(LAKE / t) / f"{t}.parquet" for t in ("genes", "transcripts", "cds")}
     con.execute(
         """
         CREATE TEMP TABLE tx AS
@@ -133,16 +130,16 @@ def ingest_genes() -> dict:
             FROM gff WHERE starts_with(attrs, 'ID=gene:')
           ) g LEFT JOIN (SELECT * FROM tx WHERE is_canonical) t USING (gene_id)
           ORDER BY {order.replace('chrom', 'g.chrom')}, g.start_pos
-        ) TO '{LAKE / "genes" / "genes.parquet"}' (FORMAT parquet, COMPRESSION zstd)
+        ) TO '{out["genes"]}' (FORMAT parquet, COMPRESSION zstd)
         """
     )
     con.execute(
         f"""
         COPY (
           SELECT t.*, g.symbol
-          FROM tx t LEFT JOIN read_parquet('{LAKE / "genes" / "genes.parquet"}') g USING (gene_id)
+          FROM tx t LEFT JOIN read_parquet('{out["genes"]}') g USING (gene_id)
           ORDER BY {order.replace('chrom', 't.chrom')}, t.start_pos
-        ) TO '{LAKE / "transcripts" / "transcripts.parquet"}' (FORMAT parquet, COMPRESSION zstd)
+        ) TO '{out["transcripts"]}' (FORMAT parquet, COMPRESSION zstd)
         """
     )
     con.execute(
@@ -151,16 +148,18 @@ def ingest_genes() -> dict:
           SELECT t.symbol, t.gene_id, t.transcript_id, c.chrom, c.start_pos, c.end_pos, t.is_mane_select
           FROM (SELECT chrom, start_pos, end_pos, regexp_extract(attrs, 'Parent=transcript:([^;]+)', 1) AS transcript_id
                 FROM gff WHERE type = 'CDS') c
-          JOIN read_parquet('{LAKE / "transcripts" / "transcripts.parquet"}') t USING (transcript_id)
+          JOIN read_parquet('{out["transcripts"]}') t USING (transcript_id)
           ORDER BY {order.replace('chrom', 'c.chrom')}, c.start_pos
-        ) TO '{LAKE / "cds" / "cds.parquet"}' (FORMAT parquet, COMPRESSION zstd)
+        ) TO '{out["cds"]}' (FORMAT parquet, COMPRESSION zstd)
         """
     )
     counts = {
-        t: con.execute(f"SELECT count(*) FROM read_parquet('{LAKE / t / (t + '.parquet')}')").fetchone()[0]
+        t: con.execute(f"SELECT count(*) FROM read_parquet('{out[t]}')").fetchone()[0]
         for t in ("genes", "transcripts", "cds")
     }
     con.close()
+    for path in out.values():
+        staging.publish(path.parent)
     src, version = latest_gff()
     db.record_source(
         "ensembl_genes", "annotation", version=f"Ensembl {version}", source=src,
@@ -209,10 +208,7 @@ def annotate_consequences() -> dict:
     )  # fmt: skip
     sites.unlink()
 
-    out_dir = LAKE / "csq"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / "csq")
     out = out_dir / "csq.parquet"
     high = "[" + ", ".join(f"'{t}'" for t in HIGH) + "]"
     moderate = "[" + ", ".join(f"'{t}'" for t in MODERATE) + "]"
@@ -254,6 +250,7 @@ def annotate_consequences() -> dict:
         con.execute(f"SELECT impact, count(*) FROM read_parquet('{out}') GROUP BY 1 ORDER BY 2 DESC").fetchall()
     )
     con.close()
+    staging.publish(out_dir)
     tsv.unlink()
     bcftools_version = subprocess.run(["bcftools", "--version"], capture_output=True, text=True, check=False).stdout.split("\n")[0]
     stats = {"n_variants_annotated_from": n_sites, "n_rows": n_rows, "by_impact": by_impact}

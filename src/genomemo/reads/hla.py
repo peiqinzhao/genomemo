@@ -90,7 +90,7 @@ from typing import Any
 
 import duckdb
 
-from .. import db
+from .. import db, staging
 from ..config import DATA, LAKE, REF_FASTA, SOURCES, TMP, Sample
 from ..pgx.outside import OutsideCall
 from ..vcftools import require
@@ -551,14 +551,11 @@ def write_table(sample_id: str, summary: dict[str, Any]) -> Path:
     meta = {k: summary[k] for k in ("tool", "tool_version", "database", "database_version")}
     con.executemany(f"INSERT INTO t VALUES ({', '.join('?' for _ in SCHEMA)})",
                     [tuple({**r, **meta}[c] for c, _ in SCHEMA) for r in summary["rows"]])  # fmt: skip
-    out_dir = LAKE / TABLE / f"sample={sample_id}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / TABLE / f"sample={sample_id}")
     out = out_dir / f"{TABLE}.parquet"
     order = ", ".join(f"'{g}'" for g in GENES)
     con.execute(f"COPY (SELECT * FROM t ORDER BY list_position([{order}], gene)) TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
-    return out
+    return staging.publish(out_dir) / out.name
 
 
 def type_sample(sample: Sample, *, threads: int | None = None, unmapped: bool = True, keep_work: bool = False) -> dict[str, Any]:

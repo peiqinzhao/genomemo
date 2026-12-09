@@ -9,10 +9,9 @@ Tables
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
-from .. import db
+from .. import db, staging
 from ..config import LAKE, SOURCES
 
 # ACMG "Variants to report" wording -> rule the screen can apply.
@@ -49,14 +48,10 @@ def latest_dir() -> Path:
 def ingest_genelists() -> dict:
     src = latest_dir()
     con = db.scratch()
-    for t in ("acmg_sf", "gene_disease", "gene_moi"):
-        d = LAKE / t
-        if d.exists():
-            shutil.rmtree(d)
-        d.mkdir(parents=True)
-    acmg = LAKE / "acmg_sf" / "acmg_sf.parquet"
-    gd = LAKE / "gene_disease" / "gene_disease.parquet"
-    moi = LAKE / "gene_moi" / "gene_moi.parquet"
+    staged = {t: staging.stage(LAKE / t) for t in ("acmg_sf", "gene_disease", "gene_moi")}
+    acmg = staged["acmg_sf"] / "acmg_sf.parquet"
+    gd = staged["gene_disease"] / "gene_disease.parquet"
+    moi = staged["gene_moi"] / "gene_moi.parquet"
     con.execute(
         f"""
         COPY (
@@ -117,6 +112,8 @@ def ingest_genelists() -> dict:
         "genes_with_moi": con.execute(f"SELECT count(*) FROM read_parquet('{moi}')").fetchone()[0],
     }
     con.close()
+    for d in staged.values():
+        staging.publish(d)
     db.record_source("acmg_sf", "annotation", version="ACMG SF v3.3 (ClinGen sheet)", source=src / "acmg_sf.csv",
                      url="https://www.ncbi.nlm.nih.gov/pubmed/40568962", n_rows=counts["acmg_genes"], details=counts)
     db.record_source("gencc", "annotation", version=f"GenCC export {src.name}", source=src / "gencc_submissions.tsv",

@@ -104,7 +104,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, DATA, LAKE, REF_FASTA, TMP
 from ..queries import has_table
 from .genes import CANONICAL_GFF
@@ -596,12 +596,9 @@ def _existing(settings: dict[str, Any]) -> tuple[set[tuple], bool]:
         return set(), True
     keep = f"coalesce(s.not_scored_reason, '') <> 'tool_error' AND {scope_sql('s')}"
     if con.execute(f"SELECT count(*) FROM {src} s WHERE NOT ({keep})").fetchone()[0]:
-        kept = TMP / "splice_pred_kept.parquet"
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        con.execute(f"COPY (SELECT * FROM {src} s WHERE {keep}) TO '{kept}' (FORMAT parquet, COMPRESSION zstd)")
-        for p in d.glob("*.parquet"):
-            p.unlink()
-        shutil.move(kept, d / "part-kept.parquet")
+        with staging.replacing(d) as out:  # the kept rows in one file take the place of every part
+            con.execute(f"COPY (SELECT * FROM {src} s WHERE {keep}) TO '{out / 'part-kept.parquet'}' "
+                        "(FORMAT parquet, COMPRESSION zstd)")  # fmt: skip
     rows = con.execute(
         f"SELECT DISTINCT chrom, pos, ref, alt, transcript_id, tool_version, max_distance, annotation FROM {src}"
     ).fetchall()
@@ -622,10 +619,9 @@ def _base_row(a: tuple, t: Transcript, af: float, settings: dict[str, Any], stam
 def _write_part(rows: list[dict[str, Any]], name: str) -> None:
     if not rows:
         return
-    d = LAKE / TABLE
-    d.mkdir(parents=True, exist_ok=True)
     cols = {f.name: [r.get(f.name) for r in rows] for f in SCHEMA}
-    pq.write_table(pa.table(cols, schema=SCHEMA), d / name, compression="zstd")
+    with staging.replacing_file(LAKE / TABLE / name) as tmp:
+        pq.write_table(pa.table(cols, schema=SCHEMA), tmp, compression="zstd")
 
 
 def ingest_splice(n_jobs: int | None = None, log=print) -> dict[str, Any]:
@@ -651,7 +647,7 @@ def ingest_splice(n_jobs: int | None = None, log=print) -> dict[str, Any]:
     done, stale = _existing(settings)
     if stale:
         log("  splice_pred holds rows from other settings (tool version, window or gene annotation): re-scoring all.")
-        shutil.rmtree(LAKE / TABLE)
+        staging.clear(LAKE / TABLE)
         done = set()
     todo = [(a, t, af) for a, t, af in pairs if (*a, t.transcript_id) not in done]
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")

@@ -22,10 +22,9 @@ Both files are kept as downloaded under data/sources/ (`genomemo fetch clingen_d
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
-from .. import db
+from .. import db, staging
 from ..config import LAKE, SOURCES
 
 
@@ -34,19 +33,16 @@ def _latest(name: str, filename: str) -> Path | None:
     return files[-1] if files else None
 
 
-def _reset(table: str) -> Path:
-    d = LAKE / table
-    if d.exists():
-        shutil.rmtree(d)
-    d.mkdir(parents=True)
-    return d / f"{table}.parquet"
+def _staged(table: str) -> Path:
+    """Where to write the table's next version; `staging.publish(out.parent)` puts it in place."""
+    return staging.stage(LAKE / table) / f"{table}.parquet"
 
 
 def ingest_dosage(con) -> dict | None:
     src = _latest("clingen_dosage", "ClinGen_gene_curation_list_GRCh38.tsv")
     if src is None:
         return None
-    out = _reset("gene_dosage")
+    out = _staged("gene_dosage")
     con.execute(
         f"""
         COPY (
@@ -66,6 +62,7 @@ def ingest_dosage(con) -> dict | None:
         f"SELECT count(*), histogram(coalesce(hi_score::VARCHAR, 'not evaluated')) FROM read_parquet('{out}')"
     ).fetchone()
     stats = {"n_genes": n, "by_hi_score": {str(k): v for k, v in by.items()}}
+    staging.publish(out.parent)
     db.record_source(
         "clingen_dosage", "annotation", version=f"ClinGen dosage sensitivity, downloaded {src.parent.name}",
         source=src, url="https://ftp.clinicalgenome.org/ClinGen_gene_curation_list_GRCh38.tsv", n_rows=n, details=stats,
@@ -77,7 +74,7 @@ def ingest_gnomad_constraint(con) -> dict | None:
     src = _latest("gnomad_constraint", "gnomad.v4.1.constraint_metrics.tsv")
     if src is None:
         return None
-    out = _reset("gene_constraint")
+    out = _staged("gene_constraint")
     genes = LAKE / "genes" / "genes.parquet"
     symbol = f"(SELECT symbol FROM read_parquet('{genes}') g WHERE g.gene_id = c.gene_id)" if genes.exists() else "NULL"
     canonical = (f"(SELECT canonical_transcript FROM read_parquet('{genes}') g WHERE g.gene_id = c.gene_id)"
@@ -115,6 +112,7 @@ def ingest_gnomad_constraint(con) -> dict | None:
     )
     n, n_loeuf = con.execute(f"SELECT count(*), count(loeuf) FROM read_parquet('{out}')").fetchone()
     stats = {"n_genes": n, "n_with_loeuf": n_loeuf}
+    staging.publish(out.parent)
     db.record_source(
         "gnomad_constraint", "annotation", version="gnomAD v4.1 constraint metrics", source=src,
         url="https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/constraint/gnomad.v4.1.constraint_metrics.tsv",

@@ -15,6 +15,7 @@ from typing import Any
 
 import duckdb
 
+from . import staging
 from .config import CHROMS, DB_PATH, DUCKDB_MEMORY_LIMIT, DUCKDB_THREADS, LAKE, TMP
 
 META_DIR = LAKE / "_meta"
@@ -140,4 +141,4 @@ def record_source(
         "n_rows": n_rows,
         "details": details or {},
     }
-    (META_DIR / f"{name}.json").write_text(json.dumps(payload, indent=2, ensure_ascii=False))
+    staging.write_text(META_DIR / f"{name}.json", json.dumps(payload, indent=2, ensure_ascii=False))

@@ -65,7 +65,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .. import config, db
+from .. import config, db, staging
 from ..config import DUCKDB_THREADS, physical_memory_gb
 from ..ingest.freq import _info_float, _info_int, _read_vcf
 from . import model
@@ -485,27 +485,24 @@ def write_reference(site_cols: dict, ref_cols: dict, constants: dict) -> int:
     `ancestry_ref` has a row for every East Asian founder: the reference people (`in_reference`, numbered by
     `ref_order` in the order of the matrix) and the ones taken out, with the reason and no analysis columns.
     """
-    lake = config.LAKE
-    for name in TABLES:
-        d = lake / name
-        if d.exists():
-            shutil.rmtree(d)
-        d.mkdir(parents=True)
+    staged = {name: staging.stage(config.LAKE / name) for name in TABLES}
     pq.write_table(pa.table({k: _arrow(v) for k, v in site_cols.items()}),
-                   lake / "ancestry_sites" / "ancestry_sites.parquet", compression="zstd")  # fmt: skip
+                   staged["ancestry_sites"] / "ancestry_sites.parquet", compression="zstd")  # fmt: skip
     ref = pa.table({k: _arrow(v) for k, v in ref_cols.items() if k not in ("gt", "excluded")})
     out = ref_cols.get("excluded") or []
     if out:
         cols = [pa.array([r[f.name] for r in out], f.type) if f.name in out[0] else pa.nulls(len(out), f.type)
                 for f in ref.schema]  # fmt: skip
         ref = pa.concat_tables([ref, pa.Table.from_arrays(cols, schema=ref.schema)])
-    pq.write_table(ref, lake / "ancestry_ref" / "ancestry_ref.parquet", compression="zstd")
+    pq.write_table(ref, staged["ancestry_ref"] / "ancestry_ref.parquet", compression="zstd")
     # The reference people's genotypes are a matrix, not a table: kept beside the lake tables (a folder
     # starting with "_" is not exposed as a view), so that SQL over the lake never drags it along.
-    matrix_path().parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(matrix_path(), gt=np.stack(ref_cols["gt"]), iid=np.array([str(v) for v in ref_cols["iid"]]))
+    with staging.replacing_file(matrix_path()) as tmp:
+        np.savez_compressed(tmp, gt=np.stack(ref_cols["gt"]), iid=np.array([str(v) for v in ref_cols["iid"]]))
     pq.write_table(pa.table({"key": pa.array(list(constants)), "value": pa.array([float(v) for v in constants.values()])}),
-                   lake / "ancestry_model" / "ancestry_model.parquet", compression="zstd")  # fmt: skip
+                   staged["ancestry_model"] / "ancestry_model.parquet", compression="zstd")  # fmt: skip
+    for d in staged.values():
+        staging.publish(d)
     return ref.num_rows
 
 

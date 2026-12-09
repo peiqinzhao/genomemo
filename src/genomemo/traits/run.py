@@ -14,7 +14,6 @@ table written before the `_en` columns existed passes through unchanged (Chinese
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
 from typing import Any
 
@@ -22,7 +21,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .. import db, phasing
+from .. import db, phasing, staging
 from ..config import LAKE, get_sample
 from ..genotype import Site, genotype_sites
 from ..i18n import get_lang, normalise, use_lang
@@ -180,13 +179,10 @@ def evaluate_sample(
 
 
 def write_rows(sample: str, rows: list[dict[str, Any]]) -> str:
-    out_dir = LAKE / TABLE / f"sample={sample}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{TABLE}.parquet"
-    tmp = out.with_suffix(".tmp.parquet")
-    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), tmp, compression="zstd")
-    os.replace(tmp, out)
-    return str(out)
+    target = LAKE / TABLE / f"sample={sample}"
+    with staging.replacing(target) as out_dir:
+        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), out_dir / f"{TABLE}.parquet", compression="zstd")
+    return str(target / f"{TABLE}.parquet")
 
 
 def run_sample(sample: str, panel: Panel | None = None, panel_en: Panel | None = None) -> dict[str, Any]:

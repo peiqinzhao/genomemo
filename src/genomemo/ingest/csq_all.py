@@ -32,7 +32,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, DATA, LAKE, REF_FASTA, TMP
 from ..vcftools import require, require_bcftools, run_pipeline
 from .genes import HIGH, LOW, MODERATE, latest_gff
@@ -132,10 +132,7 @@ def annotate_all_transcripts() -> dict:
 
 def build_table(tsv: Path, n_sites: int | None = None) -> dict:
     """Shape the BCSQ lines in `tsv` into the `csq_all` table and record its provenance."""
-    out_dir = LAKE / "csq_all"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / "csq_all")
     out = out_dir / "csq_all.parquet"
     con = db.scratch()
     con.execute(
@@ -277,6 +274,7 @@ def build_table(tsv: Path, n_sites: int | None = None) -> dict:
         con.execute(f"SELECT impact, count(*) FROM read_parquet('{out}') GROUP BY 1 ORDER BY 2 DESC").fetchall()
     )
     con.close()
+    staging.publish(out_dir)
     bcftools_version = (subprocess.run(["bcftools", "--version"], capture_output=True, text=True, check=False).stdout.split("\n")[0]
                         if shutil.which("bcftools") else "bcftools")
     stats = {"n_variants_annotated_from": n_sites, "n_rows": n_rows, "n_alleles_with_rows": n_alleles,

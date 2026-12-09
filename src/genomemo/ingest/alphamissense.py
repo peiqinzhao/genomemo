@@ -8,9 +8,7 @@ evidence only: it never makes a finding on its own.
 
 from __future__ import annotations
 
-import shutil
-
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, LAKE, SOURCES
 
 
@@ -18,10 +16,7 @@ def ingest_alphamissense() -> dict:
     src = SOURCES / "alphamissense" / "hg38" / "AlphaMissense_hg38.tsv.gz"
     if not src.exists():
         raise FileNotFoundError("AlphaMissense file missing. Run: genomemo fetch alphamissense")
-    out_dir = LAKE / "alphamissense"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / "alphamissense")
     out = out_dir / "alphamissense.parquet"
     order = "list_position([" + ", ".join(f"'{c}'" for c in CHROMS) + "], chrom)"
     con = db.connect()
@@ -53,6 +48,7 @@ def ingest_alphamissense() -> dict:
     n_rows = con.execute(f"SELECT count(*) FROM read_parquet('{out}')").fetchone()[0]
     by_class = dict(con.execute(f"SELECT am_class, count(*) FROM read_parquet('{out}') GROUP BY 1").fetchall())
     con.close()
+    staging.publish(out_dir)
     stats = {"n_rows": n_rows, "by_class": by_class}
     db.record_source(
         "alphamissense", "annotation", version="AlphaMissense hg38 (Cheng et al. 2023)", source=src,

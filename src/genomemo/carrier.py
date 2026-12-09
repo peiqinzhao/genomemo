@@ -86,7 +86,6 @@ the hand-back of 2026-12-08 come from there.
 from __future__ import annotations
 
 import json
-import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,7 +96,7 @@ import pyarrow.parquet as pq
 import typer
 import yaml
 
-from . import config, db, i18n
+from . import config, db, i18n, staging
 from .config import ROOT, expected_copies, get_sample, sample_sex
 from .genotype import PARALOG_REGIONS, genotype_sites_from, paralog_region
 from .queries import _rows, has_table
@@ -768,12 +767,9 @@ SCHEMA = pa.schema([
 
 
 def write(sample: str, rows: list[dict[str, Any]], lake: Path | None = None) -> None:
-    out = (lake or config.LAKE) / TABLE / f"sample={sample}"
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
     table = pa.Table.from_pylist(rows, schema=SCHEMA) if rows else SCHEMA.empty_table()
-    pq.write_table(table, out / f"{TABLE}.parquet", compression="zstd")
+    with staging.replacing((lake or config.LAKE) / TABLE / f"sample={sample}") as out:
+        pq.write_table(table, out / f"{TABLE}.parquet", compression="zstd")
 
 
 def counts(rows: list[dict[str, Any]]) -> dict[str, int]:

@@ -213,13 +213,12 @@ from __future__ import annotations
 import gzip
 import json
 import re
-import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, LAKE, SOURCES, TMP, expected_copies, sample_sex
 
 METHOD = "genomemo sv"
@@ -961,18 +960,15 @@ def load_rows(con, name: str, rows: list[dict[str, Any]], schema: list[tuple[str
 
 
 def _write(con, rows: list[dict[str, Any]], schema: list[tuple[str, str]], out: Path) -> int:
-    out.parent.mkdir(parents=True, exist_ok=True)
+    """The directory of `out` (a table, or one sample's part of it) becomes this one file."""
     load_rows(con, "_w", rows, schema)
-    con.execute(f"COPY _w TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
+    with staging.replacing(out.parent) as d:
+        con.execute(f"COPY _w TO '{d / out.name}' (FORMAT parquet, COMPRESSION zstd)")
     return len(rows)
 
 
 def _sample_dir(lake: Path, table: str, sample_id: str) -> Path:
-    d = lake / table / f"sample={sample_id}"
-    if d.exists():
-        shutil.rmtree(d)
-    d.mkdir(parents=True)
-    return d
+    return lake / table / f"sample={sample_id}"
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1137,8 +1133,6 @@ def build_clingen_regions(path: Path | None = None) -> dict[str, Any]:
         raise FileNotFoundError("ClinGen region list not found: run `genomemo fetch clingen_regions`")
     rows, stats = clingen_regions_rows(path)
     out_dir = LAKE / T_CLINGEN
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
     con = db.scratch()
     _write(con, sorted(rows, key=lambda r: (CHROM_RANK[r["chrom"]], r["start_pos"])), CLINGEN_SCHEMA,
            out_dir / f"{T_CLINGEN}.parquet")  # fmt: skip
@@ -1193,10 +1187,7 @@ def build_popfreq(source: str, vcf: Path | None = None) -> dict[str, Any]:
     log = TMP / f"sv_popfreq.{source}.log"
     t0 = time.time()
     run_pipeline([["bcftools", "query", "-f", fmt, str(vcf)]], tsv, log)
-    out_dir = LAKE / T_POP / f"source={source}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / T_POP / f"source={source}")
     out = out_dir / "sv_popfreq.parquet"
     keys = ["chrom", "pos", "site_id", "alt", "filter", "svtype_raw", "svlen_raw", "end_raw", "chr2", *fields]
     types = ["VARCHAR", "BIGINT", "VARCHAR", "VARCHAR", "VARCHAR", "VARCHAR", "VARCHAR", "BIGINT", "VARCHAR",
@@ -1240,6 +1231,7 @@ def build_popfreq(source: str, vcf: Path | None = None) -> dict[str, Any]:
                            count(*) FILTER (WHERE svtype = 'CNV'), count(*) FILTER (WHERE af_eas IS NOT NULL)
                     FROM read_parquet('{out}')""").fetchone()))  # fmt: skip
     con.close()
+    staging.publish(out_dir)
     tsv.unlink(missing_ok=True)
     stats["seconds"] = round(time.time() - t0, 1)
     stats["fields"] = {k: v for k, v in fields.items() if v in info}

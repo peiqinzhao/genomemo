@@ -43,6 +43,8 @@ npm run shots            # 改了页面时：所有页面的无头浏览器检�
   在公开样本上对照参考答案做验证，把方法和汇总数字写进模块的文档字符串。
 - 新的状态、分级或理由字符串，要在 `web/src/lib/labels.ts` 里加中文和英文。
 - 改 SQL 沙箱时，在 `tests/test_sql_sandbox.py` 里加一条对应的攻击测试。
+- 写数据表时不要先清空目录再往里写，也不要把临时文件放在表的目录里：每个页面请求都会打开所有的表，写到一半的表会让所有页面报错。
+  用 `genomemo.staging`（`stage` 写完后 `publish`，或 `with staging.replacing(...)`）；`tests/test_staging.py` 会检查。
 - 新的数据源加进 `fetch.py` 的目录，并在 `DATA_SOURCES.md` 里写明它的条款。
 
 ## 许可

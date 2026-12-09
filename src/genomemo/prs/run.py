@@ -26,7 +26,6 @@ status: ok | too_few_sites | reference_mismatch | not_applicable | sex_unknown |
 from __future__ import annotations
 
 import json
-import os
 from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
@@ -35,7 +34,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .. import config, db
+from .. import config, db, staging
 from ..ancestry.panel import EAS_POPS
 from ..ancestry.run import EAST_ASIAN_SHARE, REFERENCE_PEOPLE, reference_is_current
 from ..config import get_sample
@@ -193,14 +192,11 @@ def analyse(g: np.ndarray, ref: dict[str, Any], anc: dict[str, Any] | None, sex:
 
 
 def write_rows(sample: str, rows: list[dict[str, Any]]) -> str:
-    out_dir = config.LAKE / TABLE / f"sample={sample}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{TABLE}.parquet"
-    tmp = out.with_suffix(".tmp.parquet")
+    target = config.LAKE / TABLE / f"sample={sample}"
     table = pa.Table.from_pylist([{f.name: r.get(f.name) for f in SCHEMA} for r in rows], schema=SCHEMA)
-    pq.write_table(table, tmp, compression="zstd")
-    os.replace(tmp, out)
-    return str(out)
+    with staging.replacing(target) as out_dir:
+        pq.write_table(table, out_dir / f"{TABLE}.parquet", compression="zstd")
+    return str(target / f"{TABLE}.parquet")
 
 
 def ancestry_of(con, sample: str) -> dict[str, Any] | None:

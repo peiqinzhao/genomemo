@@ -30,13 +30,13 @@ from __future__ import annotations
 import html
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
+from .. import staging
 from ..config import LAKE
 from .outside import OutsideCall
 from .outside import annotate as annotate_outside
@@ -87,13 +87,10 @@ def _create(con: duckdb.DuckDBPyConnection, name: str, schema: list[tuple[str, s
 
 
 def _write(con: duckdb.DuckDBPyConnection, table: str, sample_id: str, select: str) -> int:
-    out_dir = LAKE / table / f"sample={sample_id}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
-    out = out_dir / f"{table}.parquet"
-    con.execute(f"COPY ({select}) TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
-    return con.execute(f"SELECT count(*) FROM read_parquet('{out}')").fetchone()[0]
+    with staging.replacing(LAKE / table / f"sample={sample_id}") as out_dir:
+        out = out_dir / f"{table}.parquet"
+        con.execute(f"COPY ({select}) TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
+        return con.execute(f"SELECT count(*) FROM read_parquet('{out}')").fetchone()[0]
 
 
 # --------------------------------------------------------------------------- positions

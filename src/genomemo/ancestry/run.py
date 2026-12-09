@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import os
 from datetime import UTC, datetime
 from typing import Any
 
@@ -30,7 +29,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .. import config, db
+from .. import config, db, staging
 from ..config import get_sample
 from ..genotype import genotype_sites_from
 from ..queries import has_table
@@ -166,13 +165,11 @@ def analyse(g: np.ndarray, reference: dict[str, Any]) -> dict[str, Any]:
 
 
 def write_row(sample: str, row: dict[str, Any]) -> str:
-    out_dir = config.LAKE / TABLE / f"sample={sample}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{TABLE}.parquet"
-    tmp = out.with_suffix(".tmp.parquet")
-    pq.write_table(pa.Table.from_pylist([{f.name: row.get(f.name) for f in SCHEMA}], schema=SCHEMA), tmp, compression="zstd")
-    os.replace(tmp, out)
-    return str(out)
+    target = config.LAKE / TABLE / f"sample={sample}"
+    table = pa.Table.from_pylist([{f.name: row.get(f.name) for f in SCHEMA}], schema=SCHEMA)
+    with staging.replacing(target) as out_dir:
+        pq.write_table(table, out_dir / f"{TABLE}.parquet", compression="zstd")
+    return str(target / f"{TABLE}.parquet")
 
 
 def run_sample(sample: str) -> dict[str, Any]:

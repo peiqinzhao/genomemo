@@ -60,13 +60,12 @@ tier
 
 from __future__ import annotations
 
-import shutil
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from . import db, phasing
+from . import db, phasing, staging
 from .config import LAKE, expected_copies, sample_sex
 from .genotype import alpha_globin_arrangements, alpha_globin_copies, copy_conflict, depth_floor
 from .queries import _rows, has_table
@@ -391,10 +390,7 @@ def run_screen(sample: str) -> dict[str, Any]:
             per_gene[r["gene"]] = per_gene.get(r["gene"], 0) + 1
     findings = [_classify(r, per_gene.get(r["gene"], 0)) for r in rows]
     findings.sort(key=lambda f: (TIER_ORDER.index(f["tier"]), -(f["stars"] or 0), f["gene"] or ""))
-    out_dir = LAKE / "findings" / f"sample={sample}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / "findings" / f"sample={sample}")
     schema_hint = {"af_gnomad": pa.float64(), "af_gnomad_eas": pa.float64(), "af_wbbc": pa.float64(),
                    "af_max": pa.float64(), "phase": pa.string(), "phase_partner": pa.string(),
                    "phase_source": pa.string(), "phase_hint": pa.string()}
@@ -403,6 +399,7 @@ def run_screen(sample: str) -> dict[str, Any]:
         if name in table.column_names and table.schema.field(name).type == pa.null():
             table = table.set_column(table.column_names.index(name), name, pa.array([None] * len(table), typ))
     pq.write_table(table, out_dir / "findings.parquet", compression="zstd")
+    staging.publish(out_dir)
     by_tier = {t: sum(f["tier"] == t for f in findings) for t in TIER_ORDER}
     clinvar_version = con.execute("SELECT version FROM sources WHERE name = 'clinvar'").fetchone()[0]
     con.close()

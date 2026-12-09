@@ -7,10 +7,9 @@ through the same normalisation as sample calls, so the two join on (chrom, pos, 
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, LAKE, REF_FASTA, SOURCES, TMP
 from ..vcftools import chr_rename_map, parse_norm_stats, require, run_pipeline, vcf_header
 
@@ -77,10 +76,7 @@ def ingest_clinvar(vcf: Path | None = None) -> dict:
     stderr = run_pipeline(stages, tsv, log)
     norm_stats = parse_norm_stats(stderr)
 
-    out_dir = LAKE / "clinvar"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / "clinvar")
     out = out_dir / "clinvar.parquet"
 
     columns = {
@@ -139,6 +135,7 @@ def ingest_clinvar(vcf: Path | None = None) -> dict:
         con.execute(f"SELECT sig, count(*) FROM read_parquet('{out}') GROUP BY 1 ORDER BY 2 DESC").fetchall()
     )
     con.close()
+    staging.publish(out_dir)
     tsv.unlink(missing_ok=True)
     stats = {"n_rows": n_rows, "n_plp": n_plp, "by_sig": by_sig, "norm": norm_stats}
     db.record_source(

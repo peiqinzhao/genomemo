@@ -88,7 +88,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, DATA, LAKE, REF_FASTA, Sample
 from ..vcftools import (
     chr_rename_map,
@@ -264,9 +264,7 @@ def block_n50(spans_and_sizes: list[tuple[int, int]]) -> int | None:
 def write_tables(sample_id: str, tsvs: list[Path], row: dict[str, Any]) -> dict[str, Any]:
     """Write `phase` from the per-chromosome files and `phase_summary` from `row` plus the counts."""
     con = db.scratch()
-    out_dir = LAKE / TABLE / f"sample={sample_id}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+    out_dir = staging.stage(LAKE / TABLE / f"sample={sample_id}")  # stays empty when nothing was phased
     counts: dict[str, Any] = {"n_het": 0, "n_phased": 0, "n_sets": 0, "share_phased": None, "block_n50": None,
                               "median_set_alleles": None}  # fmt: skip
     if tsvs:
@@ -277,7 +275,6 @@ def write_tables(sample_id: str, tsvs: list[Path], row: dict[str, Any]) -> dict[
                   columns={{'chrom':'VARCHAR','pos':'INTEGER','ref':'VARCHAR','alt':'VARCHAR','gt':'VARCHAR','ps':'BIGINT'}})"""
         )
         con.execute(f"CREATE TEMP TABLE phased AS {PHASED_ROWS}")
-        out_dir.mkdir(parents=True)
         con.execute(
             f"""COPY (SELECT * FROM phased ORDER BY chrom, pos, ref, alt) TO '{out_dir / "phase.parquet"}'
                 (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)"""
@@ -292,13 +289,12 @@ def write_tables(sample_id: str, tsvs: list[Path], row: dict[str, Any]) -> dict[
         ).fetchone()[0]
         counts["share_phased"] = round(counts["n_phased"] / counts["n_het"], 4) if counts["n_het"] else None
     full = {**row, **counts, "sample": sample_id}
-    sdir = LAKE / SUMMARY / f"sample={sample_id}"
-    if sdir.exists():
-        shutil.rmtree(sdir)
-    sdir.mkdir(parents=True)
+    sdir = staging.stage(LAKE / SUMMARY / f"sample={sample_id}")
     con.execute(f"CREATE TEMP TABLE s ({', '.join(f'{c} {t}' for c, t in SUMMARY_SCHEMA)})")
     con.execute(f"INSERT INTO s VALUES ({', '.join('?' for _ in SUMMARY_SCHEMA)})", [full[c] for c, _ in SUMMARY_SCHEMA])
     con.execute(f"COPY s TO '{sdir / (SUMMARY + '.parquet')}' (FORMAT parquet, COMPRESSION zstd)")
+    staging.publish(out_dir)
+    staging.publish(sdir)  # last: a row here says the step ran
     con.close()
     return full
 

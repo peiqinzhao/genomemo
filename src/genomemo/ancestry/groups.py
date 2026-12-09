@@ -134,7 +134,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import os
 import shutil
 import subprocess
 import time
@@ -147,7 +146,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .. import config, db
+from .. import config, db, staging
 from ..config import DUCKDB_THREADS, get_sample, physical_memory_gb
 from ..genotype import genotype_sites_from
 from ..queries import has_table
@@ -794,17 +793,15 @@ GROUPS_SCHEMA = pa.schema([
 
 def write_reference(group_cols: dict, ref_cols: dict, arrays: dict) -> int:
     """Write the two tables and the per-group sums. Returns the number of rows of `ancestry_groups`."""
-    for name in (GROUPS_TABLE, REF_TABLE):
-        d = config.LAKE / name
-        if d.exists():
-            shutil.rmtree(d)
-        d.mkdir(parents=True)
+    out = {name: staging.stage(config.LAKE / name) for name in (GROUPS_TABLE, REF_TABLE)}
     pq.write_table(pa.table({k: pa.array(v) for k, v in group_cols.items()}, schema=GROUPS_SCHEMA),
-                   config.LAKE / GROUPS_TABLE / f"{GROUPS_TABLE}.parquet", compression="zstd")  # fmt: skip
+                   out[GROUPS_TABLE] / f"{GROUPS_TABLE}.parquet", compression="zstd")  # fmt: skip
     pq.write_table(pa.table({k: pa.array(v, REF_SCHEMA.field(k).type) for k, v in ref_cols.items()}, schema=REF_SCHEMA),
-                   config.LAKE / REF_TABLE / f"{REF_TABLE}.parquet", compression="zstd")  # fmt: skip
-    stats_path().parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(stats_path(), **arrays)
+                   out[REF_TABLE] / f"{REF_TABLE}.parquet", compression="zstd")  # fmt: skip
+    with staging.replacing_file(stats_path()) as tmp:
+        np.savez_compressed(tmp, **arrays)
+    for d in out.values():
+        staging.publish(d)
     return len(group_cols["group"])
 
 
@@ -931,14 +928,11 @@ def sample_genotypes(con, sample: str, panel_idx: np.ndarray) -> np.ndarray:
 
 
 def write_row(sample: str, row: dict[str, Any]) -> str:
-    out_dir = config.LAKE / MATCH_TABLE / f"sample={sample}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{MATCH_TABLE}.parquet"
-    tmp = out.with_suffix(".tmp.parquet")
-    pq.write_table(pa.Table.from_pylist([{f.name: row.get(f.name) for f in MATCH_SCHEMA}], schema=MATCH_SCHEMA), tmp,
-                   compression="zstd")  # fmt: skip
-    os.replace(tmp, out)
-    return str(out)
+    target = config.LAKE / MATCH_TABLE / f"sample={sample}"
+    table = pa.Table.from_pylist([{f.name: row.get(f.name) for f in MATCH_SCHEMA}], schema=MATCH_SCHEMA)
+    with staging.replacing(target) as out_dir:
+        pq.write_table(table, out_dir / f"{MATCH_TABLE}.parquet", compression="zstd")
+    return str(target / f"{MATCH_TABLE}.parquet")
 
 
 def run_sample(sample: str) -> dict[str, Any]:

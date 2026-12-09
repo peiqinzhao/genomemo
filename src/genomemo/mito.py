@@ -181,7 +181,7 @@ from typing import Annotated, Any
 
 import typer
 
-from . import db
+from . import db, staging
 from .ancestry.haplogroups import (
     MT_LENGTH,
     MT_MAX_GAPS,
@@ -902,10 +902,7 @@ def analyse(con, sample_id: str, *, reads: Path | str | None = None, mt_rnr1_jso
 def _write(table: str, schema: list[tuple[str, str]], sample_id: str, rows: list[dict[str, Any]]) -> Path:
     import duckdb
 
-    out_dir = LAKE / table / f"sample={sample_id}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / table / f"sample={sample_id}")
     out = out_dir / f"{table}.parquet"
     con = duckdb.connect()
     con.execute(f"CREATE TEMP TABLE t ({', '.join(f'{c} {t}' for c, t in schema)})")
@@ -913,7 +910,7 @@ def _write(table: str, schema: list[tuple[str, str]], sample_id: str, rows: list
         con.executemany(f"INSERT INTO t VALUES ({', '.join('?' for _ in schema)})",
                         [[r[c] for c, _ in schema] for r in rows])  # fmt: skip
     con.execute(f"COPY t TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
-    return out
+    return staging.publish(out_dir) / out.name
 
 
 def stored_row(con, sample_id: str) -> dict[str, Any] | None:

@@ -24,10 +24,9 @@ measured on carriers.
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
-from .. import db
+from .. import db, staging
 from ..config import LAKE, SOURCES
 
 TABLE = "hard_to_map"
@@ -47,10 +46,7 @@ def ingest_regions(src: Path | None = None) -> dict:
     if src is None:
         return {"hard_to_map": None, "missing_sources": {"hard_to_map": "genomemo fetch giab_strat"}}
     con = db.scratch()
-    out_dir = LAKE / TABLE
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / TABLE)
     out = out_dir / f"{TABLE}.parquet"
     contigs = ", ".join(f"'chr{c}'" for c in [*range(1, 23), "X", "Y"])
     parts = " UNION ALL ".join(
@@ -69,6 +65,7 @@ def ingest_regions(src: Path | None = None) -> dict:
     }
     n = sum(v["intervals"] for v in stats.values())
     con.close()
+    staging.publish(out_dir)
     db.record_source("giab_strat", "annotation", version=f"GIAB genome stratifications {src.name} (GRCh38)", source=src,
                      url=URL + src.name + "/", n_rows=n, details={"kinds": stats})  # fmt: skip
     return {"hard_to_map": {"n_intervals": n, "kinds": stats}}

@@ -180,7 +180,7 @@ from itertools import combinations_with_replacement
 from pathlib import Path
 from typing import Any
 
-from .. import db
+from .. import db, staging
 from ..config import DATA, LAKE, REF_FASTA, Sample
 
 TABLE = "hba"
@@ -822,16 +822,13 @@ def call_reads(reads: str | Path, fasta: Path = REF_FASTA) -> tuple[dict[str, An
 def write_table(sample_id: str, row: dict[str, Any]) -> Path:
     import duckdb
 
-    out_dir = LAKE / TABLE / f"sample={sample_id}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / TABLE / f"sample={sample_id}")
     out = out_dir / f"{TABLE}.parquet"
     con = duckdb.connect()
     con.execute(f"CREATE TEMP TABLE t ({', '.join(f'{c} {t}' for c, t in SCHEMA)})")
     con.execute(f"INSERT INTO t VALUES ({', '.join('?' for _ in SCHEMA)})", [row[c] for c, _ in SCHEMA])
     con.execute(f"COPY t TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
-    return out
+    return staging.publish(out_dir) / out.name
 
 
 def build_hba(sample: Sample) -> dict[str, Any]:

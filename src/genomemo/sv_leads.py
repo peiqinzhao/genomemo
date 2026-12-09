@@ -147,7 +147,6 @@ Genomes cell-line DNA, people not selected for disease). "Truth" marks a number 
 from __future__ import annotations
 
 import json
-import shutil
 import time
 from dataclasses import dataclass, replace
 from typing import Any
@@ -155,7 +154,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from . import config, db
+from . import config, db, staging
 from .candidates import (
     BLIND_SPOT_GENES,
     LEVEL_TIER,
@@ -710,12 +709,9 @@ SCHEMA = pa.schema([
 
 
 def write(sample: str, rows: list[dict[str, Any]], lake=None) -> None:
-    out = (lake or config.LAKE) / TABLE / f"sample={sample}"
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
     table = pa.Table.from_pylist(rows, schema=SCHEMA) if rows else SCHEMA.empty_table()
-    pq.write_table(table, out / f"{TABLE}.parquet", compression="zstd")
+    with staging.replacing((lake or config.LAKE) / TABLE / f"sample={sample}") as out:
+        pq.write_table(table, out / f"{TABLE}.parquet", compression="zstd")
 
 
 def has_imported(con, sample: str) -> bool:

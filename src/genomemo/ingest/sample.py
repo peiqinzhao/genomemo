@@ -10,10 +10,9 @@ from `calls` is homozygous reference or simply unassessed is answered by `callab
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, LAKE, REF_FASTA, TMP, Sample
 from ..vcftools import (
     chr_rename_map,
@@ -127,10 +126,7 @@ def ingest_calls(sample: Sample) -> dict:
     stderr = run_pipeline(stages, tsv, log)
     norm_stats = parse_norm_stats(stderr)
 
-    out_dir = LAKE / "calls" / f"sample={sample.id}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / "calls" / f"sample={sample.id}")
     out = out_dir / "calls.parquet"
 
     con = db.scratch()
@@ -169,6 +165,7 @@ def ingest_calls(sample: Sample) -> dict:
     stats["n_duplicate_alleles_dropped"] = n_carried - n_kept
     stats["norm"] = norm_stats
     con.close()
+    staging.publish(out_dir)
     tsv.unlink(missing_ok=True)
     return stats
 
@@ -188,16 +185,15 @@ def callable_source(sample: Sample) -> tuple[Path, str] | None:
 
 def ingest_callable(sample: Sample) -> dict | None:
     """BED (0-based, half-open) -> closed 1-based intervals [start_pos, end_pos]."""
-    out_dir = LAKE / "callable" / f"sample={sample.id}"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+    target = LAKE / "callable" / f"sample={sample.id}"
     found = callable_source(sample)
     if found is None:
+        staging.clear(target)  # regions of an earlier run must not stand for a sample that has none now
         return None
     bed, origin = found
     if not bed.exists():
         raise FileNotFoundError(bed)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(target)
     out = out_dir / "callable.parquet"
     con = db.scratch()
     chrom_list = "[" + ", ".join(f"'{c}'" for c in CHROMS) + "]"
@@ -217,6 +213,7 @@ def ingest_callable(sample: Sample) -> dict | None:
         f"SELECT count(*), sum(end_pos - start_pos + 1) FROM read_parquet('{out}')"
     ).fetchone()
     con.close()
+    staging.publish(out_dir)
     return {"n_intervals": n, "callable_bp": bp, "source": origin}
 
 
@@ -224,7 +221,6 @@ def tag_callable(sample: Sample) -> dict | None:
     """Add `in_callable` to the sample's calls: is the whole REF span inside a callable region?"""
     calls = LAKE / "calls" / f"sample={sample.id}" / "calls.parquet"
     regions = LAKE / "callable" / f"sample={sample.id}" / "callable.parquet"
-    tmp = calls.with_suffix(".tmp.parquet")
     con = db.scratch()
     chrom_list = "[" + ", ".join(f"'{c}'" for c in CHROMS) + "]"
     if regions.exists():
@@ -238,17 +234,17 @@ def tag_callable(sample: Sample) -> dict | None:
         """
     else:
         select = f"SELECT c.*, NULL::BOOLEAN AS in_callable FROM read_parquet('{calls}') c"
-    con.execute(
-        f"""
-        COPY (SELECT * FROM ({select}) ORDER BY list_position({chrom_list}, chrom), pos, ref, alt)
-        TO '{tmp}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)
-        """
-    )
-    row = con.execute(
-        f"SELECT count(*), count(*) FILTER (WHERE in_callable) FROM read_parquet('{tmp}')"
-    ).fetchone()
-    con.close()
-    tmp.replace(calls)
+    with staging.replacing_file(calls) as tmp:
+        con.execute(
+            f"""
+            COPY (SELECT * FROM ({select}) ORDER BY list_position({chrom_list}, chrom), pos, ref, alt)
+            TO '{tmp}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)
+            """
+        )
+        row = con.execute(
+            f"SELECT count(*), count(*) FILTER (WHERE in_callable) FROM read_parquet('{tmp}')"
+        ).fetchone()
+        con.close()
     if not regions.exists():
         return None
     return {"n_calls": row[0], "n_in_callable": row[1]}

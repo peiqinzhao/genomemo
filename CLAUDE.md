@@ -60,7 +60,7 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
 ## Layout
 
 ```
-src/genomemo/     config.py db.py genotype.py rsid.py queries.py screen.py candidates.py fetch.py
+src/genomemo/     config.py db.py staging.py genotype.py rsid.py queries.py screen.py candidates.py fetch.py
                      api.py cli.py report.py tools.py mcp_server.py chat.py vcftools.py mito.py phasing.py sv_leads.py
                      carrier.py carrier_plain.py
                      ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, freq, alphamissense, splice)
@@ -73,7 +73,8 @@ data/ref/GRCh38/     reference FASTA (bgzip + fai + gzi)
 data/sources/<name>/<version>/   downloaded knowledge bases, as published
 data/lake/<table>/   Parquet, the source of truth; each directory is a DuckDB view
 data/lake/_meta/     one JSON per dataset: version, source, row count (view: `sources`)
-data/lake/_<name>/   files a module needs that are not a table (a folder starting with `_` is no view)
+data/lake/_<name>/   files a module needs that are not a table (a folder starting with `_` is no view);
+                     `_staging/` is where the next version of a table is written before it is swapped in
 data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions, CYP2D6, HLA, SMN, HBA, GBA1, genedel, repeats, phase, haplogroups, mito)
 data/tools/<name>/   outside tools the user installed (Cyrius, PyPGx, T1K, SMNCopyNumberCaller, Gauchian, ExpansionHunter, WhatsHap, Haplogrep 3, Yleaf): never bundled or committed
 data/samples.toml    sample registry (`vcf`, `sex`, and `callable_bed` or `cram`; optional `sv_vcf`, `cnv_vcf`)
@@ -890,6 +891,11 @@ or long reads; say "unknown", never compound heterozygous and never "only a carr
 ## Checks worth keeping
 
 - Zero rows from a join usually means a naming or normalisation mismatch, not a clean result.
+- A writer never empties a table's folder or writes inside it: `out_dir = staging.stage(LAKE / table / ...)`, write,
+  `staging.publish(out_dir)` (or `with staging.replacing(...)`, `staging.replacing_file(...)` for one file of a table).
+  Every request opens every table (`db.connect`), so a table that is missing or half written breaks every page for
+  as long as the write takes. What the swap does and does not guarantee is in the docstring of `staging.py`;
+  `tests/test_staging.py` fails on a `shutil.rmtree` of a lake path and on a temporary `.parquet` beside a table.
 - ClinVar P/LP with a high population frequency is rarely a high-penetrance *dominant* finding.
   Recessive founder alleles are real at 1-3% in one population (SERPINB7 R266*, GJB2 c.235delC,
   SLC25A13 in East Asians), so the screen's "common" cut-off is 5% for recessive patterns and 1%

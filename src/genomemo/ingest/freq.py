@@ -20,7 +20,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from .. import db
+from .. import db, staging
 from ..config import CHROMS, LAKE, SOURCES, TMP
 
 GNOMAD_SETS = ["exomes", "exomes_eas", "genomes", "genomes_eas"]
@@ -128,10 +128,7 @@ def ingest_freq(chroms: list[str] | None = None) -> dict:
         "NULL::DOUBLE AS af, NULL::BIGINT AS an, NULL::BIGINT AS nhomalt, NULL::DOUBLE AS af_north, "
         "NULL::DOUBLE AS af_central, NULL::DOUBLE AS af_south, NULL::DOUBLE AS af_lingnan WHERE false)"
     )
-    out_dir = LAKE / "freq"
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True)
+    out_dir = staging.stage(LAKE / "freq")
     out = out_dir / "freq.parquet"
     order = "list_position([" + ", ".join(f"'{c}'" for c in CHROMS) + "], chrom)"
     all_pop = "src IN ('exomes', 'genomes')"
@@ -171,6 +168,7 @@ def ingest_freq(chroms: list[str] | None = None) -> dict:
         f"SELECT count(*), count(an), count(an_eas), count(an_wbbc) FROM read_parquet('{out}')"
     ).fetchone()
     con.close()
+    staging.publish(out_dir)
     shutil.rmtree(work)
     stats = {
         "n_target_alleles": n_targets, "n_rows": n_rows, "n_with_gnomad": n_gnomad, "n_with_gnomad_eas": n_eas,
