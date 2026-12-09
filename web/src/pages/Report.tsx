@@ -9,6 +9,7 @@ import type {
   Report as ReportData,
   ReportDrug,
   ReportDrugRow,
+  ReportExonsBlock,
   ReportGeneBlock,
   ReportItem,
   ReportLink,
@@ -831,7 +832,43 @@ function CarrierSection({ r, reveal, setReveal }: { r: ReportData } & RevealProp
           </div>
         </div>
       ) : null}
+      {p.exons ? <ExonsBlock e={p.exons} /> : null}
     </Section>
+  );
+}
+
+/** Exon-level copy number of the carrier genes (report.py, "exon copies"): absent when the step never ran. */
+function ExonsBlock({ e }: { e: ReportExonsBlock }) {
+  return (
+    <div className="r-sub" id="carrier-exons">
+      <h3 className="h3">{t("整段外显子的缺失和重复", "Deletions and duplications of whole exons")}</h3>
+      <p className="r-sub-note">
+        <Marked text={e.line} />
+        {e.link ? (
+          <>
+            {" "}
+            <SLink to={e.link.to}>{e.link.label}</SLink>
+          </>
+        ) : null}
+      </p>
+      {e.items.length ? (
+        <div className="r-items">
+          {e.items.map((i) => (
+            <ItemCard key={i.id} item={i} />
+          ))}
+        </div>
+      ) : null}
+      {e.pointers.map((x) => (
+        <p key={x.id} className="r-note">
+          <Marked text={x.text} /> <a href={`#${anchorOf(x.to)}`}>{t("去看那一条", "Go to that item")}</a>
+        </p>
+      ))}
+      {e.info ? (
+        <p className="r-note">
+          <Marked text={e.info} />
+        </p>
+      ) : null}
+    </div>
   );
 }
 

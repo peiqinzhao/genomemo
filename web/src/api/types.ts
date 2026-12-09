@@ -674,7 +674,8 @@ export interface ReportItem {
     | "mito_check"
     | "gene_copy"
     | "repeat"
-    | "carrier_unclear";
+    | "carrier_unclear"
+    | "exon_cnv";
   /** reads_carrier, mito_*: what the check found (info: mixed mitochondrial positions, not a health item) */
   state?: "carrier" | "finding" | "clear" | "unknown" | "info" | "unclear";
   section?: string;
@@ -738,6 +739,20 @@ export interface ReportPartNotRun {
   checks?: ReportItem[];
   /** carrier part: the one line about the gene-by-gene carrier screen */
   screen?: ReportCarrierScreenLine;
+  /** carrier part: exon-level copy number of the carrier genes */
+  exons?: ReportExonsBlock;
+}
+
+/** Exon-level copy number of the carrier genes (`genomemo reads exons`; report.py, "exon copies"). Absent when the
+ *  step never ran. Items are confident deletions (仅是线索, counted, never in the top list); pointers name an item of
+ *  the leads part that shows the same change; `info` covers duplications and weak events (not counted). */
+export interface ReportExonsBlock {
+  status: "ok";
+  line: string;
+  items: ReportItem[];
+  pointers: { id: string; to: string; text: string }[];
+  info?: string;
+  link?: ReportLink;
 }
 
 /** The report's one line about `genomemo carrier run` (no item, no count). */
@@ -758,6 +773,8 @@ export interface ReportFindingsPart {
   checks?: ReportItem[];
   /** carrier part: the one line about the gene-by-gene carrier screen */
   screen?: ReportCarrierScreenLine;
+  /** carrier part: exon-level copy number of the carrier genes */
+  exons?: ReportExonsBlock;
 }
 
 export interface ReportLowerPart {
@@ -1299,6 +1316,46 @@ export interface CarrierGene {
   paper_frequency: string | null;
   /** where a see_findings / unclear result is worded (this view does not re-word it) */
   link: ReportLink | null;
+  /** exon-level copy number (`genomemo reads exons`): called | low_confidence | no_call | not_run | not_read (the
+   *  five genes outside its scope) */
+  exon_status?: string | null;
+  exons_read?: number | null;
+  exons_total?: number | null;
+  /** the gene's exon-level line: exons read and nothing seen with the limits, cannot tell, or not run */
+  exon_line?: string | null;
+  /** weak events and duplications from depth: a note that changes no status */
+  exon_note?: string | null;
+}
+
+/** One reported exon-level change on the carrier page (sensitive rows left out). */
+export interface CarrierExonEvent {
+  gene: string;
+  condition: string;
+  status: string;
+  kind: "deletion" | "duplication" | string;
+  /** confident | weak (read depth), or the SV lead's tier (source sv_leads) */
+  level: string | null;
+  source: "exon_copies" | "sv_leads" | string;
+  ref: string | null;
+  first_rank: number | null;
+  last_rank: number | null;
+  copies: number | null;
+  expected: number | null;
+  /** a deletion that makes the gene unclear; the rest are notes */
+  sets_status: boolean;
+  confidence: Confidence;
+  text: string;
+}
+
+export interface CarrierExons {
+  ran: boolean;
+  command: string;
+  line: string;
+  limits?: string;
+  events?: CarrierExonEvent[];
+  n_genes_read?: number;
+  n_no_call?: number;
+  not_clinical?: string;
 }
 
 /** GET /api/samples/{id}/carrier. `available: false`: the step never ran, which is not a result. */
@@ -1329,5 +1386,7 @@ export interface CarrierResponse {
   genes?: CarrierGene[];
   /** read-based steps that did not run for this sample, as commands */
   missing_steps?: string[];
+  /** exon-level copy number of the carrier genes: what ran and the short list of reported events */
+  exons?: CarrierExons;
   panel?: { citation: string | null; pmid: number | null; read: string | null; version: string | null; counts: Record<string, number> };
 }

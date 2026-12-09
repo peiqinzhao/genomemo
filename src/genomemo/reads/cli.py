@@ -22,6 +22,12 @@ repeats <sample>    size the disease-causing repeat expansions of panels/repeats
 phase <sample>      which heterozygous variants sit on the same copy of a chromosome, read from the reads that
                     span them (WhatsHap) -> tables phase, phase_summary. The clinical screen, the rare-variant
                     leads and the multi-site traits use it; run it before them (about an hour for a 30x genome).
+exons <sample>      deletions and duplications of whole exons in 108 carrier-screening genes, from read depth
+                    against a calibration of public genomes (samtools only) -> table exon_copies; run it before
+                    `genomemo carrier run` (under a minute).
+exons-count, exons-calibrate
+                    rebuild that calibration: count one alignment file, then build the per-exon statistics from
+                    the count tables of a panel of genomes.
 """
 
 from __future__ import annotations
@@ -228,3 +234,66 @@ def phase(
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     console.print("[dim]Phase reaches as far as the reads do (about a kilobase): two variants further apart stay "
                   f"\"unknown\", never cis or trans. Raw output: data/results/phase/{sample_id}/[/dim]")
+
+
+@app.command()
+def exons(sample_id: str) -> None:
+    """Deletions and duplications of whole exons in the carrier-screening genes of one sample, from read depth
+    against the calibration of public genomes -> table exon_copies (under a minute; samtools only)."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .exoncnv import build_exons, sensitive_genes
+
+    try:
+        summary = build_exons(get_sample(sample_id))
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    # counts only, and without the sensitive genes (FMR1): the carrier page hides that row, so a count here
+    # would give it away
+    print(json.dumps({k: summary[k] for k in ("sample", "genes", "exons", "by_status", "by_finding", "aligner",
+                                              "seconds")} | {"left_out_sensitive": sorted(sensitive_genes())},
+                     ensure_ascii=False, indent=1))  # fmt: skip
+    console.print("[dim]Copy numbers inferred from read depth, not a clinical test: a deletion needs MLPA or qPCR in "
+                  "a clinical laboratory, an extra copy cannot be placed, and \"no change seen\" covers only the exons "
+                  f"read. Run `genomemo carrier run {sample_id}` next. Raw output: data/results/exoncnv/{sample_id}/[/dim]")
+
+
+@app.command("exons-count")
+def exons_count(
+    reads: Annotated[str, typer.Argument(help="An indexed CRAM or BAM aligned to GRCh38 (its reference is not checked here).")],
+    out: Annotated[str, typer.Argument(help="Where to write the count table (TSV).")],
+    from_lake: Annotated[bool, typer.Option("--from-lake", help="Count over a catalogue built from the lake's cds table (a first or a new calibration).")] = False,
+) -> None:
+    """Fragment counts per exon of the calibration's catalogue for one alignment file: the input of
+    `exons-calibrate`. Counts only, no call."""
+    from pathlib import Path
+
+    from .exoncnv import count_file
+
+    try:
+        print(json.dumps(count_file(reads, Path(out), from_lake=from_lake), indent=1))
+    except (RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+
+
+@app.command("exons-calibrate")
+def exons_calibrate(
+    listing: Annotated[str, typer.Argument(help="One line per genome: path of its count table<TAB>male|female.")],
+    pipeline: Annotated[str, typer.Option("--pipeline", help="The aligner and pipeline of the panel, for the header.")],
+    out: Annotated[str | None, typer.Option("--out", help="Where to write (default: the calibration file in the package).")] = None,
+    from_lake: Annotated[bool, typer.Option("--from-lake", help="Build a new exon catalogue from the lake's cds table first.")] = False,
+) -> None:
+    """Per-exon statistics of a panel of genomes (at least 20; about 100 were used) from their count tables ->
+    the calibration file genomemo reads exons loads. The file holds aggregate numbers only, never a sample id."""
+    from pathlib import Path
+
+    from .exoncnv import CALIBRATION_PATH, calibrate
+
+    try:
+        got = calibrate(Path(listing), Path(out) if out else CALIBRATION_PATH, pipeline=pipeline, from_lake=from_lake)
+    except (RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    print(json.dumps(got, indent=1))

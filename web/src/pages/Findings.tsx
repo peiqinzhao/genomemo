@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useApi } from "../api/client";
 import { ApiError } from "../api/client";
-import type { CarrierGene, CarrierResponse, Finding, FindingsResponse, MitoResponse, MitoVariant } from "../api/types";
+import type { CarrierExons, CarrierGene, CarrierResponse, Finding, FindingsResponse, MitoResponse, MitoVariant } from "../api/types";
 import { ConflictBar } from "../components/clinvar";
 import { Marked, Term } from "../components/Term";
 import { Icon } from "../components/Icon";
@@ -32,6 +32,7 @@ import {
   CARRIER_STATUS,
   CARRIER_STATUS_ORDER,
   copiesText,
+  EXON_SOURCE,
   csqLabel,
   MITO_DATA_STATUS,
   MITO_FLAG,
@@ -330,6 +331,7 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
               </div>
             </div>
           ) : null}
+          {data.exons ? <CarrierExonsBlock e={data.exons} /> : null}
           <div className="carrier-table">
             <h3 className="h3">{t("逐个基因", "Gene by gene")}</h3>
             <div className="toggle-row carrier-filter" role="group" aria-label={t("按结果筛选", "Filter by result")}>
@@ -454,6 +456,16 @@ function CarrierRow({ g }: { g: CarrierGene }) {
             <Marked text={g.review_note} />
           </div>
         ) : null}
+        {g.exon_note ? (
+          <div className="muted small">
+            <Marked text={g.exon_note} />
+          </div>
+        ) : null}
+        {g.exon_line ? (
+          <div className="muted small carrier-exon-line">
+            <Marked text={g.exon_line} />
+          </div>
+        ) : null}
         {g.link ? (
           <div className="small">
             <SLink to={g.link.to}>{g.link.label}</SLink>
@@ -476,6 +488,47 @@ function CarrierRow({ g }: { g: CarrierGene }) {
   );
 }
 
+/** Exon-level copy number of the carrier genes (`genomemo reads exons`): what was read, the reported changes (the
+ *  sensitive rows are left out by the server) and the measured detection limits. */
+function CarrierExonsBlock({ e }: { e: CarrierExons }) {
+  const events = e.events ?? [];
+  return (
+    <div className="carrier-exons" id="carrier-exons">
+      <h3 className="h3">{t("整段外显子的缺失和重复", "Deletions and duplications of whole exons")}</h3>
+      <p className="small">
+        <Marked text={e.line} />
+      </p>
+      {events.length ? (
+        <ul className="carrier-exon-events">
+          {events.map((x, i) => (
+            <li key={`${x.gene}-${x.source}-${x.first_rank}-${i}`}>
+              <SLink to={`/gene/${x.gene}`} className="mono">
+                {x.gene}
+              </SLink>{" "}
+              <span className="muted small">({x.condition})</span>{" "}
+              <Marked text={x.text} />{" "}
+              <span className="pill">{EXON_SOURCE[x.source] ?? x.source}</span>{" "}
+              <span className={`pill ${x.sets_status ? "pill-look" : "pill-uncertain"}`}>
+                {x.sets_status ? t("看到了，但说不清", "Seen, but unclear") : t("仅是线索，不改变结果", "A hint only; changes no result")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {e.limits ? (
+        <p className="muted small">
+          <Marked text={e.limits} />
+        </p>
+      ) : null}
+      {e.not_clinical ? (
+        <p className="muted small">
+          <Marked text={e.not_clinical} />
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function CarrierHiddenRow({ g }: { g: CarrierGene }) {
   return (
     <tr className="carrier-row carrier-hidden">
@@ -491,8 +544,8 @@ function CarrierHiddenRow({ g }: { g: CarrierGene }) {
       <td className="num">—</td>
       <td className="carrier-note muted small">
         {t(
-          "这个基因从原始测序读段量过，结果属于敏感条目：选择“显示敏感条目”之后才会出现在这里，也可以在报告的“重复序列扩增”一节看到。",
-          'This gene was measured from the raw sequencing reads, and its result is a sensitive item: it appears here only after you choose "Show sensitive items", and it can also be seen in the "Repeat expansions" part of the report.',
+          "这个基因从原始测序读段读过，结果属于敏感条目：选择“显示敏感条目”之后才会出现在这里；量过的重复序列也可以在报告的“重复序列扩增”一节看到。",
+          'This gene was read from the raw sequencing reads, and its result is a sensitive item: it appears here only after you choose "Show sensitive items"; a repeat that was measured can also be seen in the "Repeat expansions" part of the report.',
         )}
       </td>
     </tr>

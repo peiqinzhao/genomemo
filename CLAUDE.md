@@ -75,7 +75,7 @@ data/lake/<table>/   Parquet, the source of truth; each directory is a DuckDB vi
 data/lake/_meta/     one JSON per dataset: version, source, row count (view: `sources`)
 data/lake/_<name>/   files a module needs that are not a table (a folder starting with `_` is no view);
                      `_staging/` is where the next version of a table is written before it is swapped in
-data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions from the reads and `callable_gvcf` from a gVCF, CYP2D6, HLA, SMN, HBA, GBA1, genedel, repeats, phase, haplogroups, mito)
+data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions from the reads and `callable_gvcf` from a gVCF, CYP2D6, HLA, SMN, HBA, GBA1, genedel, repeats, exoncnv, phase, haplogroups, mito)
 data/tools/<name>/   outside tools the user installed (Cyrius, PyPGx, T1K, SMNCopyNumberCaller, Gauchian, ExpansionHunter, WhatsHap, Haplogrep 3, Yleaf): never bundled or committed
 data/samples.toml    sample registry (`vcf`, `sex`, and at least one of `callable_bed`, `gvcf`, `cram`; optional `sv_vcf`, `cnv_vcf`)
 data/notebook/       one Markdown file per question answered (see below)
@@ -121,6 +121,8 @@ uv run genomemo reads gba1 <id>              GBA1 variants that the pseudogene G
 uv run genomemo reads genedel <id>           copy number of CYP2A6, GSTM1, GSTT1, UGT2B17 (whole-gene deletions), from the CRAM (samtools only) -> gene_copies
 uv run genomemo reads repeats <id>           repeat expansions (HTT, FMR1, DMPK and 21 more loci of panels/repeats.yaml), from the CRAM
                                              (ExpansionHunter) -> repeats; prints counts only, most loci are sensitive
+uv run genomemo reads exons <id>             deletions and duplications of whole exons in 108 carrier-screening genes, from the
+                                             CRAM (read depth, samtools only) -> exon_copies; before `carrier run`
 uv run genomemo reads phase <id>             which heterozygous variants share a copy of the chromosome, from the CRAM (WhatsHap)
                                              -> phase, phase_summary; before `screen`, `candidates run` and `traits run`
 uv run genomemo ingest sample <id>           then: ingest csq, ingest freq, ingest alphamissense (they cover
@@ -346,6 +348,34 @@ Run `uv run genomemo tables` for the live list. Core tables:
     premutation or full mutation was in any data.
   - Rules, validation (long-read assemblies, trios, two aligners, long alleles against long reads) and cost are in
     the docstring of `reads/repeats.py`: quote the numbers from there. An inferred size, never a clinical result.
+- `exon_copies` (one row per sample and gene, `genomemo reads exons <id>`): deletions and duplications of whole coding
+  exons in 108 of the 113 carrier-screening genes, read from depth by this project's own method (samtools only; about
+  5 seconds a genome). Not read: SMN1, HBA1, HBA2, GBA1 (their own modules answer copy number) and CYP21A2 (no caller).
+  - Fragments at mapping quality 20 or more are counted per exon window and held against a calibration from 100
+    public genomes (`reads/exoncnv_calibration.tsv`: aggregate numbers only, rebuilt with `reads exons-count` and
+    `reads exons-calibrate`); a per-gene model reports runs of exons at another copy number, each with a score.
+  - `status` called | low_confidence | no_call; `finding` none | deletion | duplication | both (NULL when no_call);
+    `segments[]` (kind, level confident | weak, exon ranks, copies, expected, score, ratio); `n_read` of `n_exons`,
+    `unread_ranks`, `reasons[]`, `flags[]`, `not_assessed[]`.
+  - An event is confident at score 8 or more over 2 or more read exons or the whole gene; weak when it is one exon
+    at 8 or more, or 2 or more exons at 6 to 8. A weak event makes the row low_confidence.
+  - no_call is no verdict, never "no change": a noisy file, a chromosome where 3 or more list genes change in one
+    direction (`large_scale_change`: a whole arm or chromosome, common in cell lines), chrX that does not match the
+    registered sex, no registered sex (chrX), or no readable exon.
+  - An exon is not read when the calibration people cannot be read there (the NEB triplicate region, 14 TNXB exons, 1
+    CBS exon) or when this file's reads lack a confident placement where theirs have one (`mapq_below_panel`: every
+    CBS exon in a BWA-MEM file aligned to the full GRCh38).
+  - A row with nothing reported is "no copy change seen in N of M exons", with the measured limits: in simulation a
+    lost copy is found for 70% of 2-exon, 97% of 3-to-5-exon and 99% of whole-gene deletions, and a single exon for
+    16%, as a weak event only. Never "no deletion".
+  - Wording: a confident deletion is 比较确定 at most as a copy number and 仅是线索 wherever its meaning is stated
+    (carrier status, or an effect on the person); every duplication and every weak event is 仅是线索. Depth cannot
+    tell where an extra copy sits. A deletion needs MLPA or qPCR in a clinical laboratory.
+  - FMR1's row is hidden wherever the carrier page hides FMR1, and stays out of the command's counts.
+  - Rules, the frozen-rule test (thresholds fixed first, then run on 165 and on 66 people who took no part in choosing
+    them), two aligners and cost are in the docstring of `reads/exoncnv.py`: quote the numbers from there. No
+    laboratory-confirmed carrier of an exon deletion and no independent truth for any duplication was in the data;
+    one pipeline (DRAGEN 4.2.7) made the calibration, and only BWA-MEM was tested besides.
 - `phase` (one row per phased heterozygous allele) and `phase_summary` (one row per sample), from
   `genomemo reads phase <id>`: WhatsHap on the sample's own reads, per chromosome with two copies. `hap` 0 | 1 is
   the copy that carries the ALT, `ps` the phase set; two alleles compare only within one chrom and ps.
@@ -514,13 +544,13 @@ Run `uv run genomemo tables` for the live list. Core tables:
 - `carrier_screen` (one row per sample and gene; `genomemo carrier run <id>`, last analysis step of the pipeline): carrier
   status for the 113 genes of `panels/carrier_screening.yaml`, the ACMG Tier 3 list (Gregg et al. 2021, PMID 34285390:
   97 autosomal recessive, 16 X-linked; read from the PubMed Central full text, twice, by two routes that agree).
-  - It decides nothing the other tables have not: it reads `findings`, `smn`, `hba`, `gba1`, `repeats` and the leads, and
+  - It decides nothing the other tables have not: it reads `findings`, `smn`, `hba`, `gba1`, `repeats`, `exon_copies` and the leads, and
     adds per gene how much could be assessed. `status` carrier | see_findings | unclear | none_found | not_assessable,
     with `pattern`, `basis`, `confidence`, `reasons[]`, `evidence[]`, `not_seen[]`, the coverage columns and `sensitive`.
   - `see_findings` is every pattern that may affect the person (both copies, two variants with phase unknown, a man's one
     X-linked copy, a dominant reading): it is worded on the clinical pages and never re-worded here. `unclear` is
     something seen that is neither carrier nor nothing (a low-quality call, a call next to a near-identical copy, an
-    X-linked call with no registered sex, a repeat allele that could not be sized).
+    X-linked call with no registered sex, a repeat allele that could not be sized, a deletion of whole exons).
   - `none_found` needs at least half the canonical coding bases callable and shows how many ClinVar P/LP sites could be
     assessed (`plp2_*` two stars and up, `plp_*` all). Word it "nothing found in what could be assessed", never "not a
     carrier", 比较确定 at most. No residual-risk number: the project holds no sourced detection rates.
@@ -528,7 +558,18 @@ Run `uv run genomemo tables` for the live list. Core tables:
     not_assessable, never a negative (a `repeats` run made before a locus joined the panel: reason
     `locus_not_in_run`). FXN and AFF2 read the repeat from that step and small variants from the VCF. CYP21A2 is always not_assessable. A woman's heterozygous X-linked P/LP allele is
     carrier here while the screen keeps it as a health item; the card says both.
-  - Leads (`candidates`, `sv_leads`) and disputed ClinVar records are notes on a gene, never a status.
+  - Leads (`candidates`, `sv_leads`) and disputed ClinVar records are notes on a gene, never a status, with one
+    exception: a deletion of whole exons.
+  - Whole-exon deletions (since 2026-12-09) make a gene `unclear`, pattern `exon_deletion_seen`, 仅是线索, from two
+    routes: a confident deletion in `exon_copies`, or an `sv_leads` deletion of tier lead, look or carrier that removes
+    at least one whole coding exon. Reasons say which (`exon_deletion_depth`, `exon_deletion_sv`, `both_routes_agree`,
+    `depth_saw_two_copies` when depth read those exons and saw nothing), and `may_affect_person` when no copy is left.
+    With a carrier result in the same gene the pattern is `exon_deletion_and_variant` (phase unknown). Weak events and
+    every duplication are notes. Worded "if real, this is how a carrier looks; confirm by MLPA or qPCR", never
+    "carrier".
+  - Every row carries `exon_status` (called | low_confidence | no_call | not_run | not_read for the five genes
+    outside the step), `exons_read`, `exons_total`, `exon_reasons`, `exon_events[]`. `none_found` then also means
+    "no copy change seen in the exons read"; not_run and no_call are not a negative.
   - FMR1 is `sensitive` once `repeats` ran: hidden on the page until the reader chooses, outside every count, withheld
     by the tool unless FMR1 is asked for by name (a status filter never lists it). The GBA1 Parkinson's statement is no
     part of this view.
@@ -790,6 +831,12 @@ rules: no LLM, offline, the same every time, printable for a doctor.
 - The gene-by-gene carrier screen (`carrier_screen`) is one line at the end of the carrier section
   (`report["carrier"]["screen"]`) with a link to `/findings#carrier`: no item, no count, nothing in the top list. A
   carrier item of that section whose gene is not on the list is named as outside the list. Not run: the line says so.
+- Whole-exon copy number of the carrier genes (`exon_copies`, `report["carrier"]["exons"]`) is a block at the end of
+  the carrier section. Nothing seen: one line listed as checked, with the detection limits, not counted. A confident
+  deletion: an item, 仅是线索, counted like the leads' items, never in the top list, asking for MLPA or qPCR; when
+  `sv_leads` already shows the same deletion the block points to that item instead of repeating it. Duplications and
+  weak events: one information line, not counted. FMR1 is left out. Not run: no block; the blind spots and next
+  steps name the command when the sample has reads.
 - Structural-variant leads (`sv_leads`, `report["sv_leads"]`, in the leads part): at most two items (lead, then
   look), one per event, all 仅是线索; only tier lead may enter the top list; the items count as hints like the
   candidates' items. Ran with nothing to show: "nothing found in what could be assessed" with the detection rates;
@@ -915,14 +962,17 @@ or an empty `sv_leads` is never "no deletion"), HLA types, repeat
 expansions (and, even with the reads, the size of one longer than a read), low-level mitochondrial heteroplasmy (below 10% of reads) and large mtDNA deletions, and genes
 with close pseudogenes (GBA1, PMS2, CYP21A2, CYP2D6). These need the reads (CRAM) and a targeted tool; say
 so instead of reporting a negative. Heteroplasmy from 10% up is read by `genomemo mito run` (check the `mito`
-row: `no_data` and never-run are not a negative). Seven of them have that tool now: CYP2D6 (`genomemo reads cyp2d6`), HLA
+row: `no_data` and never-run are not a negative). Eight of them have that tool now: CYP2D6 (`genomemo reads cyp2d6`), HLA
 (`genomemo reads hla`), SMN1 copy number (`genomemo reads smn`), the alpha-thalassaemia deletions
 (`genomemo reads hba`), GBA1 (`genomemo reads gba1`), the whole-gene deletions of CYP2A6, GSTM1, GSTT1 and UGT2B17
-(`genomemo reads genedel`) and 24 repeat loci (`genomemo reads repeats`). Check `pgx_genes.call_from`, or the `smn` /
-`hba` / `gba1` / `gene_copies` / `repeats` row, before saying which case a sample is in; a repeat locus read as normal is
+(`genomemo reads genedel`), 24 repeat loci (`genomemo reads repeats`) and deletions and duplications of whole
+exons in 108 carrier-screening genes (`genomemo reads exons`: most changes of two or more exons, seldom a single
+one). Check `pgx_genes.call_from`, or the `smn` /
+`hba` / `gba1` / `gene_copies` / `repeats` / `exon_copies` row, before saying which case a sample is in; a repeat locus read as normal is
 "no expansion seen", and a sensitive one is not brought up unprompted; an HLA allele is "not found" only for a gene that was typed, two SMN1
 copies are "no sign of carrier status", not "not a carrier", `αα/αα` covers only the assessed deletions, and
-`gba1` none_found only the tool's list of known variants. PMS2 and CYP21A2 remain blind spots.
+`gba1` none_found only the tool's list of known variants, and an `exon_copies` row with nothing reported is "no
+copy change seen in the exons read", never "no deletion". PMS2 and CYP21A2 remain blind spots.
 Phase is a blind spot of its own: whether two variants sit on the same copy is known only where the VCF phased
 them or, after `genomemo reads phase`, for SNVs less than 500 bases apart. Beyond that it takes the parents
 or long reads; say "unknown", never compound heterozygous and never "only a carrier".

@@ -2048,4 +2048,21 @@ export const CARRIER_PATTERN: Record<string, string> = {
   no_data_on_chromosome: t("数据不含这条染色体", "The data does not include this chromosome"),
   low_coverage: t("编码区可评估不到一半", "Less than half of the coding region could be assessed"),
   screen_not_run: t("临床筛查没有运行", "Clinical screen not run"),
+  exon_deletion_seen: t("看到整段外显子缺失", "A deletion of whole exons seen"),
+  exon_deletion_and_variant: t("外显子缺失加一个携带者结果", "An exon deletion plus a carrier result"),
+};
+
+/** Where an exon-level change on the carrier page comes from (`carrier_screen.exon_events.source`). */
+export const EXON_SOURCE: Record<string, string> = {
+  exon_copies: t("测序深度", "Read depth"),
+  sv_leads: t("结构变异文件", "Structural-variant file"),
+};
+
+/** `exon_copies.status` and the carrier row's `exon_status` (genomemo reads exons). */
+export const EXON_STATUS: Record<string, string> = {
+  called: t("读过", "Read"),
+  low_confidence: t("读过，有证据较弱的变化", "Read, with a change of weaker evidence"),
+  no_call: t("无法判断", "Cannot tell"),
+  not_run: t("没有运行", "Not run"),
+  not_read: t("不在这一步的范围内", "Outside this step's scope"),
 };

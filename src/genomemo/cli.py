@@ -472,6 +472,10 @@ def pipeline(
     # the read-backed phase (`phase`) when they exist.
     if sample.cram is not None and "reads" in MOUNTED:
         steps += _read_callers(sample_id)
+    elif "reads" in MOUNTED:
+        console.print("[yellow]steps that read the CRAM (among them exon deletions and duplications of the carrier "
+                      "genes, `genomemo reads exons`): skipped, the sample has no `cram` in samples.toml; their results "
+                      "stay \"not run\", never negative.[/yellow]")  # fmt: skip
     # After the read callers: the import sets their copy numbers next to what the provider's files say.
     if sample.sv_vcf is not None or sample.cnv_vcf is not None:
         steps.append(("structural variants from the provider's files", ["ingest", "sv", sample_id]))
@@ -537,11 +541,12 @@ def _haplogroup_step(sample_id: str) -> list[tuple[str, list[str]]]:
 def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
     """The callers that read the CRAM: for a pharmacogene (CYP2D6, HLA; they run before PharmCAT, which
     takes their result), for carrier status (SMN1 copy number, alpha-thalassaemia deletions, GBA1), for the
-    whole-gene deletions (CYP2A6, GSTM1, GSTT1, UGT2B17), for repeat expansions and for phase (which variants
-    share a copy; the longest step, about an hour). One whose tool is not installed is skipped with a line saying so: its
+    whole-gene deletions (CYP2A6, GSTM1, GSTT1, UGT2B17), for repeat expansions, for phase (which variants
+    share a copy; the longest step, about an hour) and, last, for exon deletions and duplications of the carrier genes
+    (before `carrier run`, which reads them). One whose tool is not installed is skipped with a line saying so: its
     result then stays "not called", never negative."""
     from .config import LAKE
-    from .reads import cyp2d6, gba1, genedel, hba, hla, phase, repeats, smn
+    from .reads import cyp2d6, exoncnv, gba1, genedel, hba, hla, phase, repeats, smn
     from .vcftools import require
 
     steps = []
@@ -554,7 +559,9 @@ def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
                                         ("whole-gene deletions from the reads", "genedel",
                                          lambda: require("samtools"), genedel.TABLE),
                                         ("repeat expansions from the reads", "repeats", repeats.find_tool, repeats.TABLE),
-                                        ("phase from the reads", "phase", phase.find_tool, phase.SUMMARY)]:  # fmt: skip
+                                        ("phase from the reads", "phase", phase.find_tool, phase.SUMMARY),
+                                        ("exon deletions and duplications from the reads", "exons",
+                                         lambda: require("samtools"), exoncnv.TABLE)]:  # fmt: skip
         if (LAKE / table / f"sample={sample_id}").exists():
             console.print(f"[dim]{label}: already done (run `genomemo reads {command} {sample_id}` to redo it)[/dim]")
             continue

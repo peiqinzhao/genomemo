@@ -2065,3 +2065,101 @@ def test_trait_rows_are_read_in_the_readers_language(con):
     with i18n.use_lang("zh"):
         (item,) = build_report(con, S)["traits"]["items"]
     assert (item["title"], item["category_title"], item["result"]) == ("苦味", "味觉", "能尝出")
+
+
+# --------------------------------------------------------------------------- exon-level copy number (exon_copies)
+
+_SEG = ("STRUCT(kind VARCHAR, level VARCHAR, first_rank INTEGER, last_rank INTEGER, n_exons INTEGER, ranks INTEGER[], "
+        "copies INTEGER, expected INTEGER, score DOUBLE, ratio DOUBLE, whole_gene BOOLEAN, start_pos BIGINT, end_pos BIGINT)")
+
+
+def _seg(kind="deletion", level="confident", first=3, last=5, copies=1, expected=2, start=1000, end=5000) -> dict:
+    return {"kind": kind, "level": level, "first_rank": first, "last_rank": last, "n_exons": last - first + 1,
+            "ranks": list(range(first, last + 1)), "copies": copies, "expected": expected, "score": 12.0,
+            "ratio": 0.5, "whole_gene": False, "start_pos": start, "end_pos": end}  # fmt: skip
+
+
+def _exon_copies(con, rows: list[tuple]) -> None:
+    """(gene, chrom, status, segments) rows of `exon_copies` and its `sources` row."""
+    con.execute(f"CREATE TABLE exon_copies (sample VARCHAR, gene VARCHAR, chrom VARCHAR, status VARCHAR, n_read INTEGER, "
+                f"n_exons INTEGER, segments {_SEG}[])")
+    for gene, chrom, status, segs in rows:
+        con.execute("INSERT INTO exon_copies VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [S, gene, chrom, status, 0 if status == "no_call" else 20, 20, segs])
+    con.execute("INSERT INTO sources (name, kind, version) VALUES (?, 'exon_copies', 'v1')", [f"exon_copies_{S}"])
+
+
+def test_exon_copies_not_run_is_absent_and_named_in_the_blind_spots_and_next_steps(con):
+    _screened(con)
+    r = build_report(con, S, {"has_cram": True})
+    assert "exons" not in r["carrier"]
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert f"genomemo reads exons {S}" in cnv["text"]
+    assert any("整段外显子缺失和重复" in s["text"] for s in r["next_steps"])
+    no_reads = build_report(con, S)
+    assert f"genomemo reads exons {S}" not in json.dumps(no_reads["blind_spots"], ensure_ascii=False)
+
+
+def test_exon_copies_with_nothing_seen_is_one_checked_line_that_counts_nothing(con):
+    _screened(con)
+    before = build_report(con, S, {"has_cram": True})
+    _exon_copies(con, [("CFTR", "chr7", "called", []), ("DMD", "chrX", "called", []), ("GJB2", "chr13", "no_call", []),
+                       ("FMR1", "chrX", "called", [_seg()])])
+    r = build_report(con, S, {"has_cram": True})
+    e = r["carrier"]["exons"]
+    assert e["items"] == [] and e["pointers"] == [] and "info" not in e
+    assert "2 个基因" in e["line"] and "40/40" in e["line"] and "没有看到拷贝数变化" in e["line"] and "单个外显子" in e["line"]
+    assert "FMR1" not in json.dumps(e, ensure_ascii=False)  # a sensitive gene leaks through nothing
+    assert r["summary"]["counts"] == before["summary"]["counts"] and r["summary"]["top"] == before["summary"]["top"]
+    cnv = next(b for b in r["blind_spots"] if "拷贝数" in b["title"])
+    assert "已经从测序深度读过" in cnv["text"] and f"genomemo reads exons {S}" not in cnv["text"]
+    assert not any("整段外显子缺失和重复" in s["text"] for s in r["next_steps"])
+
+
+def test_a_confident_exon_deletion_is_a_counted_hint_never_in_the_top_list_and_a_duplication_only_information(con):
+    _screened(con)
+    before = build_report(con, S, {"has_cram": True})
+    _exon_copies(con, [("CFTR", "chr7", "called", [_seg()]),
+                       ("DMD", "chrX", "called", [_seg("duplication", copies=3, first=45, last=50)]),
+                       ("GJB2", "chr13", "low_confidence", [_seg(level="weak", first=2, last=2)])])
+    r = build_report(con, S, {"has_cram": True, "sex": "female"})
+    (item,) = r["carrier"]["exons"]["items"]
+    assert item["kind"] == "exon_cnv" and item["confidence"] == "hint" and item["id"] == "exons:CFTR:3-5"
+    assert "一份 CFTR 少了第 3-5 个编码外显子" in item["title"] and "携带者的样子" in item["what"]
+    assert "MLPA" in item["todo"] and "仅是线索" not in item["title"]
+    assert item["id"] not in r["summary"]["top"]
+    assert r["summary"]["counts"]["hint"] == before["summary"]["counts"]["hint"] + 1
+    assert "2 处只能算线索的变化" in r["carrier"]["exons"]["info"]
+    both = report._exons_part(con, S, "female", [])
+    assert both["items"][0]["tier"] == "carrier"
+
+
+def test_no_copy_left_says_it_may_affect_the_person(con):
+    _screened(con)
+    _exon_copies(con, [("CFTR", "chr7", "called", [_seg(copies=0)])])
+    (item,) = build_report(con, S, {"has_cram": True})["carrier"]["exons"]["items"]
+    assert "影响你本人" in item["what"] and item["tier"] == "look"
+
+
+def test_one_event_is_one_item_when_the_structural_variant_leads_already_show_it(con):
+    _screened(con)
+    _exon_copies(con, [("CFTR", "chr7", "called", [_seg(start=1000, end=5000)])])
+    _table(con, "sv_leads", [{"sample": S, "sv_id": "sv9", "chrom": "chr7", "start_pos": 900, "end_pos": 6000, "svtype": "DEL"}])
+    got = report._exons_part(con, S, "female", [{"id": "sv_lead:sv9"}])
+    assert got["items"] == [] and got["pointers"][0]["to"] == "sv_lead:sv9" and "同一处变化" in got["pointers"][0]["text"]
+    other = report._exons_part(con, S, "female", [])  # the SV row exists but is not shown in the leads part
+    assert [i["id"] for i in other["items"]] == ["exons:CFTR:3-5"]
+
+
+def test_the_exon_block_in_english_has_no_chinese(con):
+    _screened(con)
+    _exon_copies(con, [("CFTR", "chr7", "called", [_seg()]), ("DMD", "chrX", "called", [_seg("duplication", copies=3)]),
+                       ("GJB2", "chr13", "called", [_seg(copies=0)])])
+    _table(con, "sv_leads", [{"sample": S, "sv_id": "sv9", "chrom": "chr13", "start_pos": 900, "end_pos": 6000, "svtype": "DEL"}])
+    with i18n.use_lang("en"):
+        got = report._exons_part(con, S, "female", [{"id": "sv_lead:sv9"}])
+        cov = {"missing_chroms": [], "has_callable": True, "callable_fraction": 0.999}
+        spots = report._blind_spots(cov, sample=S, exons="ok") + report._blind_spots(cov, sample=S, exons="not_run")
+    text = json.dumps([got, spots], ensure_ascii=False)
+    assert not re.search(r"[一-鿿]", text)
+    assert "coding exons 3-5" in text and "MLPA" in text

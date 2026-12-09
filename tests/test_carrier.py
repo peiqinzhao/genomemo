@@ -7,6 +7,7 @@ sample-independent and is checked as it is.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import duckdb
@@ -372,6 +373,116 @@ def test_dmd_says_what_the_small_variant_data_cannot_see_and_what_the_sv_files_a
     assert "repeat_not_assessed" in classify(g("GENEX", "XL"), repeat_skipped=True)["not_seen"]
 
 
+# --------------------------------------------------------------------------- whole exons (exon_copies, sv_leads)
+
+
+def _exon_row(status="called", segments=(), n=10, ratios=None, reasons=()) -> dict:
+    return {"status": status, "segments": list(segments), "n_read": n if status != "no_call" else 0, "n_exons": n,
+            "exon_ranks": list(range(1, n + 1)), "exon_ratios": ratios or [1.0] * n, "reasons": list(reasons)}  # fmt: skip
+
+
+def _seg(kind="deletion", level="confident", first=3, last=5, copies=1, expected=2, whole=False) -> dict:
+    return {"kind": kind, "level": level, "first_rank": first, "last_rank": last, "n_exons": last - first + 1,
+            "ranks": list(range(first, last + 1)), "copies": copies, "expected": expected, "whole_gene": whole}  # fmt: skip
+
+
+def _sv(ranks=(4, 5), tier="look", kind="DEL", lost="one") -> dict:
+    return {"source": "sv_leads", "ref": "sv1", "tier": tier, "pattern": "one_copy_deleted", "kind": kind,
+            "zygosity": "het", "copies_lost": lost, "exon_ranks": list(ranks), "whole_gene": False}  # fmt: skip
+
+
+def test_a_confident_exon_deletion_makes_the_gene_unclear_and_says_how_a_carrier_looks():
+    from genomemo.carrier_plain import gene_note
+
+    r = classify(g(), exon_row=_exon_row(segments=[_seg()]), exon_ran=True)
+    assert (r["status"], r["pattern"], r["basis"], r["confidence"]) == ("unclear", "exon_deletion_seen", "exon_copies", "hint")
+    assert "exon_deletion_depth" in r["reasons"] and "may_affect_person" not in r["reasons"]
+    assert (r["exon_status"], r["exons_read"], r["exons_total"]) == ("called", 10, 10)
+    assert r["exon_events"][0]["source"] == "exon_copies" and r["exon_events"][0]["ranks"] == [3, 4, 5]
+    assert "copy_number_exons" in r["not_seen"] and "copy_number" not in r["not_seen"]
+    note = gene_note(r, "uv run genomemo carrier run S1")
+    assert "一份 GENEA 少了第 3-5 个编码外显子" in note and "携带者的样子" in note and "MLPA" in note
+    # a weak or duplicated stretch alone never does
+    weak = classify(g(), exon_row=_exon_row("low_confidence", [_seg(level="weak", first=2, last=2)]), exon_ran=True)
+    assert weak["status"] == "none_found" and "exon_weak_note" in weak["reasons"]
+
+
+def test_no_copy_left_may_affect_the_person_not_only_children():
+    from genomemo.carrier_plain import gene_note
+
+    both = classify(g(), exon_row=_exon_row(segments=[_seg(copies=0)]), exon_ran=True)
+    assert both["status"] == "unclear" and "may_affect_person" in both["reasons"]
+    assert "两份 GENEA 都少了" in gene_note(both, "c S1") and "影响你本人" in gene_note(both, "c S1")
+    man = classify(g("GENEX", "XL"), sex="male", exon_row=_exon_row(segments=[_seg(copies=0, expected=1)]), exon_ran=True)
+    assert man["status"] == "unclear" and "may_affect_person" in man["reasons"]
+    assert "唯一的一份 GENEX" in gene_note(man, "c S1")
+
+
+def test_a_carrier_variant_and_an_exon_deletion_in_one_gene_are_unclear_with_phase_unknown():
+    from genomemo.carrier_plain import gene_note
+
+    r = classify(g(), findings=[f()], exon_row=_exon_row(segments=[_seg()]), exon_ran=True)
+    assert (r["status"], r["pattern"]) == ("unclear", "exon_deletion_and_variant") and "phase_unknown" in r["reasons"]
+    assert "可能影响你本人" in gene_note(r, "c S1")
+    affected = classify(g(), findings=[f(pattern="biallelic", zygosity="hom")], exon_row=_exon_row(segments=[_seg()]),
+                        exon_ran=True)  # fmt: skip
+    assert affected["status"] == "see_findings" and "exon_deletion_too" in affected["reasons"]
+
+
+def test_duplications_are_notes_with_a_sentence_of_their_own_for_dmd():
+    from genomemo.carrier_plain import exon_note
+
+    r = classify(g("DMD", "XL"), exon_row=_exon_row(segments=[_seg("duplication", copies=3, first=45, last=50)], n=79),
+                 exon_ran=True)  # fmt: skip
+    assert r["status"] == "none_found" and "exon_duplication_note" in r["reasons"]
+    assert all(e["role"] == "note" for e in r["evidence"] if e["source"] == "exon_copies")
+    assert "exon_cnv_dmd_read" in r["not_seen"] and "exon_cnv_dmd" not in r["not_seen"]
+    note = exon_note(r)
+    assert "第 45-50 个编码外显子多了 1 份" in note and "仅次于缺失" in note and "仅是线索" in note
+
+
+def test_an_sv_deletion_that_removes_a_whole_coding_exon_now_makes_the_gene_unclear():
+    r = classify(g(), leads=[_sv()], sv_state="ok")
+    assert (r["status"], r["pattern"], r["basis"]) == ("unclear", "exon_deletion_seen", "sv_leads")
+    assert "exon_deletion_sv" in r["reasons"] and r["exon_events"][0]["source"] == "sv_leads"
+    assert r["exon_status"] == "not_run"
+    # an SV lead that removes no whole coding exon, or is not a deletion, stays a note
+    assert classify(g(), leads=[_sv(ranks=())])["status"] == "none_found"
+    assert classify(g(), leads=[_sv(kind="DUP")])["status"] == "none_found"
+    lost = classify(g(), leads=[_sv(lost="both")])
+    assert "may_affect_person" in lost["reasons"]
+
+
+def test_both_routes_seeing_the_same_exons_and_depth_seeing_two_copies_are_both_said():
+    from genomemo.carrier_plain import gene_note
+
+    both = classify(g(), leads=[_sv()], exon_row=_exon_row(segments=[_seg()]), exon_ran=True)
+    assert "both_routes_agree" in both["reasons"] and both["basis"] == "exon_copies"
+    assert "都显示" in gene_note(both, "c S1")
+    two = classify(g(), leads=[_sv()], exon_row=_exon_row(), exon_ran=True)
+    assert two["status"] == "unclear" and "depth_saw_two_copies" in two["reasons"]  # the SV row stays
+    assert "两种方法不一致" in gene_note(two, "c S1")
+
+
+def test_the_exon_line_says_what_was_read_and_never_a_negative_for_a_no_call_or_a_step_not_run():
+    from genomemo.carrier_plain import exon_line
+
+    read = classify(g(), exon_row=_exon_row(n=12), exon_ran=True)
+    assert "12/12" in exon_line(read, "S1") and "没有看到拷贝数变化" in exon_line(read, "S1")
+    nc = classify(g(), exon_row=_exon_row("no_call", reasons=["large_scale_change"]), exon_ran=True)
+    assert nc["exon_status"] == "no_call" and "无法判断" in exon_line(nc, "S1") and "大范围" in exon_line(nc, "S1")
+    assert "genomemo reads exons S1" in exon_line(classify(g()), "S1")
+    smn = classify(g("SMN1"), module="smn", row=_smn(), exon_ran=True)
+    assert smn["exon_status"] == "not_read" and exon_line(smn, "S1") is None
+
+
+def test_fmr1_is_sensitive_once_the_exon_step_ran_even_without_the_repeat_step():
+    r = classify(g("FMR1", "XL"), module="repeats", exon_row=_exon_row(segments=[_seg()]), exon_ran=True,
+                 sensitive_locus=True)  # fmt: skip
+    assert r["sensitive"]
+    assert not classify(g("FMR1", "XL"), module="repeats", sensitive_locus=True)["sensitive"]
+
+
 # --------------------------------------------------------------------------- end to end on a small lake
 
 SAMPLES = """\
@@ -569,6 +680,64 @@ def test_the_tool_withholds_fmr1_unless_it_is_asked_for_by_name(lake, monkeypatc
     assert "am I a carrier" in tools.TOOLS["carrier_screening"].description
 
 
+def _exon_copies(lake_root: Path, sample: str, rows: list[tuple[str, str, list[dict]]]) -> None:
+    """Write `exon_copies` rows (gene, status, segments) and the step's `sources` row for one sample."""
+    from genomemo.reads import exoncnv
+
+    out = []
+    for gene, status, segs in rows:
+        out.append({"gene": gene, "chrom": "chrX" if gene in ("GENEX", "FMR1", "AFF2") else "chr1", "transcript_id": "T",
+                    "expected_copies": 2, "status": status, "finding": None if status == "no_call" else
+                    ("deletion" if segs else "none"), "segments": [s | {"score": 12.0, "ratio": 0.5, "start_pos": 1000,
+                                                                     "end_pos": 1099} for s in segs],
+                    "n_exons": 10, "n_read": 0 if status == "no_call" else 10, "exon_ranks": list(range(1, 11)),
+                    "exon_ratios": [None if status == "no_call" else 1.0] * 10, "unread_ranks": [], "unread_reasons": [],
+                    "reasons": ["noisy_sample"] if status == "no_call" else [], "flags": [], "not_assessed": [],
+                    "noise": 0.1, "size_factor": 1.0, "aligner": "DRAGEN", "method": "m", "method_version": "1",
+                    "calibration": "c"})  # fmt: skip
+    import genomemo.reads.exoncnv as mod
+
+    old = mod.LAKE
+    mod.LAKE = lake_root / "lake"
+    try:
+        exoncnv.write_table(sample, out)
+    finally:
+        mod.LAKE = old
+    (lake_root / "lake" / "_meta" / f"exon_copies_{sample}.json").write_text(json.dumps(
+        {"name": f"exon_copies_{sample}", "kind": "exon_copies", "version": "t", "details": {}}))
+
+
+def test_an_exon_deletion_reaches_the_view_and_the_tool_and_fmr1_leaks_through_nothing(lake, monkeypatch):
+    monkeypatch.delenv("GENOMEMO_DEFAULT_SAMPLE", raising=False)
+    _exon_copies(lake, "F1", [("GENEB", "called", [_seg()]), ("FMR1", "called", [_seg(first=2, last=6)]),
+                              ("GENEA", "called", []), ("GENEX", "no_call", []), ("AFF2", "called", [])])
+    rows = _run("F1")
+    assert (rows["GENEB"]["status"], rows["GENEB"]["pattern"]) == ("unclear", "exon_deletion_seen")
+    assert rows["FMR1"]["sensitive"] and rows["FMR1"]["status"] == "unclear"  # hidden as a whole row
+    assert rows["SMN1"]["exon_status"] == "not_read" and rows["GENEA"]["exon_status"] == "called"
+    v = carrier.view(db.connect(), "F1")
+    assert v["summary"]["counts"]["unclear"] == 1 and v["summary"]["hidden_genes"] == ["FMR1"]
+    assert v["exons"]["ran"] and [e["gene"] for e in v["exons"]["events"]] == ["GENEB"]
+    assert "FMR1" not in json.dumps(v["exons"], ensure_ascii=False)
+    assert "genomemo reads exons F1" not in json.dumps(v["missing_steps"])
+    unclear_cards = [c for c in v["cards"] if c["kind"] == "carrier_unclear"]
+    assert [c["id"] for c in unclear_cards if not c["sensitive"]] == ["carrier:GENEB:unclear"]
+    out = tools.call_tool("carrier_screening", {"sample": "F1"})
+    geneb = next(r for r in out["rows"] if r["gene"] == "GENEB")
+    assert geneb["exon_status"] == "called" and geneb["exon_events"][0]["first_rank"] == 3
+    assert next(r for r in out["rows"] if r["gene"] == "FMR1")["status"] == "withheld_sensitive"
+    assert out["counts_by_status"]["unclear"] == 1
+    for status in carrier.STATUSES:
+        got = tools.call_tool("carrier_screening", {"sample": "F1", "status": status})
+        assert all(r["gene"] != "FMR1" for r in got["rows"]) and "FMR1" not in got.get("none_found_compact", {})
+    details = json.loads(db.connect().execute("SELECT details FROM sources WHERE name = 'carrier_screen_F1'").fetchone()[0])
+    assert details["by_status"]["unclear"] == 1 and details["inputs_present"]["exon_copies"]
+    _exon_copies(lake, "M1", [("GENEA", "called", []), ("GENEB", "no_call", [])])
+    _run("M1")
+    compact = tools.call_tool("carrier_screening", {"sample": "M1"})["none_found_compact"]
+    assert "exons read 10/10, no copy change seen" in compact["GENEA"] and "exon copy number no_call" in compact["GENEB"]
+
+
 def test_the_pipeline_runs_the_carrier_screen_after_everything_it_reads(tmp_path, monkeypatch):
     if "carrier" not in cli.MOUNTED or "candidates" not in cli.MOUNTED:
         pytest.skip("modules not mounted")
@@ -733,3 +902,36 @@ def test_every_gene_note_and_sentence_in_english_has_no_chinese():
     assert _chinese(out) == []
     assert out["one"]["sentence"].startswith("1 gene in which you were found to be a carrier")
     assert "Fabry disease" in out["xl"]["title"] and "Fabry disease" in out["xl"]["what"]
+
+
+def test_the_exon_wording_in_english_has_no_chinese_and_keeps_the_numbers():
+    from genomemo import carrier_plain as cp
+    from genomemo.i18n import use_lang
+
+    cases = [classify(g(), exon_row=_exon_row(segments=[_seg()]), exon_ran=True),
+             classify(g(), exon_row=_exon_row(segments=[_seg(copies=0)]), exon_ran=True),
+             classify(g("GENEX", "XL"), sex="male", exon_row=_exon_row(segments=[_seg(copies=0, expected=1)]), exon_ran=True),
+             classify(g(), findings=[f()], exon_row=_exon_row(segments=[_seg()]), exon_ran=True),
+             classify(g(), leads=[_sv()], exon_row=_exon_row(segments=[_seg()]), exon_ran=True),
+             classify(g(), leads=[_sv()], exon_row=_exon_row(), exon_ran=True),
+             classify(g("DMD", "XL"), exon_row=_exon_row(segments=[_seg("duplication", copies=3, whole=True),
+                                                                   _seg(level="weak", first=7, last=7)]), exon_ran=True),
+             classify(g(), exon_row=_exon_row("no_call", reasons=list(cp.EXON_NO_CALL_ZH)), exon_ran=True),
+             classify(g(), exon_row=_exon_row(), exon_ran=True), classify(g())]  # fmt: skip
+    with use_lang("en"):
+        cases = [c | {"condition_zh": "Synthetic disease"} for c in cases]
+        out = {"notes": [cp.gene_note(c, "uv run genomemo carrier run S1") for c in cases],
+               "lines": [cp.exon_line(c, "S1") for c in cases], "exon_notes": [cp.exon_note(c) for c in cases],
+               "block": cp.exon_block(cases, {"inputs_present": {"exon_copies": True}}, "S1"),
+               "not_run": cp.exon_block(cases, {"inputs_present": {}}, "S1"), "limits": cp.exon_limits(),
+               "not_seen": [cp._not_seen(k) for k in ("copy_number_exons", "exon_cnv_dmd_read")]}  # fmt: skip
+    assert _chinese(out) == []
+    assert all(t not in ("copy_number_exons", "exon_cnv_dmd_read") for t in out["not_seen"])  # every key has a text
+    from genomemo import carrier as cr
+
+    assert set(cr.NOT_SEEN) <= set(cp.NOT_SEEN_ZH)
+    assert "coding exons 3-5" in out["notes"][0] and "MLPA" in out["notes"][0]
+    assert "after deletions" in out["exon_notes"][6]
+    with use_lang("zh"):
+        zh = cp.exon_limits()
+    assert re.findall(r"\d+%?", zh) == re.findall(r"\d+%?", out["limits"])

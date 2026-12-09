@@ -13,6 +13,13 @@ Rules
     findings page lists the same variant as a health item (some carriers have symptoms), and the card says so.
   - `sensitive` rows (FMR1 when `repeats` ran) carry `sensitive: true` and are hidden by the page until the reader
     chooses to see sensitive items; they are never counted. Nothing from the GBA1 Parkinson's statement is used.
+  - Exon-level copy number (`exon_copies`, and `sv_leads` deletions that remove whole coding exons): every gene the
+    step reads carries one line (`exon_line`: exons read, nothing seen with the measured detection limits; no_call
+    with its reason; not run with the command). A deletion makes the gene unclear and is worded "if real, one copy
+    lacks exons a-b: that is how a carrier looks; confirm with MLPA or qPCR", or "may affect you, not only children"
+    when no copy is left or a carrier variant sits in the same gene; weak events and duplications are a note
+    (`exon_note`; DMD has a sentence of its own). The page's short list of reported events (`exons`) leaves the
+    sensitive rows out, like the counts.
   - No residual-risk number: "nothing found" lowers the chance and does not remove it, said in words. The paper's
     own carrier frequencies are passed on as the paper's (Tables 1-4: highest gnomAD population; Table 5: the
     population it names), never as this person's chance.
@@ -56,9 +63,18 @@ NOT_SEEN_ZH = {
                             "or more can be seen, and only as leads in the sequencing provider's structural-variant files "
                             "(short-read sequencing finds only about half of real deletions); no record does not mean no "
                             "deletion")),
+    "copy_number_exons": (("整段外显子的缺失和重复已经从测序深度读过：两个以上外显子的变化大多能看到，单个外显子的很少能看到；"
+                           "外显子内部的小段变化、读不了的外显子和多出的拷贝在哪里，都看不到"),
+                          ("Deletions and duplications of whole exons were read from the read depth: most changes of two "
+                           "or more exons are seen, a single exon seldom; changes inside an exon, exons that cannot be "
+                           "read and where an extra copy sits are not seen")),
     "exon_cnv_dmd": ("DMD 的致病变异很多是整段外显子的缺失或重复，正是这份数据最看不清的一类",
                      ("Many pathogenic variants in DMD are deletions or duplications of whole exons, exactly the kind this "
                      "data sees least well")),
+    "exon_cnv_dmd_read": (("DMD 的致病变异很多是整段外显子的缺失或重复；这些已经从测序深度读过，两个以上外显子的变化大多能看到，"
+                           "单个外显子的很少能看到"),
+                          ("Many pathogenic variants in DMD are deletions or duplications of whole exons; these were read "
+                           "from the read depth, which sees most changes of two or more exons and seldom a single one")),
     "copy_number_read": ("拷贝数由读段工具判断；SMN1 内部的小变异，以及两份 SMN1 在同一条染色体上的情况，它看不到",
                          ("Copy number is judged by the read-based tool; it cannot see small variants inside SMN1, or two "
                          "copies of SMN1 on the same chromosome")),
@@ -145,6 +161,35 @@ AFF2_PREMUTATION = (  # panels/repeats.yaml, AFF2 notes and sources
      "read describe no condition that a premutation causes in the person who carries it. When it is passed on to a "
      "child it may grow or shrink, and it is as unstable from a father as from a mother (Knight 1993, PMID 8334699), "
      "unlike FMR1; none of the sources read gives a number for the chance that a premutation becomes a full mutation."),
+)
+# Exon-level copy number (reads/exoncnv.py): why a gene could not be read, worded per reason.
+EXON_NO_CALL_ZH = {
+    "noisy_sample": ("这份数据的测序深度波动太大", "the read depth of this data varies too much"),
+    "large_scale_change": ("这条染色体上有大范围的拷贝数变化（细胞系里常见），逐个外显子读不出来",
+                           ("this chromosome carries a large-scale copy-number change (common in cell lines), which "
+                            "reading exon by exon cannot take apart")),
+    "sex_chromosome_mismatch": ("X 染色体的拷贝数与登记的性别不符",
+                                "the copy number of the X chromosome does not match the registered sex"),
+    "sex_unknown": ("没有登记性别", "no sex is registered"),
+    "no_readable_exons": ("这个基因没有一个外显子能可靠地读（与别处几乎相同，或读段太少）",
+                          ("none of this gene's exons can be read reliably (nearly identical sequence elsewhere, or "
+                           "too few reads)")),
+}  # fmt: skip
+EXON_LIMITS = (
+    ("两个以上外显子的变化大多能看到（在没有参与定规则的公开基因组上模拟少一份：两个外显子 {two}，三到五个 {three}，"
+     "整个基因 {whole}），单个外显子的很少能看到，看到了也只算线索（{one}）；外显子内部的小段变化、读不了的外显子和"
+     "多出的拷贝在哪里，都看不到。"),
+    ("Most changes of two or more exons are seen (one copy taken out in simulation, in public genomes that took no part "
+     "in setting the rules: two exons {two}, three to five exons {three}, the whole gene {whole}); a single exon seldom "
+     "is, and then only as a hint ({one}); changes inside an exon, exons that cannot be read and where an extra copy "
+     "sits are not seen."),
+)
+EXON_DMD_DUP = (
+    ("DMD 里多出一段外显子，是 DMD 致病变异里仅次于缺失的一类大片段变化，约占十分之一（全球数据库 7,149 例中 11.0%，"
+     "PMID 25604253；中国 1,051 个家系中 8.3%，PMID 31412794）；这一处多出的拷贝是不是在基因里面，测序深度分不出来。"),
+    ("An extra copy of exons inside DMD is, after deletions, the most common large change among DMD mutations, about one "
+     "in ten (11.0% of 7,149 in a worldwide database, PMID 25604253; 8.3% of 1,051 Chinese families, PMID 31412794); "
+     "whether this extra copy sits inside the gene cannot be told from read depth."),
 )
 REPORT_LINE = ("按 ACMG 推荐的 {n} 个基因逐个看过：{parts}。逐个基因的结果、覆盖程度和看不到的变异类型在“临床发现”页的携带者筛查一节。",
                ("Each of the {n} genes that ACMG recommends was looked at in turn: {parts}. The result for each gene, how "
@@ -237,6 +282,8 @@ def gene_note(r: dict[str, Any], command: str) -> str:
         return T(f"不是携带者结果。{extra}解读见{where}，这里不重复。",
                  f"Not a carrier result. {extra} It is explained in {where}; it is not repeated here.")
     if status == "unclear":
+        if pattern in ("exon_deletion_seen", "exon_deletion_and_variant"):
+            return exon_unclear_note(r)
         if pattern == "low_quality_call":
             return T("读到一个被报告为致病的变异，但检测质量不足，可能是测序假象：既不能说是携带者，也不能说没有。",
                      "A variant reported as pathogenic was read, but the quality of the call is too low and it may be a "
@@ -324,6 +371,124 @@ def gene_note(r: dict[str, Any], command: str) -> str:
         return T("临床筛查（genomemo screen）还没有为这个样本运行。",
                  "The clinical screen (genomemo screen) has not been run for this sample yet.")
     return T("无法评估。不是“没有”。", "Could not be assessed. This does not mean \"none\".")
+
+
+def _exon_span(e: dict[str, Any]) -> tuple[str, str]:
+    a, b = e.get("first_rank"), e.get("last_rank")
+    if e.get("whole_gene"):
+        return ("整个基因（全部能读的编码外显子）", "the whole gene (every coding exon that could be read)")
+    if a == b:
+        return (f"第 {a} 个编码外显子", f"coding exon {a}")
+    return (f"第 {a}-{b} 个编码外显子", f"coding exons {a}-{b}")
+
+
+def exon_event_text(e: dict[str, Any], gene: str) -> str:
+    """One reported change in plain words: which copy lacks which exons, or which exons have an extra copy."""
+    zh, en = _exon_span(e)
+    copies, expected = e.get("copies"), e.get("expected")
+    if e.get("kind") == "deletion":
+        if copies == 0 and expected == 1:
+            return T(f"你唯一的一份 {gene}（男性只有一条 X 染色体）少了{zh}",
+                     f"your only copy of {gene} (a man has one X chromosome) lacks {en}")
+        if copies == 0:
+            return T(f"两份 {gene} 都少了{zh}", f"both copies of {gene} lack {en}")
+        return T(f"一份 {gene} 少了{zh}", f"one copy of {gene} lacks {en}")
+    extra = max(1, int(copies or 0) - int(expected or 0))
+    return T(f"{gene} 的{zh}多了 {extra} 份（多出的拷贝在哪里，测序深度看不出来）",
+             f"{gene}: {en} {'is' if e.get('first_rank') == e.get('last_rank') and not e.get('whole_gene') else 'are'} "
+             f"present in {plural(extra, 'extra copy', 'extra copies')} (where the extra copy sits cannot be told from "
+             "read depth)")  # fmt: skip
+
+
+def _exon_deletions(r: dict[str, Any]) -> list[dict[str, Any]]:
+    """The deletions that set the gene's status: confident ones from depth first, then the SV route's."""
+    evs = [e for e in r.get("exon_events") or [] if e.get("kind") == "deletion"
+           and (e.get("source") == "sv_leads" or e.get("level") == "confident")]  # fmt: skip
+    return sorted(evs, key=lambda e: e.get("source") != "exon_copies")
+
+
+def exon_unclear_note(r: dict[str, Any]) -> str:
+    """The note of a gene made unclear by a deletion of whole exons (carrier.py, "exon copies")."""
+    gene, cond, reasons = r["gene"], r["condition_zh"], r.get("reasons") or []
+    dels = _exon_deletions(r)
+    if not dels:
+        return T("看到了整段外显子的缺失，但既不能读作携带者，也不能读作没有。",
+                 "A deletion of whole exons was seen, but it can be read neither as carrier status nor as nothing.")
+    e = dels[0]
+    if "both_routes_agree" in reasons:
+        src = ("测序深度和测序服务商的结构变异文件都显示", "Both the read depth and the sequencing provider's structural-variant files show that")
+    elif e.get("source") == "exon_copies":
+        src = ("从测序深度看", "From the read depth,")
+    else:
+        src = ("测序服务商的结构变异文件显示", "The sequencing provider's structural-variant files show that")
+    what = exon_event_text(e, gene)
+    text = T(f"{src[0]}，{what}（从读段推断，不是临床检测结果）。", f"{src[1]} {what} (inferred from the reads, not a clinical test result).")
+    if r.get("pattern") == "exon_deletion_and_variant":
+        text += T("这个基因里还有一个携带者结果（一份致病变异）。如果两者都是真的、又分别在两条染色体上，可能影响你本人，而不只关系到孩子；"
+                  "现在不知道它们是否在同一条染色体上。",
+                  " This gene also has a carrier result (one copy of a pathogenic variant). If both are real and sit on "
+                  "different chromosomes, it may affect you yourself and not only your children; whether they are on the "
+                  "same chromosome is not known.")  # fmt: skip
+    elif "may_affect_person" in reasons:
+        text += T("如果是真的，这可能影响你本人，而不只关系到孩子。", " If it is real, it may affect you yourself and not only your children.")
+    else:
+        text += T(f"如果是真的，这就是{cond}携带者的样子。", f" If it is real, this is how a carrier looks ({cond}).")
+    if "depth_saw_two_copies" in reasons:
+        text += T("不过测序深度读了其中的外显子，看到的是两份：两种方法不一致。",
+                  " But the read depth covered some of these exons and saw two copies there: the two methods disagree.")
+    return text + T("需要在临床实验室用 MLPA 或 qPCR 确认。", " It needs confirming in a clinical laboratory by MLPA or qPCR.")
+
+
+def exon_limits() -> str:
+    from .reads.exoncnv import DETECTION_ONE_COPY_LOST as d
+
+    vals = {k: _pct(d.get(v)) for k, v in (("one", "1"), ("two", "2"), ("three", "3-5"), ("whole", "whole"))}
+    return T(EXON_LIMITS[0].format(**vals), EXON_LIMITS[1].format(**vals))
+
+
+def exon_line(r: dict[str, Any], sample: str) -> str | None:
+    """The gene's exon-level line: what read depth could read and saw, a no_call's reason, or the step not run."""
+    status = r.get("exon_status")
+    if status in (None, "not_read"):
+        return None
+    if status == "not_run":
+        return T(f"整段外显子的缺失和重复：还没有从原始测序读段读（uv run genomemo reads exons {sample}，需要 CRAM）。",
+                 f"Deletions and duplications of whole exons: not yet read from the raw sequencing reads (uv run "
+                 f"genomemo reads exons {sample}; needs the CRAM).")  # fmt: skip
+    if status == "no_call":
+        why = [EXON_NO_CALL_ZH[x] for x in r.get("exon_reasons") or [] if x in EXON_NO_CALL_ZH]
+        if not why:
+            return T("整段外显子的缺失和重复：无法判断。不是“没有”。",
+                     "Deletions and duplications of whole exons: cannot tell. This does not mean \"none\".")
+        zh, en = "；".join(w[0] for w in why), "; ".join(w[1] for w in why)
+        return T(f"整段外显子的缺失和重复：无法判断（{zh}）。不是“没有”。",
+                 f"Deletions and duplications of whole exons: cannot tell ({en}). This does not mean \"none\".")
+    n, m = r.get("exons_read"), r.get("exons_total")
+    depth = [e for e in r.get("exon_events") or [] if e.get("source") == "exon_copies"]
+    if depth:
+        return T(f"整段外显子的缺失和重复：从测序深度读了 {n}/{m} 个编码外显子，看到的变化见上面。",
+                 f"Deletions and duplications of whole exons: {n} of {m} coding exons were read from the read depth; "
+                 "what was seen is described above.")  # fmt: skip
+    return T(f"整段外显子的缺失和重复：从测序深度读了 {n}/{m} 个编码外显子，没有看到拷贝数变化（不等于没有：两个以上外显子的"
+             "变化大多能看到，单个外显子的常常看不到）。",
+             f"Deletions and duplications of whole exons: {n} of {m} coding exons were read from the read depth, and no "
+             "copy-number change was seen (which is not \"none\": most changes of two or more exons are seen, a single "
+             "exon is often missed).")  # fmt: skip
+
+
+def exon_note(r: dict[str, Any]) -> str | None:
+    """Weak events and duplications from depth: a note that changes no status."""
+    notes = [e for e in r.get("exon_events") or [] if e.get("source") == "exon_copies"
+             and not (e.get("kind") == "deletion" and e.get("level") == "confident")]  # fmt: skip
+    if not notes:
+        return None
+    zh = "；".join(exon_event_text(e, r["gene"]) for e in notes)
+    en = "; ".join(exon_event_text(e, r["gene"]) for e in notes)
+    text = T(f"测序深度另外看到：{zh}。仅是线索，不改变这里的结果。",
+             f"The read depth also showed: {en}. A hint only; it does not change the result here.")
+    if r["gene"] == "DMD" and any(e.get("kind") == "duplication" for e in notes):
+        text += T("", " ") + T(*EXON_DMD_DUP)
+    return text
 
 
 def _vcf_also_counts() -> set[str]:
@@ -493,6 +658,7 @@ def _module_row(con, sample: str, table: str, ref: str) -> dict[str, Any] | None
 
 
 def gene_rows(rows: list[dict[str, Any]], command: str, paper: dict[str, Any]) -> list[dict[str, Any]]:
+    sample = command.rsplit(" ", 1)[-1]
     out = []
     for r in rows:
         specific = [k for k in r.get("not_seen") or [] if k not in GENERAL_NOT_SEEN]
@@ -519,8 +685,54 @@ def gene_rows(rows: list[dict[str, Any]], command: str, paper: dict[str, Any]) -
                             if any(e.get("pattern") == "review" for e in notes) else None),
             "paper_frequency": _paper_frequency(paper.get(r["gene"])),
             "link": _where(r),
+            "exon_status": r.get("exon_status"), "exons_read": r.get("exons_read"), "exons_total": r.get("exons_total"),
+            "exon_line": exon_line(r, sample), "exon_note": exon_note(r),
         })  # fmt: skip
     return out
+
+
+def exon_block(rows: list[dict[str, Any]], run: dict[str, Any], sample: str) -> dict[str, Any]:
+    """The page's exon-level summary: whether the step ran, what it read, and the short list of reported events
+    (sensitive rows left out, like the counts)."""
+    ran = bool((run.get("inputs_present") or {}).get("exon_copies"))
+    command = f"uv run genomemo reads exons {sample}"
+    if not ran:
+        return {"ran": False, "command": command,
+                "line": T(f"整段外显子的缺失和重复还没有从原始测序读段读：{command}（需要 CRAM）。没有运行不是“没有”。",
+                          f"Deletions and duplications of whole exons have not been read from the raw sequencing reads "
+                          f"yet: {command} (needs the CRAM). Not run does not mean \"none\".")}  # fmt: skip
+    shown = [r for r in rows if not r.get("sensitive")]
+    read = [r for r in shown if r.get("exon_status") in ("called", "low_confidence")]
+    no_call = [r for r in shown if r.get("exon_status") == "no_call"]
+    events = []
+    for r in shown:
+        for e in r.get("exon_events") or []:
+            sets = e.get("kind") == "deletion" and (e.get("source") == "sv_leads" or e.get("level") == "confident")
+            events.append({
+                "gene": r["gene"], "condition": r["condition_zh"], "status": r["status"], "kind": e.get("kind"),
+                "level": e.get("level"), "source": e.get("source"), "ref": e.get("ref"),
+                "first_rank": e.get("first_rank"), "last_rank": e.get("last_rank"), "copies": e.get("copies"),
+                "expected": e.get("expected"), "sets_status": sets, "confidence": "hint",
+                "text": exon_event_text(e, r["gene"]),
+            })  # fmt: skip
+    events.sort(key=lambda x: (not x["sets_status"], x["source"] != "exon_copies", x["gene"]))
+    n_ex = sum(r.get("exons_read") or 0 for r in read)
+    m_ex = sum(r.get("exons_total") or 0 for r in read)
+    line = T(f"整段外显子的缺失和重复：从测序深度读了 {len(read)} 个基因（{n_ex}/{m_ex} 个编码外显子）"
+             + (f"，{len(no_call)} 个基因无法判断" if no_call else "")
+             + (f"；报告了 {len(events)} 处变化，都仅是线索。" if events else "；没有看到拷贝数变化。"),
+             f"Deletions and duplications of whole exons: {plural(len(read), 'gene was', 'genes were')} read from the "
+             f"read depth ({n_ex} of {m_ex} coding exons)"
+             + (f", {plural(len(no_call), 'gene', 'genes')} could not be told" if no_call else "")
+             + (f"; {plural(len(events), 'change was', 'changes were')} reported, each a hint only." if events
+                else "; no copy-number change was seen."))  # fmt: skip
+    return {"ran": True, "command": command, "line": line, "limits": exon_limits(), "events": events,
+            "n_genes_read": len(read), "n_no_call": len(no_call),
+            "not_clinical": T("这些都是从测序深度推断的拷贝数，不是临床检测：缺失要在临床实验室用 MLPA 或 qPCR 确认；"
+                              "多出的拷贝没有独立的验证，测序深度也看不出它在哪里。",
+                              "All of these are copy numbers inferred from read depth, not a clinical test: a deletion "
+                              "needs confirming in a clinical laboratory by MLPA or qPCR; an extra copy has no independent "
+                              "check, and read depth cannot tell where it sits.")}  # fmt: skip
 
 
 def _not_seen(key: str) -> str:
@@ -533,6 +745,8 @@ def _where(r: dict[str, Any]) -> dict[str, str] | None:
         return None
     if r.get("basis") == "repeats":
         return {"to": "/#repeats", "label": T("报告的“重复序列扩增”一节", "the Repeat expansions section of the report")}
+    if r.get("basis") == "sv_leads":
+        return {"to": "/leads#sv", "label": T("“大片段变化”一节里的这一条", "this item in the Large DNA changes section")}
     if r.get("basis") in ("smn", "hba", "gba1"):
         return {"to": "/#health" if r["status"] == "see_findings" else "/#carrier",
                 "label": T("报告里的这一条", "this item in the report")}  # fmt: skip
@@ -569,7 +783,8 @@ def compose(con, sample: str, rows: list[dict[str, Any]], run: dict[str, Any]) -
                       "daughter (who would be a carrier) and not to sons."))  # fmt: skip
     inputs = run.get("inputs_present") or {}
     missing = [f"uv run {c} {sample}" for m, c in (("smn", "genomemo reads smn"), ("hba", "genomemo reads hba"),
-                                                    ("gba1", "genomemo reads gba1"), ("repeats", "genomemo reads repeats"))
+                                                    ("gba1", "genomemo reads gba1"), ("repeats", "genomemo reads repeats"),
+                                                    ("exon_copies", "genomemo reads exons"))
                if not inputs.get(m)]  # fmt: skip
     listed = {r["gene"] for r in rows}
     off_list = []
@@ -593,7 +808,7 @@ def compose(con, sample: str, rows: list[dict[str, Any]], run: dict[str, Any]) -
         "general_not_seen": [{"key": k, "text": _not_seen(k)} for k in GENERAL_NOT_SEEN],
         "summary": summary(rows), "cards": cards(con, sample, rows, command),
         "genes": gene_rows(rows, command, paper),
-        "missing_steps": missing,
+        "missing_steps": missing, "exons": exon_block(rows, run, sample),
         "panel": {"citation": source.get("citation"), "pmid": source.get("pmid"), "read": source.get("read"),
                   "version": (run.get("panel") or {}).get("version"), "counts": counts},
     }  # fmt: skip

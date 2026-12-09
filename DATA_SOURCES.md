@@ -101,6 +101,14 @@ T1K 用的索引是从这份数据裁剪出来的（每个等位基因的外显�
 IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is now available without embargo"。
 这个项目只把它当测试数据用：每个使用者自己下载，不再分发；由它得出的基因型、星号分型和 HLA 类型不写进代码、测试和文档。
 
+仓库里有两处由它算出来的汇总数字，都不含任何一个人的结果：`src/genomemo/reads/genedel.py` 里的校准常数（428 人），
+和 `src/genomemo/reads/exoncnv_calibration.tsv`（100 人在每个外显子上的中位读段数、离散程度和定位可靠的比例）。
+登记页和 IGSR 的说明都没有明确允许、也没有禁止发表这类统计量（2026-12-09 查看：登记页
+https://registry.opendata.aws/ilmn-dragen-1kgp/ 的许可仍是 "TBD"，数据桶顶层没有许可文件；IGSR 的说明页
+https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embargo、使用时请引用）。
+不想依赖这一点的使用者可以自己重建后一个文件：`genomemo reads exons-count` 和 `genomemo reads exons-calibrate`，
+100 份基因组约需下载 600 MB 的读段片段。
+
 ## 各数据源要求的署名和引用
 
 - **gnomAD**：This tool includes data from the gnomAD v4.1 release. 引用 Chen et al., Nature 2024
@@ -157,6 +165,12 @@ IGSR（1000 Genomes 的数据协调方）对 1000 Genomes 数据的说法是 "is
   人类泛基因组参考联盟（HPRC）第 2 版和 HGSVC3 的组装序列与结构变异结果、GeT-RM 的共识分型（Pratt et al., J Mol Diagn 2016，
   PMID 26621101）、1000 Genomes 的 aCGH 探针数据（GEO GSE70188）。模块里只写了汇总数字，没有任何一个样本的结果。
   HPRC 和 HGSVC3 数据的使用条款没有单独查。
+- **整段外显子的缺失和重复（`genomemo reads exons`）**：方法是本项目自己写的，不用外部工具。统计量文件的来源见上面
+  「1000 Genomes 的 DRAGEN 重分析」一节。页面上关于 DMD 的一句引用 Bladen et al., Hum Mutat 2015（PMID 25604253）和
+  Kong et al., BMC Med Genet 2019（PMID 31412794），两篇都核对了 PubMed 上的摘要。
+  检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析（331 人各取基因外显子处的读段片段）、
+  纽约基因组中心的 BWA-MEM 比对（30 人）、1000 Genomes 高覆盖度数据的结构变异结果、HGSVC3 和 HPRC 的组装变异结果、
+  gnomAD v4.1 的结构变异位点文件。模块里只写了汇总数字，没有任何一个样本的结果。HGSVC3 和 HPRC 数据的使用条款没有单独查。
 - **结构变异和拷贝数的导入**（`genomemo ingest sv`）：读的是测序公司自己给的 SV 和 CNV 文件，不调用任何外部工具。
   人群频率来自上表的 gnomAD v4.1 结构变异位点文件和 1000 Genomes 高覆盖度数据的结构变异结果（Byrska-Bishop et al., Cell 2022；
   这份结果把东亚人群记作 ASN），区域来自 ClinGen 的区域清单。这三个文件和已经在用的 gnomAD、1000 Genomes、ClinGen 文件出自同一发布，

@@ -177,6 +177,20 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                not hold is named as outside the list, so a count of 0 never reads as contradicting it. Sensitive rows (FMR1 when the repeats were sized) are
                left out of its numbers. Not run: the line names the command and says it is not a result.
 
+  exon copies  deletions and duplications of whole exons in 108 genes of the carrier list, read from read depth
+               (`exon_copies`, `genomemo reads exons`; added 2026-12-09), a block at the end of the carrier section
+               (`carrier.exons`). Run with nothing seen: one line listed as checked, with the measured detection
+               limits, not counted. A confident deletion is an item (kind exon_cnv): 仅是线索, counted like the leads'
+               items, never in the top list. It is 仅是线索 rather than 比较确定 because what the item says is what the
+               deletion means (carrier status, or for no copy left an effect on the person), and neither the deletion
+               of these exons nor its effect on the gene has had an independent test; the carrier page reads the same
+               gene as unclear at the same level. Worded as "if real, one copy lacks exons a-b: that is how a carrier
+               looks", or "may affect you, not only children" when no copy is left; it asks for MLPA or qPCR in a
+               clinical laboratory. One event is one item: a deletion that overlaps an `sv_leads` deletion shown in the
+               leads part becomes a pointer to that item (`pointers`), not a second item. Duplications and weak events
+               are one information line, not counted. FMR1 (sensitive on the carrier page) is left out entirely. Not
+               run: no block; the blind spots and next steps name the command when the sample has reads.
+
   mito         mitochondrial DNA (`mito`, `mito_variants`, written by `genomemo mito run`). A chrM call is a
                share of reads, so nothing here is worded as one or two copies. A ClinVar P/LP variant of
                tier act or look is a health item: 确定 only when nearly every read carries it and ClinVar
@@ -851,6 +865,101 @@ def _carrier_screen_line(con, sample: str, items: list[dict[str, Any]] | None = 
     genes = [str((i.get("facts") or {}).get("gene") or "") for i in items or []]
     return {"status": "ok", "text": report_line(got[0], genes),
             "link": _link("/findings#carrier", T("临床发现页的携带者筛查", "Carrier screening on the clinical findings page"))}
+
+
+def _exons_part(con, sample: str, sex: str | None, sv_items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Exon-level copy number of the carrier genes (docstring, "exon copies"). None when the step never ran: the
+    block is absent and the blind spots and next steps name it."""
+    from .carrier import EXON_TABLE, PanelError, load_panel, sensitive_repeat_genes
+    from .carrier_plain import exon_event_text, exon_limits
+
+    if not has_table(con, EXON_TABLE) or not has_table(con, "sources") or not con.execute(
+            "SELECT count(*) FROM sources WHERE name = ?", [f"{EXON_TABLE}_{sample}"]).fetchone()[0]:
+        return None
+    rows = _rows(con, f"SELECT * FROM {EXON_TABLE} WHERE sample = ?", [sample])
+    try:
+        panel = load_panel().by_symbol()
+    except (OSError, PanelError):
+        panel = {}
+    hidden = sensitive_repeat_genes()  # FMR1: hidden as a whole row on the carrier page, so nothing of it here
+    rows = [r for r in rows if r["gene"] not in hidden]
+    shown_sv = [i["id"].split(":", 1)[1] for i in sv_items if str(i.get("id", "")).startswith("sv_lead:")]
+    sv_rows = _rows(con, """SELECT sv_id, chrom, start_pos, end_pos, svtype FROM sv_leads
+                            WHERE sample = $s AND sv_id IN (SELECT unnest($ids))""",
+                    {"s": sample, "ids": shown_sv}) if shown_sv and has_table(con, "sv_leads") else []  # fmt: skip
+    items, pointers, info = [], [], []
+    for r in rows:
+        if r["status"] == "no_call":
+            continue
+        gene = r["gene"]
+        g = panel.get(gene)
+        cond = g.condition_zh if g else gene
+        xl = bool(g and g.inheritance == "XL")
+        for e in r.get("segments") or []:
+            text = exon_event_text(e, gene)
+            if not (e["kind"] == "deletion" and e["level"] == "confident"):
+                info.append(text)
+                continue
+            same = next((x for x in sv_rows if x["svtype"] == "DEL" and x["chrom"] == r["chrom"]
+                         and x["start_pos"] <= e["end_pos"] and x["end_pos"] >= e["start_pos"]), None)  # fmt: skip
+            if same is not None:
+                pointers.append({"id": f"exons:{gene}:{e['first_rank']}-{e['last_rank']}", "to": f"sv_lead:{same['sv_id']}",
+                                 "text": T(f"测序深度也看到了“罕见变异线索”里那一处 {gene} 的缺失（{text}）：是同一处变化，那里已经写了，这里不重复。",
+                                           f"The read depth also shows the {gene} deletion listed under the rare-variant "
+                                           f"leads ({text}): it is the same change, described there and not repeated "
+                                           "here.")})  # fmt: skip
+                continue
+            no_copy = e["copies"] == 0
+            if no_copy:
+                mean = T("如果是真的，这可能影响你本人，而不只关系到孩子：请尽快把这一条给医生或遗传咨询师看。",
+                         "If it is real, it may affect you yourself and not only your children: show this item to a "
+                         "doctor or genetic counsellor soon.")  # fmt: skip
+            elif xl and sex == "female":
+                mean = T(f"如果是真的，这就是{cond}携带者的样子：{cond}是 X 连锁遗传的，你的每个儿子有一半的可能受影响，每个女儿有一半的可能成为携带者。",
+                         f"If it is real, this is how a carrier looks ({cond}): the condition is X-linked, so each of "
+                         "your sons has a one-in-two chance of being affected and each daughter a one-in-two chance of "
+                         "being a carrier.")  # fmt: skip
+            else:
+                mean = T(f"如果是真的，这就是{cond}携带者的样子：通常不影响本人，关系的是孩子（伴侣的同一个基因也带有致病变异时）。",
+                         f"If it is real, this is how a carrier looks ({cond}): usually no effect on yourself; it "
+                         "matters for children when your partner also carries a pathogenic variant in the same gene.")  # fmt: skip
+            items.append({
+                "id": f"exons:{gene}:{e['first_rank']}-{e['last_rank']}", "kind": "exon_cnv", "section": "carrier",
+                "tier": "look" if no_copy else "carrier",
+                "title": T(f"{gene}（{cond}）：测序深度显示{text}，需要确认",
+                           f"{gene} ({cond}): the read depth suggests that {text}; to be confirmed"),
+                "what": mean,
+                "sure": T("只算[[confidence_hint|线索]]：拷贝数是从测序深度（读段的多少）推断的，这一处没有经过任何独立的检测；"
+                          "缺了这几个外显子是否让基因失去作用，也没有核实。",
+                          "Counts only as [[confidence_hint|a hint]]: the copy number is inferred from read depth (how "
+                          "many reads there are), and this change has had no independent test; whether losing these "
+                          "exons stops the gene working has not been checked either."),
+                "confidence": "hint",
+                "todo": T("请临床实验室用 MLPA 或 qPCR 确认这一处缺失；有生育计划时，把结果告诉医生或遗传咨询师。",
+                          "Ask a clinical laboratory to confirm this deletion by MLPA or qPCR; if you plan to have "
+                          "children, tell a doctor or genetic counsellor the result."),
+                "caveats": [exon_limits()], "sensitive": False,
+                "facts": {"gene": gene, "first_rank": e["first_rank"], "last_rank": e["last_rank"],
+                          "copies": e["copies"], "expected": e["expected"], "condition": cond},
+                "links": [_link("/findings#carrier", T("临床发现页的携带者筛查", "Carrier screening on the clinical findings page"))],
+            })  # fmt: skip
+    read = [r for r in rows if r["status"] != "no_call"]
+    n_ex, m_ex = sum(r.get("n_read") or 0 for r in read), sum(r.get("n_exons") or 0 for r in read)
+    line = T(f"携带者筛查清单上 {len(read)} 个基因的整段外显子缺失和重复，已经从测序深度读过（{n_ex}/{m_ex} 个编码外显子）",
+             f"Deletions and duplications of whole exons in {plural(len(read), 'gene', 'genes')} of the carrier "
+             f"screening list were read from the read depth ({n_ex} of {m_ex} coding exons)")  # fmt: skip
+    if not items and not pointers and not info:
+        line += T("，没有看到拷贝数变化。这不等于没有：", ", and no copy-number change was seen. This does not mean there is none: ") + exon_limits()
+    else:
+        line += T("。", ".")
+    out: dict[str, Any] = {"status": "ok", "line": line, "items": items, "pointers": pointers,
+                           "link": _link("/findings#carrier", T("临床发现页的携带者筛查", "Carrier screening on the clinical findings page"))}  # fmt: skip
+    if info:
+        out["info"] = T(f"另外有 {len(info)} 处只能算线索的变化（多出的拷贝，或证据较弱的缺失），列在临床发现页的携带者筛查里，不算发现，也不计数。",
+                        f"There {'is' if len(info) == 1 else 'are'} also {plural(len(info), 'change', 'changes')} that "
+                        "count only as hints (an extra copy, or a deletion with weaker evidence); they are listed in "
+                        "the carrier screening on the clinical findings page and are neither findings nor counted.")  # fmt: skip
+    return out
 
 
 def _findings_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
@@ -4361,14 +4470,15 @@ def _phase_spot(phase: str, sample: str) -> dict[str, str]:
 def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset(),
                  mito: str = "not_run", sample: str = "<sample>", phase: str = "not_run",
                  repeats: int = 0, sv: str = "no_files", splice: bool = False,
-                 inframe: bool = False) -> list[dict[str, str]]:
+                 inframe: bool = False, exons: str = "no_cram") -> list[dict[str, str]]:
     """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1, HBA, GBA1,
     GENE_COPIES for the four whole-gene deletions). `mito`: the
     mitochondrial module's state for it (not_run | ok | no_data | no_callable | no_chrm_calls). `phase`: the
     read-backed phasing's state (`_phase_state`). `repeats`: how many repeat loci were sized from the reads
     (0: the step never ran). `sv`: the structural-variant leads' state (`_sv_state`: no_files | not_imported |
     not_run | ok). `splice`: whether the leads read SpliceAI predictions (table `splice_pred`) for this sample.
-    `inframe`: whether the leads ran with the in-frame rule (kind inframe) for this sample."""
+    `inframe`: whether the leads ran with the in-frame rule (kind inframe) for this sample. `exons`: exon-level copy
+    number of the carrier genes (`exon_copies`): ok | not_run (the sample has reads) | no_cram."""
     if mito == "ok":
         mito_spot = {"kind": "method", "title": T("[[mito|线粒体 DNA]] 的低比例变异和大片段缺失",
                                                   "Low-level variants and large deletions in [[mito|mitochondrial DNA]]"),
@@ -4443,6 +4553,16 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
         cnv_parts.append(T("这个样本没有登记测序服务商的结构变异文件（data/samples.toml 里的 sv_vcf / cnv_vcf）。",
                            "No structural-variant files from the sequencing provider are registered for this sample "
                            "(sv_vcf / cnv_vcf in data/samples.toml)."))
+    if exons == "ok":
+        cnv_parts.append(T("携带者筛查清单上基因的整段外显子缺失和重复已经从测序深度读过（见“携带者状态”一节）："
+                           "两个以上外显子的变化大多能看到，单个外显子的很少能看到。",
+                           "Deletions and duplications of whole exons in the genes of the carrier screening list were "
+                           "read from the read depth (see the \"Carrier status\" section): most changes of two or more "
+                           "exons are seen, a single exon seldom."))  # fmt: skip
+    elif exons == "not_run":
+        cnv_parts.append(T(f"携带者筛查基因的整段外显子缺失和重复可以从原始测序读段读，还没有运行：`genomemo reads exons {sample}`。",
+                           f"Deletions and duplications of whole exons in the carrier screening genes can be read from "
+                           f"the raw sequencing reads and have not been yet: `genomemo reads exons {sample}`."))  # fmt: skip
     cnv = _sentences(*cnv_parts)
     out = []
     if cov["missing_chroms"]:
@@ -4613,7 +4733,10 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
         ("GENE_COPIES" in checked, ("CYP2A6 等四个基因的整基因缺失", "whole-gene deletions of CYP2A6 and the three other genes")),
         ("PHASE" in checked, ("相距很近的两个变异是否在同一份拷贝上", "whether two variants close together are on the same copy")),
         ("REPEATS" in checked, ("亨廷顿病、脆性 X 综合征等重复序列扩增",
-                                "repeat expansions such as those behind Huntington's disease and fragile X syndrome")))
+                                "repeat expansions such as those behind Huntington's disease and fragile X syndrome")),
+        ("EXONS" in checked, ("携带者筛查基因的整段外显子缺失和重复（genomemo reads exons）",
+                              ("deletions and duplications of whole exons in the carrier screening genes (genomemo "
+                               "reads exons)"))))
                if not there]  # fmt: skip
     missing_zh, missing_en = "、".join(missing), "; ".join(missing)
     steps += [
@@ -4675,10 +4798,13 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
     leads = _leads_part(con, sample, modules["candidates"])
     sv_state = _sv_state(con, sample, modules["sv_leads"], info.get("has_sv_files"))
     sv_leads = _sv_leads_part(con, sample, modules["sv_leads"], sv_state)
+    exons = _exons_part(con, sample, info.get("sex"), (sv_leads or {}).get("items") or [])
+    if exons is not None:
+        fparts["carrier"]["exons"] = exons
 
     all_items = [*(fparts["health"].get("items") or []), *(fparts["carrier"].get("items") or []),
                  *(drugs.get("items") or []), *(traits.get("items") or []), *(traits.get("hints") or []),
-                 *(leads.get("items") or []), *((sv_leads or {}).get("items") or [])]
+                 *(leads.get("items") or []), *((sv_leads or {}).get("items") or []), *((exons or {}).get("items") or [])]
     counts = {g: 0 for g in (*GROUPS, "unknown")}
     counts_sensitive = {g: 0 for g in (*GROUPS, "unknown")}
     for i in all_items:
@@ -4730,12 +4856,14 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
         "blind_spots": _blind_spots(cov, modules["candidates"]["ran"], frozenset(
             [*(drugs.get("from_reads") or []), *(c["check"] for c in checks if c["state"] != "unknown"), *copies_read]),
             mito=mito_state, sample=sample, phase=phase_state, repeats=repeats.get("n_loci") or 0, sv=sv_state,
-            splice=bool(leads.get("splice")), inframe=bool(leads.get("inframe"))),
+            splice=bool(leads.get("splice")), inframe=bool(leads.get("inframe")),
+            exons="ok" if exons is not None else ("not_run" if info.get("has_cram") else "no_cram")),
         "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample,
                                   frozenset([*(c["check"] for c in checks),
                                              *(["GENE_COPIES"] if gene_copies["status"] == "ok" else []),
                                              *(["PHASE"] if phase_state in ("ok", "partial") else []),
-                                             *(["REPEATS"] if repeats["status"] == "ok" else [])]), sv=sv_state),
+                                             *(["REPEATS"] if repeats["status"] == "ok" else []),
+                                             *(["EXONS"] if exons is not None else [])]), sv=sv_state),
         "sources": [{"name": n, "label": T(*SOURCE_NAMES[n]) if n in SOURCE_NAMES else n,
                      "version": sources[n].get("version")}
                     for n in ("clinvar", "freq", "gencc", "acmg_sf", "ensembl_genes") if n in sources],

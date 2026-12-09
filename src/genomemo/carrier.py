@@ -27,7 +27,9 @@ status (one per gene)
   unclear          something was seen that can be read neither as carrier nor as nothing: a P/LP call of low
                    quality (screen tier check), a P/LP call in sequence nearly identical to another copy that no
                    module reads (CYP21A2, SMN1 small variants, GBA1 exons 9-11 without `gba1`), an X-linked P/LP call
-                   with the sex not registered, a repeat allele that could not be sized.
+                   with the sex not registered, a repeat allele that could not be sized, or a deletion of whole exons
+                   (pattern exon_deletion_seen; below, "exon copies"). If real, a deletion of one copy is how a carrier
+                   looks; both copies, or a man's only X copy, may affect the person (reason may_affect_person).
   none_found       nothing found in what could be assessed: no P/LP allele the screen accepts, and the coverage
                    that supports it (below). Never "not a carrier": a negative lowers the chance and does not
                    remove it; by how much depends on detection rates this project has not sourced, so no number
@@ -75,9 +77,33 @@ Rules
                 gene's chromosome and cds_callable_share >= MIN_ASSESSABLE; coverage_level good when the coding
                 share and the share of >= 2-star sites are both >= GOOD_COVERAGE, else partial.
   leads         rows of `candidates` (tiers lead, look, carrier) and per-gene readings of `sv_leads` (the same
-                tiers) in a list gene are notes, always 仅是线索; they never make a gene carrier.
-  not_seen      what the method cannot see for the gene (NOT_SEEN): copy-number changes (partly, as leads, when
-                the provider's SV files were imported and read; DMD carries a sentence of its own), repeat
+                tiers) in a list gene are notes, always 仅是线索; they never make a gene carrier. One exception (below):
+                an `sv_leads` deletion that removes at least one whole coding exon of the gene.
+  exon copies   (added 2026-12-09) whole-exon deletions and duplications, from two routes, both 仅是线索 here:
+                - read depth (`exon_copies`, `genomemo reads exons`; 108 genes, all but SMN1, HBA1, HBA2, GBA1 and
+                  CYP21A2): a confident deletion (module docstring of reads/exoncnv.py) makes the gene unclear;
+                - the SV route: a per-gene `sv_leads` reading of tier lead, look or carrier for a deletion that removes
+                  at least one whole coding exon of the canonical transcript (`cds`) makes the gene unclear too (until
+                  2026-12-09 it was a note). Tier weak is not read, as before; other SV leads stay notes. Basis, from
+                  the exon-copy feasibility study (data/results/exoncnv_validation/NOTES.md; 1000 Genomes DRAGEN
+                  4.2.7 files): of 47 rare list-gene deletions with a readable exon, the route gave a confident row and
+                  a lead for 44, and for 6 of 6 assembly-confirmed ones; it found 14 of 16 single-exon deletions under
+                  10 kb that depth cannot score.
+                Pattern exon_deletion_seen, basis exon_copies or sv_leads. Reasons: exon_deletion_depth,
+                exon_deletion_sv, both_routes_agree (the two routes overlap in exons), depth_saw_two_copies (depth
+                read some of the exons an SV deletion removes and saw no deletion there; the SV row stays),
+                may_affect_person (no copy left: both copies, or a man's only X copy). A carrier result in the same
+                gene (a P/LP small variant, a module's carrier result) and a deletion: unclear, pattern
+                exon_deletion_and_variant, reason phase_unknown (if both are real and on different copies, the person
+                may be affected). A see_findings gene stays see_findings, with reason exon_deletion_too.
+                Weak depth events and every duplication (from depth) are notes and change no status; a duplication
+                cannot be placed (the extra copy may sit elsewhere). Per gene the row carries exon_status (called |
+                low_confidence | no_call from the step, not_run, or not_read for the five genes outside its scope),
+                exons_read / exons_total, exon_reasons and exon_events. FMR1 is `sensitive` also when only this step
+                ran (its locus is sensitive in panels/repeats.yaml), so an exon result cannot leak its row.
+  not_seen      what the method cannot see for the gene (NOT_SEEN): copy-number changes (read for whole exons from
+                depth when `exon_copies` read the gene, with what that misses; otherwise partly, as leads, when the
+                provider's SV files were imported and read; DMD carries a sentence of its own), repeat
                 expansions (FMR1, FXN, AFF2 from `repeats` only), a near-identical
                 copy (`genotype.PARALOG_REGIONS`, `candidates.BLIND_SPOT_GENES`), hard-to-map coding sequence,
                 deep intronic and regulatory variants, variants ClinVar does not classify, rearrangements.
@@ -147,6 +173,12 @@ VCF_UNRELIABLE_GENES = {"SMN1": "SMN2"}
 NO_CALLER = {"CYP21A2": "CYP21A1P"}
 GROUP = {"HBA1": "alpha_globin", "HBA2": "alpha_globin"}
 
+# Exon-level copy number (`genomemo reads exons`): the genes outside its scope (reads/exoncnv.NOT_READ).
+EXON_TABLE = "exon_copies"
+EXON_COMMAND = "genomemo reads exons"
+EXON_NOT_READ = {"SMN1", "HBA1", "HBA2", "GBA1", "CYP21A2"}
+EXON_PATTERNS = {"exon_deletion_seen", "exon_deletion_and_variant"}
+
 CARRIER_PATTERNS = {"carrier", "two_variants_in_cis", "over_alpha_plus_deletion"}
 AFFECTED_PATTERNS = {"biallelic", "two_variants_phase_unknown", "two_variants_in_trans", "over_alpha0_deletion",
                      "dominant", "dominant_or_recessive", "semidominant"}  # fmt: skip
@@ -157,8 +189,13 @@ NOT_SEEN = {
     "copy_number": "deletions or duplications of exons or of the whole gene: not in a small-variant VCF",
     "copy_number_partly": "deletions or duplications: only partly, as leads from the provider's SV files (300 bases "
                           "or more; short reads find about half of real deletions); a missing record is not 'no deletion'",
+    "copy_number_exons": "deletions and duplications of whole exons were read from read depth: most changes of two "
+                         "or more exons are found, a single exon seldom; changes inside an exon, unread exons and "
+                         "where an extra copy sits are not seen",
     "exon_cnv_dmd": "DMD: much of what causes Duchenne and Becker muscular dystrophy is deletion or duplication of "
                     "whole exons, the kind of change this data sees least",
+    "exon_cnv_dmd_read": "DMD: much of what causes Duchenne and Becker muscular dystrophy is deletion or duplication "
+                         "of whole exons; read depth finds most changes of two or more exons and seldom a single one",
     "copy_number_read": "copy number read from the reads by the module; small variants inside the gene are not "
                         "covered by it",
     "rare_deletions": "deletions other than the types the module assesses, and a deletion on one chromosome with a "
@@ -292,6 +329,13 @@ def _repeat_genes(path: Path = REPEATS_PANEL) -> tuple[dict[str, str], set[str]]
             sized.setdefault(gene.strip(), locus["id"])
     skipped = {gene.strip() for e in raw.get("not_assessed") or [] for gene in str(e.get("gene") or "").split(",")}
     return sized, skipped - set(sized)
+
+
+def sensitive_repeat_genes(path: Path = REPEATS_PANEL) -> set[str]:
+    """Genes of the loci panels/repeats.yaml marks sensitive (FMR1 among the list genes)."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {gene.strip() for locus in raw.get("loci") or [] if locus.get("sensitive")
+            for gene in str(locus.get("gene") or "").split(",")}  # fmt: skip
 
 
 # --------------------------------------------------------------------------- coverage
@@ -521,11 +565,15 @@ def module_reading(module: str, row: dict[str, Any] | None, gene: Gene, sex: str
 def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]], module: str | None,
                   module_row: dict[str, Any] | None, cov: dict[str, Any], leads: list[dict[str, Any]],
                   sv_state: str = "no_files", repeat_sized: bool = False, repeat_skipped: bool = False,
-                  findings_ran: bool = True, locus_not_in_run: bool = False) -> dict[str, Any]:
+                  findings_ran: bool = True, locus_not_in_run: bool = False, exon_row: dict[str, Any] | None = None,
+                  exon_ran: bool = False, sensitive_locus: bool = False) -> dict[str, Any]:
     """One gene's row (rules: module docstring). `findings`: the `findings` rows of the gene (for HBA1 / HBA2, of
     the cluster), each with the report's confidence in `_confidence`; `module_row`: the module's row or None;
-    `cov`: `coverage()` of the gene; `leads`: note rows from `candidates` and `sv_leads`; `locus_not_in_run`: the
-    module ran for the sample but has no row for the gene's locus (a `repeats` run made before the locus was added)."""
+    `cov`: `coverage()` of the gene; `leads`: note rows from `candidates` and `sv_leads` (an `sv_leads` deletion
+    carries `exon_ranks`, the coding exons it removes whole); `locus_not_in_run`: the module ran for the sample but
+    has no row for the gene's locus (a `repeats` run made before the locus was added); `exon_row`: the gene's
+    `exon_copies` row, `exon_ran`: whether that step ran for the sample; `sensitive_locus`: the gene's repeat locus is
+    sensitive (panels/repeats.yaml)."""
     reasons: list[str] = []
     evidence: list[dict[str, Any]] = []
     roles: list[tuple[str, str, str, str]] = []  # (role, pattern, source, confidence)
@@ -548,18 +596,67 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
                          "zygosity": None, "detail": (module_row or {}).get("status")})  # fmt: skip
         if reading["role"] in ("carrier", "affected", "unclear"):
             roles.append((reading["role"], reading["pattern"], module, reading["confidence"]))
+    exon_status, exon_events, depth_read = _exon_state(gene.symbol, exon_row, exon_ran)
+    depth_del = [e for e in exon_events if e["kind"] == "deletion" and e["level"] == "confident"]
+    no_copy_left = False
+    for e in exon_events:
+        lost = e["kind"] == "deletion" and e["copies"] == 0
+        role = "unclear" if e in depth_del else "note"
+        evidence.append({"source": EXON_TABLE, "ref": _exon_span(e), "gene": gene.symbol, "role": role,
+                         "tier": e["level"], "pattern": f"exon_{e['kind']}", "zygosity": None,
+                         "detail": f"{e['copies']}/{e['expected']}"})  # fmt: skip
+        if role == "unclear":
+            roles.append(("unclear", "exon_deletion_seen", EXON_TABLE, "hint"))
+            no_copy_left |= lost
+            if "exon_deletion_depth" not in reasons:
+                reasons.append("exon_deletion_depth")
+        elif e["kind"] == "duplication" and "exon_duplication_note" not in reasons:
+            reasons.append("exon_duplication_note")
+        elif e["kind"] == "deletion" and "exon_weak_note" not in reasons:
+            reasons.append("exon_weak_note")
     for lead in leads:
-        evidence.append({"source": lead["source"], "ref": lead["ref"], "gene": gene.symbol, "role": "lead",
-                         "tier": lead.get("tier"), "pattern": lead.get("pattern"), "zygosity": lead.get("zygosity"),
-                         "detail": lead.get("kind")})  # fmt: skip
+        sv_del = lead["source"] == "sv_leads" and lead.get("kind") == "DEL" and bool(lead.get("exon_ranks"))
+        evidence.append({"source": lead["source"], "ref": lead["ref"], "gene": gene.symbol,
+                         "role": "unclear" if sv_del else "lead", "tier": lead.get("tier"),
+                         "pattern": "exon_deletion_seen" if sv_del else lead.get("pattern"),
+                         "zygosity": lead.get("zygosity"), "detail": lead.get("kind")})  # fmt: skip
+        if not sv_del:
+            continue
+        ranks_sv = sorted(lead["exon_ranks"])
+        lost_all = lead.get("copies_lost") in ("both", "only")
+        expected = 1 if lead.get("copies_lost") == "only" else 2
+        exon_events.append({"kind": "deletion", "level": lead.get("tier"), "first_rank": ranks_sv[0],
+                            "last_rank": ranks_sv[-1], "n_exons": len(ranks_sv), "ranks": ranks_sv,
+                            "copies": 0 if lost_all else expected - 1, "expected": expected,
+                            "whole_gene": bool(lead.get("whole_gene")), "source": "sv_leads", "ref": lead["ref"]})  # fmt: skip
+        roles.append(("unclear", "exon_deletion_seen", "sv_leads", "hint"))
+        no_copy_left |= lead.get("copies_lost") in ("both", "only")
+        if "exon_deletion_sv" not in reasons:
+            reasons.append("exon_deletion_sv")
+        ranks = set(lead["exon_ranks"])
+        if any(ranks & set(e["ranks"]) for e in depth_del):
+            if "both_routes_agree" not in reasons:
+                reasons.append("both_routes_agree")
+        elif ranks & depth_read and "depth_saw_two_copies" not in reasons:
+            reasons.append("depth_saw_two_copies")
+    if no_copy_left:
+        reasons.append("may_affect_person")
 
     level = coverage_level(cov)
     confidence = "unknown"
     affected = [r for r in roles if r[0] == "affected"]
     carriers = [r for r in roles if r[0] == "carrier"]
     unclear = [r for r in roles if r[0] == "unclear"]
+    exon_del = [r for r in unclear if r[1] == "exon_deletion_seen"]
     if affected:
         status, pattern, basis, confidence = "see_findings", affected[0][1], affected[0][2], affected[0][3]
+        if exon_del:
+            reasons.append("exon_deletion_too")
+    elif carriers and exon_del:
+        # a carrier result and a deletion of exons in one gene: if both are real and on different copies, the person
+        # may be affected; phase is unknown
+        status, pattern, basis, confidence = "unclear", "exon_deletion_and_variant", exon_del[0][2], "hint"
+        reasons.append("phase_unknown")
     elif carriers:
         sources = {r[2] for r in carriers}
         status, pattern, basis, confidence = "carrier", carriers[0][1], carriers[0][2], carriers[0][3]
@@ -574,7 +671,8 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
         if len({r[1] for r in carriers}) > 1 and module == "hba" and "read_together" not in reasons:
             reasons.append("read_together")
     elif unclear:
-        status, pattern, basis, confidence = "unclear", unclear[0][1], unclear[0][2], "hint"
+        first = exon_del[0] if exon_del else unclear[0]
+        status, pattern, basis, confidence = "unclear", first[1], first[2], "hint"
     elif module is not None:
         basis = module
         if reading is None:
@@ -619,10 +717,12 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
     cn_module = gene.symbol in ("SMN1", "HBA1", "HBA2") and module_ran
     if cn_module:
         not_seen.append("copy_number_read" if gene.symbol == "SMN1" else "rare_deletions")
+    elif exon_status in ("called", "low_confidence"):
+        not_seen.append("copy_number_exons")
     else:
         not_seen.append("copy_number_partly" if sv_state == "ok" else "copy_number")
     if gene.symbol == "DMD":
-        not_seen.append("exon_cnv_dmd")
+        not_seen.append("exon_cnv_dmd_read" if exon_status in ("called", "low_confidence") else "exon_cnv_dmd")
     if repeat_sized:
         not_seen.append("repeat_sizing" if module_ran else "repeat_expansion")
     if repeat_skipped:
@@ -638,7 +738,8 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
     # copies of the gene this person has (a man: one, outside the pseudo-autosomal regions; sex unknown: None)
     copies = (expected_copies(sex, cov.get("chrom") or "chrX", cov.get("cds_start") or 50_000_000)
               if gene.inheritance == "XL" else 2)
-    sensitive = bool(module == "repeats" and module_row is not None and module_row.get("sensitive"))
+    sensitive = bool(module == "repeats" and module_row is not None and module_row.get("sensitive")) or bool(
+        sensitive_locus and exon_ran)
     return {
         "gene": gene.symbol, "paper_symbol": gene.paper_symbol, "table_no": gene.table, "inheritance": gene.inheritance,
         "conditions": list(gene.conditions), "condition_zh": gene.condition_zh, "omim_gene": gene.omim_gene,
@@ -651,7 +752,32 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
                                     "plp_sites", "plp_sites_assessable", "plp2_sites", "plp2_sites_assessable")},
         "hard_to_map_kinds": list(cov.get("hard_to_map_kinds") or []),
         "coverage_level": level, "not_seen": not_seen,
+        "exon_status": exon_status, "exons_read": (exon_row or {}).get("n_read") if exon_row else None,
+        "exons_total": (exon_row or {}).get("n_exons") if exon_row else None,
+        "exon_reasons": list((exon_row or {}).get("reasons") or []), "exon_events": exon_events,
     }  # fmt: skip
+
+
+def _exon_state(symbol: str, row: dict[str, Any] | None, ran: bool) -> tuple[str, list[dict[str, Any]], set[int]]:
+    """(exon_status, reported events, ranks of the exons depth read) of one gene's `exon_copies` row."""
+    if symbol in EXON_NOT_READ:
+        return "not_read", [], set()
+    if not ran or row is None:
+        return "not_run", [], set()
+    status = str(row.get("status") or "no_call")
+    if status == "no_call":
+        return status, [], set()
+    events = [{k: s.get(k) for k in EXON_EVENT_KEYS} for s in row.get("segments") or []]
+    for e in events:
+        e["ranks"] = [int(x) for x in e.get("ranks") or []]
+        e["source"], e["ref"] = EXON_TABLE, None
+    ranks, ratios = row.get("exon_ranks") or [], row.get("exon_ratios") or []
+    return status, events, {int(r) for r, x in zip(ranks, ratios) if x is not None}
+
+
+def _exon_span(e: dict[str, Any]) -> str:
+    a, b = e["first_rank"], e["last_rank"]
+    return f"exon {a}" if a == b else f"exons {a}-{b}"
 
 
 def _blind_spot_genes() -> set[str]:
@@ -711,13 +837,50 @@ def _lead_rows(con, sample: str, symbols: list[str]) -> dict[str, list[dict[str,
     if has_table(con, "sv_leads"):
         cols = {r[0] for r in con.execute("DESCRIBE sv_leads").fetchall()}
         if "gene_calls" in cols:
-            for r in _rows(con, """SELECT sv_id, svtype, zygosity, c.gene, c.tier, c.pattern
-                                   FROM (SELECT sv_id, svtype, zygosity, unnest(gene_calls) AS c FROM sv_leads WHERE sample = $s)
-                                   WHERE c.gene IN (SELECT unnest($g)) AND c.tier IN ('lead', 'look', 'carrier')""",
-                           {"s": sample, "g": symbols}):  # fmt: skip
+            rows = _rows(con, """SELECT sv_id, svtype, zygosity, copies_lost, chrom, start_pos, end_pos, c.gene, c.tier,
+                                        c.pattern
+                                 FROM (SELECT *, unnest(gene_calls) AS c FROM sv_leads WHERE sample = $s)
+                                 WHERE c.gene IN (SELECT unnest($g)) AND c.tier IN ('lead', 'look', 'carrier')""",
+                         {"s": sample, "g": symbols})  # fmt: skip
+            exons = coding_exons(con, sorted({r["gene"] for r in rows if r["svtype"] == "DEL"})) if rows else {}
+            for r in rows:
+                whole = sorted(k for k, a, b in exons.get(r["gene"], [])
+                               if r["svtype"] == "DEL" and r["chrom"] is not None and r["start_pos"] <= a and b <= r["end_pos"])  # fmt: skip
                 out.setdefault(r["gene"], []).append({"source": "sv_leads", "ref": r["sv_id"], "tier": r["tier"],
-                                                      "pattern": r["pattern"], "kind": r["svtype"], "zygosity": r["zygosity"]})
+                                                      "pattern": r["pattern"], "kind": r["svtype"], "zygosity": r["zygosity"],
+                                                      "copies_lost": r["copies_lost"], "exon_ranks": whole,
+                                                      "whole_gene": bool(whole) and len(whole) == len(exons.get(r["gene"], []))})  # fmt: skip
     return out
+
+
+def coding_exons(con, symbols: list[str]) -> dict[str, list[tuple[int, int, int]]]:
+    """Per gene, the coding exons of its canonical transcript as (rank on the gene's strand, start, end), the
+    numbering `exon_copies` uses."""
+    if not symbols or not has_table(con, "cds") or not has_table(con, "genes"):
+        return {}
+    strand_sql = ("(SELECT t.strand FROM transcripts t WHERE t.transcript_id = g.canonical_transcript LIMIT 1)"
+                  if has_table(con, "transcripts") else "'+'")  # fmt: skip
+    rows = con.execute(f"""
+        SELECT g.symbol, c.start_pos, c.end_pos, {strand_sql} AS strand FROM genes g
+        JOIN cds c ON c.transcript_id = g.canonical_transcript
+        WHERE g.symbol IN (SELECT unnest($s)) ORDER BY g.symbol, c.start_pos""", {"s": symbols}).fetchall()  # fmt: skip
+    per: dict[str, list[tuple[int, int]]] = {}
+    strand: dict[str, str] = {}
+    for sym, a, b, st in rows:
+        per.setdefault(sym, []).append((int(a), int(b)))
+        strand[sym] = str(st)
+    out = {}
+    for sym, iv in per.items():
+        order = list(reversed(iv)) if strand[sym] in ("-", "-1") else iv
+        out[sym] = [(k, a, b) for k, (a, b) in enumerate(order, 1)]
+    return out
+
+
+def _exon_rows(con, sample: str) -> tuple[bool, dict[str, dict[str, Any]]]:
+    """(whether `genomemo reads exons` ran for the sample, its `exon_copies` rows by gene)."""
+    if not _source_ran(con, f"{EXON_TABLE}_{sample}") or not has_table(con, EXON_TABLE):
+        return False, {}
+    return True, {r["gene"]: r for r in _rows(con, f"SELECT * FROM {EXON_TABLE} WHERE sample = ?", [sample])}
 
 
 def _source_ran(con, name: str) -> bool:
@@ -742,7 +905,9 @@ def evaluate(con, sample: str, panel: Panel, sex: str | None) -> tuple[list[dict
     cov = coverage(con, sample, symbols)
     sv = sv_state(con, sample)
     sized, skipped = _repeat_genes()
+    sensitive_genes = sensitive_repeat_genes()
     findings_ran = _source_ran(con, f"findings_{sample}")
+    exon_ran, exon_rows = _exon_rows(con, sample)
     by_gene: dict[str, list[dict[str, Any]]] = {}
     for f in findings:
         by_gene.setdefault(GROUP.get(f["gene"], f["gene"]), []).append(f)
@@ -760,13 +925,20 @@ def evaluate(con, sample: str, panel: Panel, sex: str | None) -> tuple[list[dict
             g, sex=sex, findings=by_gene.get(GROUP.get(g.symbol, g.symbol), []), module=module, module_row=mrow,
             cov=cov.get(g.symbol, {}), leads=leads.get(g.symbol, []), sv_state=sv,
             repeat_sized=g.symbol in sized, repeat_skipped=g.symbol in skipped, findings_ran=findings_ran,
-            locus_not_in_run=stale))  # fmt: skip
+            locus_not_in_run=stale, exon_row=exon_rows.get(g.symbol), exon_ran=exon_ran,
+            sensitive_locus=g.symbol in sensitive_genes))  # fmt: skip
     inputs = {"findings": findings_ran, "candidates": _source_ran(con, f"candidates_{sample}"), "sv": sv,
+              "exon_copies": exon_ran,
               **{m: modules.get(m) is not None for m in ("smn", "hba", "gba1", "repeats")},
               "callable": any(c.get("has_callable") for c in cov.values()), "hard_to_map": has_table(con, "hard_to_map")}  # fmt: skip
     return rows, inputs
 
 
+EXON_EVENT_KEYS = ("kind", "level", "first_rank", "last_rank", "n_exons", "ranks", "copies", "expected", "whole_gene")
+EXON_EVENT = pa.struct([("kind", pa.string()), ("level", pa.string()), ("first_rank", pa.int32()),
+                        ("last_rank", pa.int32()), ("n_exons", pa.int32()), ("ranks", pa.list_(pa.int32())),
+                        ("copies", pa.int32()), ("expected", pa.int32()), ("whole_gene", pa.bool_()),
+                        ("source", pa.string()), ("ref", pa.string())])  # fmt: skip
 EVIDENCE = pa.struct([("source", pa.string()), ("ref", pa.string()), ("gene", pa.string()), ("role", pa.string()),
                       ("tier", pa.string()), ("pattern", pa.string()), ("zygosity", pa.string()), ("detail", pa.string())])  # fmt: skip
 SCHEMA = pa.schema([
@@ -779,6 +951,8 @@ SCHEMA = pa.schema([
     ("cds_hard_to_map_share", pa.float64()), ("plp_sites", pa.int32()), ("plp_sites_assessable", pa.int32()),
     ("plp2_sites", pa.int32()), ("plp2_sites_assessable", pa.int32()), ("hard_to_map_kinds", pa.list_(pa.string())),
     ("coverage_level", pa.string()), ("not_seen", pa.list_(pa.string())),
+    ("exon_status", pa.string()), ("exons_read", pa.int32()), ("exons_total", pa.int32()),
+    ("exon_reasons", pa.list_(pa.string())), ("exon_events", pa.list_(EXON_EVENT)),
 ])  # fmt: skip
 
 

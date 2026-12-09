@@ -5564,3 +5564,21 @@ a.gene-sym:hover {
     min-width: 200px;
   }
 }
+
+.carrier-exons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.carrier-exon-events {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.carrier-exon-line {
+  margin-top: 4px;
+}

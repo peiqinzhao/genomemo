@@ -224,6 +224,7 @@ uv pip install --python data/tools/spliceai/venv/bin/python spliceai==1.3.1 tens
 | `genomemo reads gba1 <id>` | GBA1 (Gaucher disease): pathogenic variants hidden by the pseudogene GBAP1 that a VCF often misses (L444P, the recombinant alleles and others) | Gauchian | about 1 minute |
 | `genomemo reads genedel <id>` | Copy number of four genes that are often deleted outright in East Asians: CYP2A6 (\*4), GSTM1, GSTT1, UGT2B17 | samtools only | 2 seconds |
 | `genomemo reads repeats <id>` | Repeat expansions: repeat counts at 24 loci such as Huntington's disease, fragile X syndrome and myotonic dystrophy | ExpansionHunter | 13 seconds |
+| `genomemo reads exons <id>` | Deletions and duplications of whole exons in 108 carrier-screening genes (for example DMD, Duchenne muscular dystrophy) | samtools only | 5 seconds |
 | `genomemo reads phase <id>` | Read-backed phasing: whether two heterozygous variants close together sit on the same copy or one on each copy | WhatsHap | about 1 hour for the whole genome (three chromosomes at a time) |
 
 `genomemo pipeline` runs these steps automatically when the sample has a `cram`; a tool that is not installed is
@@ -243,6 +244,15 @@ count, a longer one only "at least N"; anything outside the normal range is a hi
 laboratory-confirmed expansion was available to test the method), and "no expansion seen" says what it cannot rule
 out. 16 of the 24 loci belong to adult-onset neurological diseases whose course cannot currently be stopped (such as
 Huntington's disease); these loci are hidden by default whatever the result, and the reader decides whether to look.
+The deletions and duplications of whole exons appear in the carrier screening on the clinical findings page and in
+the report's "carrier status" section: when a confident deletion (two or more exons) is seen, the gene is marked
+"unclear", with the words "if real, this is how a carrier looks" and a request to have a clinical laboratory confirm
+it by MLPA or qPCR; it is not written as carrier status. An extra copy, or a deletion with weaker evidence, is a
+note only, because read depth cannot tell whether the extra copy sits inside the gene. When nothing is seen the text
+says how many exons were read, that no copy-number change was seen, and the detection limits: with one copy taken
+out in simulation, 70% of two-exon, 97% of three-to-five-exon and 99% of whole-gene deletions were found, and a
+single exon 16% of the time and then as a hint only. A deletion in the sequencing company's structural-variant files
+that removes a whole coding exon now marks the gene "unclear" in the same way.
 The read-backed phase is used by the clinical screen, the rare-variant leads and the trait panel: when one recessive
 gene holds two pathogenic variants, it can tell "on the same copy, only a carrier" from "one on each copy, which fits
 the disease". It concludes only inside the range where it is reliable (two single-base variants less than 500 bases
@@ -257,7 +267,10 @@ CYP2D6 and HLA were each compared with published reference types; SMN1 with labo
 samples; the alpha-thalassaemia deletions with long-read sequencing of the same people; GBA1 with complete assemblies
 of public samples and with results confirmed by long reads in a paper; the whole-gene deletions with complete
 assemblies of public samples and GeT-RM's laboratory types; the repeat counts with long-read assemblies of public
-samples and with trios. The last five were each run on data from two aligners (DRAGEN, BWA-MEM). Read-backed phasing
+samples and with trios. For the deletions and duplications of whole exons the rules were fixed first and then tested
+on public genomes that took no part in setting them: among 165 people the confident level gave no false result and
+the weak level 2, and among 66 newly fetched people 0 and 1; no carrier confirmed by a laboratory (MLPA) was
+available, and an extra copy has no independent answer at all. The last six were each run on data from two aligners (DRAGEN, BWA-MEM). Read-backed phasing
 was compared with the parents' genotypes in one public trio.
 
 You install the outside tools yourself; this project neither bundles nor modifies them (Cyrius's licence allows
@@ -516,7 +529,7 @@ uv run genomemo mcp                        # the MCP server
 uv run pytest                              # tests (synthetic data only)
 ```
 
-Single steps: `genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|phase`, `genomemo ingest sample|gvcf|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`, `genomemo screen`,
+Single steps: `genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|exons|phase`, `genomemo ingest sample|gvcf|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`, `genomemo screen`,
 `genomemo candidates run|sv`, `genomemo carrier run|validate`, `genomemo mito run`, `genomemo pgx run`, `genomemo traits run|validate`, `genomemo ancestry build|run|build-groups|groups|haplogroups`, `genomemo prs fetch|validate|build|run`.
 
 Environment variables: `GENOMEMO_DATA` (the data directory, for example on an external disk), `GENOMEMO_DUCKDB_MEMORY`

@@ -191,6 +191,7 @@ uv pip install --python data/tools/spliceai/venv/bin/python spliceai==1.3.1 tens
 | `genomemo reads gba1 <id>` | GBA1（戈谢病）：被假基因 GBAP1 遮住、VCF 常常漏掉的致病变异（L444P、重组型等） | Gauchian | 约 1 分钟 |
 | `genomemo reads genedel <id>` | 东亚人里常见的四个整基因缺失：CYP2A6（\*4）、GSTM1、GSTT1、UGT2B17 各有几份 | 只需要 samtools | 2 秒 |
 | `genomemo reads repeats <id>` | 重复序列扩增：亨廷顿病、脆性 X 综合征、强直性肌营养不良等 24 个位点的重复次数 | ExpansionHunter | 13 秒 |
+| `genomemo reads exons <id>` | 携带者筛查的 108 个基因里，整段外显子的缺失和重复（例如杜氏肌营养不良的 DMD） | 只需要 samtools | 5 秒 |
 | `genomemo reads phase <id>` | 读段定相：挨得很近的两个杂合变异是在同一份拷贝上，还是两份拷贝上各一个 | WhatsHap | 全基因组约 1 小时（三条染色体同时算） |
 
 `genomemo pipeline` 在样本有 `cram` 时会自动跑这几步；哪个工具没装就跳过并提示，对应的结果保持「没能判定」。
@@ -203,6 +204,11 @@ SMN1、α-地中海贫血和 GBA1 的结果出现在报告的「携带者状态�
 重复序列扩增的结果在报告「与健康相关的发现」一节的末尾：读段完整跨过的等位基因给出次数，更长的只说「至少多少次」；
 超出正常范围的一律只算线索（没有经实验室确认的扩增可以用来检验这个方法），「没有看到变长」也写明它排除不了什么。
 24 个位点里有 16 个对应目前没有办法阻止病程的成年发病神经系统疾病（如亨廷顿病），这些位点无论结果如何都默认隐藏，由读报告的人决定看不看。
+整段外显子的缺失和重复的结果在临床发现页的「携带者筛查」和报告的「携带者状态」一节：看到可信的缺失（两个以上外显子）时，
+这个基因标为「说不清」，写明「如果是真的，这就是携带者的样子」，并请临床实验室用 MLPA 或 qPCR 确认，不直接写成携带者；
+多出的拷贝和证据较弱的缺失只是一条备注，因为测序深度分不出多出的那份在不在基因里。什么都没看到时写的是「读了多少个外显子，
+没有看到拷贝数变化」和检出下限：模拟少一份拷贝时，两个外显子找到 70%，三到五个 97%，整个基因 99%，单个外显子只有 16% 且只算线索。
+测序公司的结构变异文件里报告的、去掉了整个编码外显子的缺失，现在也同样把基因标为「说不清」。
 读段定相的结果由临床筛查、罕见变异线索和性状面板使用：同一个隐性遗传基因里有两个致病变异时，能分清「在同一份拷贝上，只是携带者」
 和「两份拷贝上各一个，符合发病条件」。它只在可靠的范围内下结论（相距不到 500 个碱基的两个单碱基变异）；
 含插入缺失或相距更远的只给一句提示，判定仍是「相位未知」。同一个基因里的两个变异通常相距更远，所以多数时候答案还是未知。
@@ -213,7 +219,9 @@ SMN1、α-地中海贫血和 GBA1 的结果出现在报告的「携带者状态�
 α-地中海贫血的缺失对照了同一批人的长读长测序；GBA1 对照了公开样本的完整组装序列和一篇论文里经长读长确认的结果；
 整基因缺失对照了公开样本的完整组装序列和 GeT-RM 的实验室分型。
 重复序列的次数对照了公开样本的长读长组装序列和三口之家。
-后五项都在两种比对软件（DRAGEN、BWA-MEM）的数据上各跑了一遍。读段定相对照的是一个公开三口之家里父母的基因型。
+整段外显子的缺失和重复是先把规则定死、再在没参与定规则的公开基因组上检验的：165 人里可信一档没有误报、较弱一档 2 条，
+另外新取的 66 人里是 0 条和 1 条；没有经实验室（MLPA）确认的携带者可以对照，多出的拷贝也没有独立的答案。
+后六项都在两种比对软件（DRAGEN、BWA-MEM）的数据上各跑了一遍。读段定相对照的是一个公开三口之家里父母的基因型。
 
 外部工具由你自己安装，本项目不附带也不修改它们（Cyrius 的许可只允许个人和非商业使用，见 `DATA_SOURCES.md`）：
 
@@ -437,7 +445,7 @@ uv run genomemo mcp                        # MCP 服务
 uv run pytest                              # 测试（只用合成数据）
 ```
 
-单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|phase`、`genomemo ingest sample|gvcf|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`、`genomemo screen`、
+单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|exons|phase`、`genomemo ingest sample|gvcf|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`、`genomemo screen`、
 `genomemo candidates run|sv`、`genomemo carrier run|validate`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|build-groups|groups|haplogroups`、`genomemo prs fetch|validate|build|run`。
 
 可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、

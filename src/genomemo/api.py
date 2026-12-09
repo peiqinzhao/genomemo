@@ -439,7 +439,8 @@ def report(sample: str) -> dict[str, Any]:
     """Plain-language report composed from findings, PGx, traits and coverage (genomemo.report)."""
     info = load_samples()[_sample(sample)]
     return _clean(build_report(db.connect(), sample, {"label": info.label, "sex": info.sex, "role": info.role,
-                                                      "has_sv_files": info.sv_vcf is not None or info.cnv_vcf is not None}))
+                                                      "has_sv_files": info.sv_vcf is not None or info.cnv_vcf is not None,
+                                                      "has_cram": info.cram is not None}))
 
 
 @app.get("/api/glossary")

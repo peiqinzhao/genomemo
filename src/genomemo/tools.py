@@ -1477,11 +1477,19 @@ CARRIER_NOTES = [
      "the read-based result), not from here. Leads (evidence role lead) are hints only."),
     ("paper_frequency is the paper's own column (Tables 1-4: the highest gnomAD population; Table 5: the population "
      "it names), not this person's chance and not an East Asian figure."),
+    ("Exon-level copy number (exon_status, exons_read/exons_total, exon_events; `genomemo reads exons`, read depth, "
+     "108 genes: not SMN1, HBA1, HBA2, GBA1, CYP21A2). pattern exon_deletion_seen: a deletion of whole exons from "
+     "depth (level confident) or from an sv_leads deletion that removes a whole coding exon (source sv_leads): status "
+     "unclear, a hint only; if real and one copy, that is how a carrier looks; reason may_affect_person = no copy "
+     "left. exon_deletion_and_variant: a carrier result plus such a deletion, phase unknown. Weak events and every "
+     "duplication are notes (a duplication cannot be placed). A deletion needs MLPA or qPCR in a clinical laboratory. "
+     "exon_status called with no event = no copy change seen in the exons read (most changes of 2+ exons are found, "
+     "a single exon seldom), never 'no deletion'; no_call and not_run are not a negative."),
 ]
 CARRIER_ROW_KEYS = ["gene", "paper_symbol", "inheritance", "conditions", "status", "pattern", "basis", "confidence",
                     "reasons", "module", "module_status", "coverage_level", "cds_callable_share", "cds_hard_to_map_share",
                     "plp2_sites", "plp2_sites_assessable", "plp_sites", "plp_sites_assessable", "not_seen", "evidence",
-                    "n_leads"]  # fmt: skip
+                    "n_leads", "exon_status", "exons_read", "exons_total", "exon_reasons", "exon_events"]  # fmt: skip
 
 
 @_tool(
@@ -1494,7 +1502,9 @@ CARRIER_ROW_KEYS = ["gene", "paper_symbol", "inheritance", "conditions", "status
     from clinical_findings) | unclear | none_found (nothing found in what could be assessed; coverage
     and not_seen say what supports it and what was not seen) | not_assessable (never a negative).
     X-linked genes follow the registered sex. SMN1, HBA1/HBA2, GBA1, FMR1, FXN and AFF2 take their status
-    from the reads (tables smn, hba, gba1, repeats). FMR1 is sensitive: its status is withheld unless
+    from the reads (tables smn, hba, gba1, repeats). Deletions and duplications of whole exons (the other
+    108 genes, from read depth: exon_status, exon_events) are read as the notes say: a deletion makes
+    the gene unclear, a duplication is a note. FMR1 is sensitive: its status is withheld unless
     gene='FMR1' is asked. Unless one gene is asked, none_found genes come as a compact list.
     """,
     {"sample": SAMPLE_PROP,
@@ -1541,7 +1551,10 @@ def carrier_screening(sample: str | None = None, gene: str | None = None, status
             share = r.get("cds_callable_share")
             compact[r["gene"]] = (f"{r.get('coverage_level')}; CDS callable {share:.0%}" if share is not None else
                                   str(r.get("coverage_level"))) + (
-                f"; P/LP >=2 stars assessable {r.get('plp2_sites_assessable')}/{r.get('plp2_sites')}" if r.get("plp2_sites") else "")
+                f"; P/LP >=2 stars assessable {r.get('plp2_sites_assessable')}/{r.get('plp2_sites')}" if r.get("plp2_sites") else "") + (
+                f"; exons read {r.get('exons_read')}/{r.get('exons_total')}, no copy change seen"
+                if r.get("exon_status") in ("called", "low_confidence") and not r.get("exon_events") else
+                f"; exon copy number {r.get('exon_status')}" if r.get("exon_status") not in (None, "not_read") else "")  # fmt: skip
         else:
             row = _pick(r, CARRIER_ROW_KEYS)
             row["evidence"] = [_pick(e, ["source", "ref", "gene", "role", "tier", "pattern", "zygosity"])
