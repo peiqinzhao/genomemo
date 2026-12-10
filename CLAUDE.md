@@ -205,7 +205,9 @@ Run `uv run genomemo tables` for the live list. Core tables:
   - The gVCF route is the stricter one, and it shows: DRAGEN writes GQ 0 on scattered single bases where every read
     shows the reference, and a defining position of a pharmacogene on such a base is `unknown`, so the gene is
     `incomplete` or `ambiguous` (the docstring of `ingest/gvcf.py` has the before and after of one whole pipeline).
-    The rule is not relaxed: the lower error rate of this route comes from those same blocks.
+    The rule is not relaxed, and that was measured on the trio: counting the bases left out for GQ alone as callable
+    where the reads allow it (17.5 Mb) would add false "reference" at 57 times the density for SNVs and 330 times
+    for indels (numbers and the sub-rules tried are in the docstring).
   - Rules, error rates measured on a trio and cost are in the docstrings of `reads/callable.py` and `ingest/gvcf.py`:
     quote the numbers from there. Its table has about 12 times as many intervals, which is why a bulk look-up
     (`genotype_sites_from` from 2,000 sites on) meets the regions by an as-of join: the plain join took 65 s for
@@ -1010,6 +1012,10 @@ or long reads; say "unknown", never compound heterozygous and never "only a carr
   Every request opens every table (`db.connect`), so a table that is missing or half written breaks every page for
   as long as the write takes. What the swap does and does not guarantee is in the docstring of `staging.py`;
   `tests/test_staging.py` fails on a `shutil.rmtree` of a lake path and on a temporary `.parquet` beside a table.
+- An ordered result is read with `fetchall`, `fetchnumpy` or `con.sql(...).pl()`, never as Arrow from a cursor:
+  with `preserve_insertion_order=false` (set on every connection) DuckDB 2.0.1 returns
+  `con.execute("... ORDER BY ...").to_arrow_table()` out of order. The ancestry and score references line a matrix
+  up with such rows. `tests/test_db_views.py` checks the forms in use and fails on an Arrow export in `src/`.
 - ClinVar P/LP with a high population frequency is rarely a high-penetrance *dominant* finding.
   Recessive founder alleles are real at 1-3% in one population (SERPINB7 R266*, GJB2 c.235delC,
   SLC25A13 in East Asians), so the screen's "common" cut-off is 5% for recessive patterns and 1%

@@ -80,9 +80,10 @@ false "reference". Autosomes:
   indel, one parent homozygous      278,811              669         179
 ("One parent" also counts real biology, a parent with one copy deleted, so no method reaches zero.)
   * Which blocks carry the errors (the same sites by the class of the gVCF record): of the SNV sites with
-    one homozygous parent and no record in the child, 5,243 lie in blocks that fail FILTER, genotype or GQ,
-    898 in blocks that pass everything (2,639.6 Mb), 84 in blocks that fail on depth alone (5.5 Mb) and 11
-    in blocks above the ceiling (3.8 Mb). Per megabase the low-depth blocks are about 44 times and the
+    one homozygous parent and no record in the child (6,283; recounted 2026-12-09), 5,271 lie in blocks that
+    fail FILTER, genotype or GQ or where the gVCF holds no record at all, 899 in blocks that pass everything
+    (2,639.6 Mb), 84 in blocks that fail on depth alone (5.5 Mb), 10 in blocks above the ceiling (3.8 Mb)
+    and 19 inside a variant-shaped record. Per megabase the low-depth blocks are about 44 times and the
     too-deep ones about 8 times worse than the passing ones: both rules earn their cost (0.2% and 0.14%
     of the regions).
   * The one-copy rule, on his chrX outside the pseudo-autosomal regions against his mother (64,160 sites
@@ -97,9 +98,9 @@ false "reference". Autosomes:
   * Sites: 2,778.7 Mb from the gVCF alone, 2,809.3 Mb with the reads on chrX and chrY (read-based:
     2,810.7 Mb; 99.2% of those lie inside these and 99.3% of these inside those), in 8.8 million intervals against 0.75 million: the
     `callable` table grows from about 5 MB to 60 MB, and a point lookup stays an ASOF join (0.35 s for every
-    ClinVar P/LP site). Of 99,115 ClinVar P/LP sites with two stars or more, 98,564 are callable (read-based
-    98,843): the gVCF route is the stricter one, and what it drops are mostly blocks the caller itself was
-    not sure of.
+    ClinVar P/LP site). Of 105,887 ClinVar P/LP alleles with two stars or more (release 2026-11-29, recounted
+    2026-12-09), 105,305 are callable (read-based 105,603): the gVCF route is the stricter one, and what it
+    drops are mostly blocks the caller itself was not sure of.
   * Same run: see the rule above. Two runs gave the same BED.
 Not measured by this test: any caller but DRAGEN 4.2.7, any other depth, a woman's genome (chrX with two
 copies goes by the autosomal rules, which were measured).
@@ -117,9 +118,28 @@ compared row by row):
     the reference base, bar one read at one of them. They are `unknown` on this route, so two of those genes
     come out `incomplete` and one `ambiguous`, where the read-based regions had every gene called. Such bases
     come one to a few at a time between passing ones, through whole stretches; they are much
-    of why this route has 12 times the intervals. The rule stays as it is: the lower error rate above comes from
-    leaving out what the caller itself is unsure of, and how many errors would come back with these bases was
-    not measured.
+    of why this route has 12 times the intervals.
+  * The rule stays as it is, and why was measured on the trio (2026-12-09; the per-site table is under
+    data/results/gvcf_gq_validation). The bases this route leaves out for GQ alone and the read-based regions
+    hold are 17.5 Mb (0.62% of the regions; 9.7 Mb of them at GQ 0). Counting them callable adds 341 false
+    "reference" SNVs and 392 indels where one parent is homozygous, to the 899 and 179 above: 19.5 and 22.4
+    per Mb against 0.34 and 0.07 inside the regions, 57 and 330 times as dense. No part of them comes near:
+    outside the `tandem_repeats` stretches 7.6 and 3.3 per Mb (11.0 Mb); GQ 1-19 outside them 3.8 and 0.8
+    (5.1 Mb, none of the 4 positions); GQ 0 outside them 10.9 and 4.9 (5.9 Mb, all 4). Short runs are no
+    better than long ones. So the caller's GQ 0 means something even where a pileup looks clean, and the 4
+    positions stay unknown.
+  * What the trio test counts as an error is partly none: 451 of this route's 899 SNV errors (and 62 of the
+    179 indel errors) lie inside a deletion that the child's own structural-variant files call. There the
+    "homozygous" parent has one copy, the child inherited the deleted one, and "reference" is right for the
+    copy that is left. Without them 448 remain (0.17 per Mb), and the low-GQ bases are about 90 times as dense.
+  * A higher GQ floor inside `hard_to_map` stretches, same trio: 40 instead of 20 takes out 9.9 Mb (0.37% of
+    the autosomal regions) and with them 206 of the 899 SNV errors and 38 of the 179 indel errors (83 and 6
+    of these inside a called deletion), 57 of ClinVar's two-star P/LP alleles and 1 PharmCAT position; 30
+    takes 1.5 Mb with 36 and 13; 50 takes 22.5 Mb with 422 and 60, 133 ClinVar alleles and 10 PharmCAT
+    positions. Not adopted so far (ROADMAP.md says what is open).
+  * The test sees a missed variant only where a parent is confidently homozygous for it: about a third of the
+    child's heterozygous calls and four in five of the homozygous ones. A miss that all three share, and a
+    new mutation, it cannot see.
   * chrM: these regions had 40 gaps there (79 bases; the read-based ones 2 gaps, 3 bases). The gaps are the
     `weak_evidence` reference blocks of DRAGEN's mitochondrial caller (40 blocks, 72 bases) and its filtered
     variant records. Of the blocks, 33 had under a tenth of non-reference reads by the caller's own count, 4 lay
