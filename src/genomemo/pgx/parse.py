@@ -17,6 +17,9 @@ Gene status follows PharmCAT's own reporter logic (GeneReport.isCalled, CallsOnl
   ambiguous   several candidate diplotypes (joined with " OR ")
   incomplete  one diplotype, but some of the gene's defining positions were missing
   called      one diplotype, every defining position present
+A call can rest on positions that were given to PharmCAT as reference on a hint only (prepare.py,
+`ref_fill_weak`): `n_ref_weak` counts them and `weak_positions` names them. The status is PharmCAT's all the
+same; the doubt is carried by those two columns, and the report words such a call as a hint.
 DPYD and RYR1 report single variants joined with " AND " (lowest-function genes); that is
 one call, not an ambiguity.
 
@@ -144,6 +147,7 @@ def _positions(con: duckdb.DuckDBPyConnection, report: dict, match: dict, pre_vc
                  WHEN p.input_state = 'carried' AND m.pos IS NOT NULL THEN 'missing_discarded'
                  WHEN p.input_state = 'carried' THEN 'carried'
                  WHEN p.input_state = 'ref_fill' THEN 'ref_callable'
+                 WHEN p.input_state = 'ref_fill_weak' THEN 'ref_weak'
                  WHEN p.input_state = 'other_record' AND m.pos IS NOT NULL THEN 'missing_overlap'
                  WHEN p.input_state = 'other_record' AND s.undocumented THEN 'undocumented'
                  WHEN p.input_state = 'other_record' THEN 'ref_in_vcf'
@@ -210,9 +214,10 @@ def _gene_row(g: dict, match_by_gene: dict, pos_counts: dict, version: str) -> t
     diplotype = (" AND " if singles else " OR ").join(labels) if called else None
     m = match_by_gene.get(gene)
     pc = pos_counts.get(gene, {})
+    weak = pc.get("weak", [])
     if g.get("callSource") == "OUTSIDE":
         # An outside call (outside.py) does not rest on the VCF's positions.
-        missing, undocumented = [], []
+        missing, undocumented, weak = [], [], []
     elif m is not None:
         missing = [_locus(x["chromosome"], x["position"], x.get("rsid")) for x in m["matchData"]["missingPositions"]]
         undocumented = [_locus(x["chromosome"], x["position"], x.get("rsid"))
@@ -255,6 +260,7 @@ def _gene_row(g: dict, match_by_gene: dict, pos_counts: dict, version: str) -> t
         " / ".join(rec_phenos) or None, " / ".join(rec_scores) or None,
         pc.get("n_positions", 0), len(missing), missing,
         pc.get("n_ref_callable", 0), pc.get("n_carried", 0), pc.get("n_not_callable", 0),
+        len(weak), weak,
         undocumented, bool(g.get("treatUndocumentedVariationsAsReference")),
         sorted(g.get("uncalledHaplotypes") or []),
         g.get("phased"), g.get("effectivelyPhased"),
@@ -273,6 +279,7 @@ GENE_SCHEMA = [
     ("lookup_diplotype", "VARCHAR"), ("lookup_phenotype", "VARCHAR"), ("lookup_activity_score", "VARCHAR"),
     ("n_positions", "INTEGER"), ("n_missing", "INTEGER"), ("missing_positions", "VARCHAR[]"),
     ("n_ref_callable", "INTEGER"), ("n_carried", "INTEGER"), ("n_not_callable", "INTEGER"),
+    ("n_ref_weak", "INTEGER"), ("weak_positions", "VARCHAR[]"),
     ("undocumented_positions", "VARCHAR[]"), ("undocumented_as_reference", "BOOLEAN"),
     ("uncallable_haplotypes", "VARCHAR[]"), ("phased", "BOOLEAN"), ("effectively_phased", "BOOLEAN"),
     ("match_score", "INTEGER"), ("related_drugs", "VARCHAR[]"), ("messages", "VARCHAR"),
@@ -283,17 +290,18 @@ GENE_SCHEMA = [
 def _genes(con: duckdb.DuckDBPyConnection, report: dict, match: dict, version: str) -> None:
     match_by_gene = {r["gene"]: r for r in match["results"]}
     pos_counts: dict[str, dict] = {}
-    for gene, n, ref, carried, nc, miss in con.execute(
+    for gene, n, ref, carried, nc, miss, weak in con.execute(
         """
         SELECT gene, count(*), count(*) FILTER (WHERE status = 'ref_callable'),
                count(*) FILTER (WHERE status = 'carried'),
                count(*) FILTER (WHERE status IN ('missing_not_callable', 'missing_no_callable_data')),
-               list(coalesce(rsid, chrom || ':' || pos) ORDER BY pos) FILTER (WHERE NOT in_pharmcat_input)
+               list(coalesce(rsid, chrom || ':' || pos) ORDER BY pos) FILTER (WHERE NOT in_pharmcat_input),
+               list(coalesce(rsid, chrom || ':' || pos) ORDER BY pos) FILTER (WHERE status = 'ref_weak' AND NOT is_poi)
         FROM pgx_positions_out WHERE gene IS NOT NULL GROUP BY gene
         """
     ).fetchall():
         pos_counts[gene] = {"n_positions": n, "n_ref_callable": ref, "n_carried": carried,
-                            "n_not_callable": nc, "input_missing": miss or []}  # fmt: skip
+                            "n_not_callable": nc, "input_missing": miss or [], "weak": weak or []}  # fmt: skip
     genes = [*report["genes"].values(), *report.get("unannotatedGeneCalls", [])]
     _create(con, "pgx_genes_out", GENE_SCHEMA, [_gene_row(g, match_by_gene, pos_counts, version) for g in genes])
 
@@ -436,7 +444,7 @@ def write_tables(con: duckdb.DuckDBPyConnection, sample_id: str, version: str, f
         """
         SELECT chrom || ':' || pos || ' ' || input_state || ' -> ' || coalesce(pharmcat_call, 'missing')
         FROM pgx_positions_out
-        WHERE (input_state = 'ref_fill' AND (NOT in_pharmcat_input OR pharmcat_missing))
+        WHERE (input_state IN ('ref_fill', 'ref_fill_weak') AND (NOT in_pharmcat_input OR pharmcat_missing))
            OR (input_state LIKE 'missing%' AND (in_pharmcat_input OR pharmcat_missing = false))
         """
     ).fetchall()

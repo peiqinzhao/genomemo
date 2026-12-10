@@ -192,6 +192,9 @@ give that part back. The callable regions of mitochondrial DNA also come from th
 mitochondrial result is a share of reads, and the question is whether a base at 10% or more went unreported,
 which only the read-based step answers). So with both files registered `pipeline` runs both steps, and the
 read-based one takes about 37 minutes on a 30x genome. Measured on public gVCFs from DRAGEN, DeepVariant and GATK, all of which are read as they are.
+A gVCF holds scattered positions where the variant caller's own genotype quality is very low and nothing else is wrong. They are not callable; but with both a gVCF and a CRAM registered,
+when the reads show no other base there either, a single-site look-up says "probably the same as the reference, a hint only", and the conclusion stays "cannot tell".
+When the call of a pharmacogene rests on such a position, the result is given all the same, but as a hint only, and the page and the report say why.
 Against GIAB's benchmark, of every 10,000 real variants the number read as "same as the reference" was about 2 for
 DRAGEN and 13 to 15 for DeepVariant and GATK, about nine in ten of them in stretches where short reads are hard to
 place. Rules and validation numbers are in [ROADMAP.md](ROADMAP.md).

@@ -274,6 +274,11 @@ export function noteText(note: string): string {
   if ((m = note.match(/^overlapping variant: (.+)$/))) return t(`重叠的变异：${m[1]}`, `Overlapping variant: ${m[1]}`);
   if (note === "no record and the site is outside the callable regions")
     return t("没有记录，且位点在可评估区域之外", "No record, and the site is outside the callable regions");
+  if (note.startsWith("no record; outside the callable regions for the variant caller's low genotype quality alone"))
+    return t(
+      "没有记录。这个位置不在可评估区域内，原因只有一个：检测程序自己给的基因型质量分很低；测序读段里没有看到别的碱基。很可能和参考序列一样，但只算线索，不能当作“没有这个变异”",
+      "No record. The site is outside the callable regions for one reason only: the variant caller's own genotype quality is low here; the sequencing reads show no other base. It is probably the same as the reference sequence, but that is a hint only, not “the variant is absent”",
+    );
   const hidden = note.match(/^no record, but (\S+) is nearly identical to (\S+) here/);
   if (hidden)
     return t(
@@ -890,8 +895,9 @@ export function funcLabel(raw: string | null | undefined): string | null {
   return FUNC[raw.trim().toLowerCase()] ?? raw;
 }
 
-export const PGX_POSITION_STATUS: Record<string, { label: string; kind: "ref" | "carried" | "unknown" | "other" }> = {
+export const PGX_POSITION_STATUS: Record<string, { label: string; kind: "ref" | "carried" | "unknown" | "other" | "weak" }> = {
   ref_callable: { label: t("参考碱基（可评估）", "Reference base (callable)"), kind: "ref" },
+  ref_weak: { label: t("按读段读成参考碱基（仅是线索）", "Read as the reference base from the reads (a hint only)"), kind: "weak" },
   carried: { label: t("携带变异", "Carries the variant"), kind: "carried" },
   ref_in_vcf: { label: t("VCF 中为参考", "Reference in the VCF"), kind: "ref" },
   undocumented: { label: t("未定义的等位基因", "Undefined allele"), kind: "other" },

@@ -11,7 +11,7 @@ import duckdb
 import pytest
 
 from genomemo.config import Sample
-from genomemo.pgx.prepare import FILL_FLAG, decide, write_input_vcf
+from genomemo.pgx.prepare import FILL_FLAG, FILL_WEAK_FLAG, decide, write_input_vcf
 
 CALLS_COLS = (
     "sample VARCHAR, chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, gt VARCHAR, zygosity VARCHAR, "
@@ -121,4 +121,69 @@ def test_fill_records_copy_pharmcat_alleles(con: duckdb.DuckDBPyConnection, tmp_
         "598\tACGT\tA\t.\t0/1",
         "700\tG\tA\t.\t./.",
         "800\tA\tC,T\t1\t0/0",
+    ]
+
+
+# --- a position on bases that are a hint of reference and no more (table callable_weak)
+
+
+@pytest.fixture()
+def weakcon(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
+    """The gap at 251-349 and the base 502 are weak bases; 600 and 700 too, where a record blocks the fill."""
+    con.execute("CREATE TABLE callable_weak (sample VARCHAR, chrom VARCHAR, start_pos INTEGER, end_pos INTEGER, reason VARCHAR)")
+    con.execute(
+        "INSERT INTO callable_weak VALUES ('S1','chr1',300,300,'low_gq'), ('S1','chr1',502,502,'low_gq'), "
+        "('S1','chr1',600,600,'low_gq'), ('S1','chr1',700,700,'low_gq'), ('S2','chr1',100,100,'low_gq')"
+    )
+    return con
+
+
+def test_a_hint_of_reference_is_given_to_pharmcat_and_kept_apart(weakcon: duckdb.DuckDBPyConnection) -> None:
+    decide(weakcon, "S1")
+    assert _states(weakcon) == {
+        100: "ref_fill",
+        300: "ref_fill_weak",  # no record, a weak base
+        400: "carried",
+        500: "ref_fill_weak",  # REF span 500-502: callable to 501, then the weak base 502
+        600: "other_record",  # a record over the position blocks the fill, weak base or not
+        700: "other_record",
+        800: "ref_fill",
+    }
+
+
+def test_a_sample_without_callable_data_gets_no_fill_from_weak_bases(weakcon: duckdb.DuckDBPyConnection) -> None:
+    decide(weakcon, "S2")
+    assert _states(weakcon)[100] == "missing_no_callable_data"
+
+
+def test_a_span_that_weak_bases_do_not_complete_stays_missing(weakcon: duckdb.DuckDBPyConnection) -> None:
+    weakcon.execute("DELETE FROM callable_weak WHERE start_pos = 502")
+    decide(weakcon, "S1")
+    assert _states(weakcon)[500] == "missing_not_callable"
+
+
+@pytest.mark.skipif(shutil.which("bcftools") is None, reason="bcftools not on PATH")
+def test_weak_fills_carry_their_own_flag(weakcon: duckdb.DuckDBPyConnection, tmp_path) -> None:
+    decide(weakcon, "S1")
+    records = tmp_path / "records.vcf"
+    records.write_text(
+        "##fileformat=VCFv4.2\n##contig=<ID=chr1,length=1000>\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+        "chr1\t400\t.\tG\tA\t.\tPASS\t.\tGT\t0/1\n"
+    )
+    gz = tmp_path / "records.vcf.gz"
+    subprocess.run(["bcftools", "view", "-Oz", "-o", str(gz), str(records)], check=True)
+    subprocess.run(["bcftools", "index", "-t", str(gz)], check=True)
+    sample = Sample("S1", "S1", None, None, gz, None, None, None, None)
+    out = tmp_path / "input.vcf.gz"
+    assert write_input_vcf(weakcon, sample, gz, out, tmp_path) == 4
+    fmt = "%POS\\t%REF\\t%ALT\\t%INFO/" + FILL_FLAG + "\\t%INFO/" + FILL_WEAK_FLAG + "\\t[%GT]\\n"
+    body = subprocess.run(["bcftools", "query", "-f", fmt, str(out)], capture_output=True, text=True, check=True).stdout
+    assert body.splitlines() == [
+        "100\tA\tG\t1\t.\t0/0",
+        "300\tC\tT\t.\t1\t0/0",
+        "400\tG\tA\t.\t.\t0/1",
+        "500\tTGA\tT\t.\t1\t0/0",
+        "800\tA\tC,T\t1\t.\t0/0",
     ]

@@ -80,3 +80,19 @@ def test_mt_rnr1_uncertain_risk_is_a_default_phenotype_and_increased_risk_is_not
     increased = {"phenotypes": ["increased risk of aminoglycoside-induced hearing loss"]}
     assert _is_default(uncertain) and not _is_default(increased)
     assert _actionable(rec, [uncertain], flags) is False and _actionable(rec, [increased], flags) is True
+
+
+def test_a_call_that_rests_on_a_hint_of_reference_keeps_the_count_and_the_positions() -> None:
+    from genomemo.pgx.parse import GENE_SCHEMA
+
+    names = [n for n, _ in GENE_SCHEMA]
+    gene = _gene("TPMT", [_dip("*1", "*1", "Normal Metabolizer")])
+    counts = {"TPMT": {"n_positions": 5, "n_ref_callable": 3, "weak": ["rs1", "chr1:200"]}}
+    row = dict(zip(names, _gene_row(gene, {"TPMT": _match([])}, counts, "x")))
+    assert row["status"] == "called"  # PharmCAT saw every position; the doubt is in the two columns
+    assert row["n_ref_weak"] == 2 and row["weak_positions"] == ["rs1", "chr1:200"]
+    plain = dict(zip(names, _gene_row(gene, {"TPMT": _match([])}, {"TPMT": {"n_positions": 5}}, "x")))
+    assert plain["n_ref_weak"] == 0 and plain["weak_positions"] == []
+    # an outside call (from the reads) does not rest on the VCF's positions
+    outside = dict(zip(names, _gene_row(_gene("TPMT", [_dip("*1", "*1")], source="OUTSIDE"), {}, counts, "x")))
+    assert outside["n_ref_weak"] == 0 and outside["weak_positions"] == []

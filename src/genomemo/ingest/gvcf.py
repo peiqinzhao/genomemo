@@ -128,6 +128,17 @@ compared row by row):
     (5.1 Mb, none of the 4 positions); GQ 0 outside them 10.9 and 4.9 (5.9 Mb, all 4). Short runs are no
     better than long ones. So the caller's GQ 0 means something even where a pileup looks clean, and the 4
     positions stay unknown.
+  * What is done with them instead (2026-12-09): they are kept apart as a hint. This step writes the blocks that
+    fail on their genotype quality alone (`low_gq.bed.gz`: an all-reference genotype, enough depth, not too
+    deep, FILTER passed or one of GQ_ONLY_FILTERS, never chrM; 19.0 Mb on this genome), `ingest sample` keeps
+    what the read-based regions also hold as the table `callable_weak` (17,524,964 bases in 7.5 million
+    intervals: the same bases the measurement above counted, reached by other code), and `genotype_sites`
+    reads a missing record there as `unknown` with `reference_hint`. PharmCAT is given such a position as
+    reference with the doubt kept (`pgx/prepare.py`, `ref_fill_weak`). On this genome 5 of the 1,226 positions
+    are such a hint (the 4 above and one at GQ 19); the three genes come out with the diplotypes of the
+    read-based run, every gene's status, diplotype and phenotype is the same as there, and the three carry
+    `n_ref_weak` and are worded as a hint. Nothing else reads the table: every panel and screen still counts
+    such a base as unknown. No truth exists for these three calls beyond the reads themselves.
   * What the trio test counts as an error is partly none: 451 of this route's 899 SNV errors (and 62 of the
     179 indel errors) lie inside a deletion that the child's own structural-variant files call. There the
     "homozygous" parent has one copy, the child inherited the deleted one, and "reference" is right for the
@@ -212,6 +223,7 @@ minutes in two runs, six chromosomes at once; this process took 0.35 GB of memor
 from __future__ import annotations
 
 import gzip
+import itertools
 import json
 import os
 import shlex
@@ -238,6 +250,9 @@ X_TWO_COPIES = 0.8  # chrX depth / autosomal depth from which chrX has two copie
 RESULTS = DATA / "results" / "callable_gvcf"
 AUTOSOMES = [c for c in CHROMS if c not in ("chrX", "chrY", "chrM")]
 DEPTH_PROBE = ["chr20", "chr19", "chr21", "chr22", "chr1"]  # the autosome whose depth stands for all of them: first present
+# FILTER values that say nothing but "the genotype quality is low": DRAGEN writes LowGQ on the reference blocks it
+# gives GQ 0. A block that fails on such a FILTER alone fails on its genotype quality alone (`low_gq_bed`).
+GQ_ONLY_FILTERS = ("LowGQ",)
 ORIGIN = "reference blocks of the gVCF (genomemo ingest gvcf)"
 REFINED_ORIGIN = ORIGIN + ", with the reads settling the one-copy blocks that fail on their lowest depth alone"
 
@@ -258,6 +273,13 @@ def built_bed(sample_id: str) -> Path:
 def depth_only_bed(sample_id: str) -> Path:
     """One-copy blocks the caller is sure of that fail on nothing but their lowest depth (see `refine_with_reads`)."""
     return RESULTS / sample_id / "depth_only.bed.gz"
+
+
+def low_gq_bed(sample_id: str) -> Path:
+    """The reference blocks that fail on their genotype quality and on nothing else, less everything a
+    variant-shaped record spans. Not callable. Where the read-based regions hold such a base as well, a missing
+    record is read as a hint of reference (`low_gq_held_by_reads`, table `callable_weak`)."""
+    return RESULTS / sample_id / "low_gq.bed.gz"
 
 
 def summary_path(sample_id: str) -> Path:
@@ -446,8 +468,13 @@ AWK_CLASSIFY = (
     r"""# Input (tab): contig, start0, end, ALT, FILTER, GT, GQ, DP, MIN_DP   one gVCF record per line, sorted.
 # Output per chromosome under OUT: <chrom>.ref.bed (callable reference blocks, neighbours merged),
 # <chrom>.var.tsv (start0, end, passes the rules 0|1, GT), <chrom>.dp.bed (one-copy blocks that fail on their
-# lowest depth and on nothing else) and <chrom>.stats (key, value).
-BEGIN { FS = OFS = "\t"; split(CHROMS, names, ","); for (i in names) want[names[i]] = 1 }
+# lowest depth and on nothing else), <chrom>.lq.bed (blocks that fail on their genotype quality and on nothing
+# else: all-reference genotype, FILTER passed or one of GQF, depth at the floor, not above the ceiling; never
+# chrM) and <chrom>.stats (key, value).
+BEGIN {
+  FS = OFS = "\t"; split(CHROMS, names, ","); for (i in names) want[names[i]] = 1
+  split(GQF, gqnames, ","); for (i in gqnames) gqf[gqnames[i]] = 1
+}
 """
     + _AWK_COMMON
     + r"""
@@ -455,10 +482,10 @@ function flush_block() { if (have) { print bc, bs, be > ref; have = 0 } }
 function finish(   k) {
   flush_block()
   print "records", n_rec > stats; print "reference_records", n_ref > stats; print "variant_records", n_var > stats
-  print "callable_reference_bp", ok_bp > stats
+  print "callable_reference_bp", ok_bp > stats; print "low_gq_only_bp", lq_bp > stats
   for (k in bp) print "not_callable_bp:" k, bp[k] > stats
-  close(ref); close(var); close(dpf); close(stats)
-  n_rec = n_ref = n_var = ok_bp = 0; split("", bp)
+  close(ref); close(var); close(dpf); close(lqf); close(stats)
+  n_rec = n_ref = n_var = ok_bp = lq_bp = 0; split("", bp)
 }
 {
   c = chrname($1)
@@ -466,7 +493,8 @@ function finish(   k) {
   if (c != cur) {
     if (cur != "") finish()
     cur = c; ref = OUT "/" c ".ref.bed"; var = OUT "/" c ".var.tsv"; dpf = OUT "/" c ".dp.bed"; stats = OUT "/" c ".stats"
-    printf "" > ref; printf "" > var; printf "" > dpf
+    lqf = OUT "/" c ".lq.bed"
+    printf "" > ref; printf "" > var; printf "" > dpf; printf "" > lqf
   }
   s = $2 + 0; e = $3 + 0; alt = $4; filt = $5; gt = $6; gq = $7; dp = $8; mdp = $9
   n_rec++
@@ -476,15 +504,23 @@ function finish(   k) {
   if (alt == "<NON_REF>" || alt == "<*>" || alt == ".") {
     n_ref++
     d = (mdp == "." ? dp : mdp); d = (d == "." ? -1 : d + 0)
+    high = (c != "chrM" && HI2 > 0 && (dp == "." ? d : dp + 0) > ((fl == F1) ? HI1 : HI2))
+    allref = (gt ~ /^0([\/|]0)*$/)
     if (fl < 0) why = "no_copy"
-    else if (gt !~ /^0([\/|]0)*$/) why = "no_call"
+    else if (!allref) why = "no_call"
     else if (!pass) why = "filter"
     else if (!okq) why = "low_gq"
     else if (d < fl) why = "low_depth"
-    else if (c != "chrM" && HI2 > 0 && (dp == "." ? d : dp + 0) > ((fl == F1) ? HI1 : HI2)) why = "high_depth"
+    else if (high) why = "high_depth"
     else why = ""
     if (why == "low_depth" && fl == F1 && c != "chrM" && !(HI2 > 0 && dp != "." && dp + 0 > HI1)) print c, s, e > dpf
-    if (why != "") { bp[why] += e - s; next }
+    if (why != "") {
+      # the genotype quality and nothing else: a caller's own name for a low GQ in FILTER counts as that
+      if (c != "chrM" && fl >= 0 && allref && (pass || (filt in gqf)) && gq != "." && gq + 0 < MINGQ && d >= fl && !high) {
+        print c, s, e > lqf; lq_bp += e - s
+      }
+      bp[why] += e - s; next
+    }
     ok_bp += e - s
     if (have && s <= be) { if (e > be) be = e }
     else { flush_block(); bc = c; bs = s; be = e; have = 1 }
@@ -524,6 +560,7 @@ def _awk_vars(sex: str | None, chrom: str, expected_depth: float | None = None) 
     values = {
         "SEX": (sex or "").lower() if (sex or "").lower() in ("male", "female") else "",
         "F2": MIN_DP, "F1": MIN_DP_HAPLOID, "FM": MIN_DP_MITO, "MINGQ": MIN_GQ, "HI2": hi, "HI1": hi / 2,
+        "GQF": ",".join(GQ_ONLY_FILTERS),
         "PX1S": par[0][0] - 1, "PX1E": par[0][1], "PX2S": par[1][0] - 1, "PX2E": par[1][1],
     }  # fmt: skip
     return [x for k, v in values.items() for x in ("-v", f"{k}={v}")]
@@ -721,8 +758,9 @@ def assemble_chrom(ref_bed: Path, var_tsv: Path, vcf: dict[str, Any] | None) -> 
 
 
 def depth_only_spans(dp_bed: Path, var_tsv: Path) -> list[tuple[int, int]]:
-    """The one-copy blocks of a chromosome that fail on their lowest depth alone, less everything a
-    variant-shaped record spans (what is callable of those records is in the regions already)."""
+    """The blocks of one chromosome that the pass kept apart (the one-copy blocks that fail on their lowest
+    depth alone, or the blocks that fail on their genotype quality alone), less everything a variant-shaped
+    record spans (what is callable of those records is in the regions already)."""
     if not dp_bed.exists():
         return []
     with open(dp_bed) as f:
@@ -744,6 +782,30 @@ def _bed_rows(path: Path, chroms: set[str]) -> dict[str, list[tuple[int, int]]]:
             if c in chroms:
                 out[c].append((int(s), int(e)))
     return out
+
+
+def low_gq_held_by_reads(sample_id: str, reads_bed: Path) -> Iterator[tuple[str, int, int]]:
+    """(chromosome, start0, end) of the bases that this route leaves out for the genotype quality alone and that
+    the read-based regions hold: enough well-mapped reads, and no allele in them that the VCF leaves unreported.
+    Nothing when either file is missing. One chromosome is held in memory at a time (a 30x DRAGEN genome has
+    about 10 million such blocks)."""
+    low_file = low_gq_bed(sample_id)
+    if not low_file.exists() or not reads_bed.exists():
+        return
+    reads = _bed_rows(reads_bed, set(CHROMS) - {"chrM"})
+
+    def rows() -> Iterator[tuple[str, int, int]]:
+        with gzip.open(low_file, "rt") as f:
+            for line in f:
+                c, s, e = line.split("\t")[:3]
+                yield chrom_name(c), int(s), int(e)
+
+    for c, group in itertools.groupby(rows(), key=lambda r: r[0]):
+        if not reads.get(c):
+            continue
+        low = list(merge_spans((s, e) for _, s, e in group))
+        for s, e in intersect(low, list(merge_spans(reads[c]))):
+            yield c, s, e
 
 
 def refine_with_reads(sample_id: str, reads_bed: Path, out: Path) -> dict[str, int]:
@@ -863,8 +925,11 @@ def build_callable(sample: Sample, *, jobs: int | None = None, keep_work: bool =
     tmp_bed = bed.with_suffix(".tmp.gz")
     pending_bed = depth_only_bed(sample.id)
     tmp_pending = pending_bed.with_suffix(".tmp.gz")
+    low_bed = low_gq_bed(sample.id)
+    tmp_low = low_bed.with_suffix(".tmp.gz")
     per_chrom: dict[str, dict[str, Any]] = {}
-    with gzip.open(tmp_bed, "wt", compresslevel=4) as out, gzip.open(tmp_pending, "wt", compresslevel=4) as out_pending:
+    with (gzip.open(tmp_bed, "wt", compresslevel=4) as out, gzip.open(tmp_pending, "wt", compresslevel=4) as out_pending,
+          gzip.open(tmp_low, "wt", compresslevel=4) as out_low):  # fmt: skip
         for c in chroms:
             spans, counts = assemble_chrom(work / f"{c}.ref.bed", work / f"{c}.var.tsv", vcf.get(c))
             n = bp = 0
@@ -874,9 +939,12 @@ def build_callable(sample: Sample, *, jobs: int | None = None, keep_work: bool =
                 bp += e - s
             pending = depth_only_spans(work / f"{c}.dp.bed", work / f"{c}.var.tsv")
             out_pending.writelines(f"{c}\t{s}\t{e}\n" for s, e in pending)
+            low = depth_only_spans(work / f"{c}.lq.bed", work / f"{c}.var.tsv")
+            out_low.writelines(f"{c}\t{s}\t{e}\n" for s, e in low)
             stats = dict(line.split("\t") for line in (work / f"{c}.stats").read_text().splitlines() if line)
             per_chrom[c] = {
-                "intervals": n, "callable_bp": bp, "depth_only_bp": sum(e - s for s, e in pending), **counts,
+                "intervals": n, "callable_bp": bp, "depth_only_bp": sum(e - s for s, e in pending),
+                "low_gq_only_bp": sum(e - s for s, e in low), **counts,
                 "records": int(stats.get("records", 0)), "reference_records": int(stats.get("reference_records", 0)),
                 "not_callable_bp": {k.split(":", 1)[1]: int(v) for k, v in stats.items() if k.startswith("not_callable_bp:")},
             }  # fmt: skip
@@ -889,6 +957,7 @@ def build_callable(sample: Sample, *, jobs: int | None = None, keep_work: bool =
     if verdict is False:
         tmp_bed.unlink(missing_ok=True)
         tmp_pending.unlink(missing_ok=True)
+        tmp_low.unlink(missing_ok=True)
         if not keep_work:
             shutil.rmtree(work, ignore_errors=True)
         raise DifferentRun(
@@ -898,6 +967,7 @@ def build_callable(sample: Sample, *, jobs: int | None = None, keep_work: bool =
         )
     tmp_bed.replace(bed)
     tmp_pending.replace(pending_bed)
+    tmp_low.replace(low_bed)
 
     reasons: dict[str, int] = {}
     for v in per_chrom.values():
@@ -921,6 +991,7 @@ def build_callable(sample: Sample, *, jobs: int | None = None, keep_work: bool =
         "intervals": total("intervals"),
         "not_callable_reference_bp": reasons,
         "depth_only_bp": total("depth_only_bp"),
+        "low_gq_only_bp": total("low_gq_only_bp"),
         "variant_records": total("variant_records"),
         "variant_records_kept": total("variant_records_kept"),
         "variant_records_left_out": total("variant_records") - total("variant_records_kept"),
@@ -939,7 +1010,8 @@ def build_callable(sample: Sample, *, jobs: int | None = None, keep_work: bool =
     db.record_source(
         f"callable_gvcf_{sample.id}", "callable", version=summary["tool"], source=sample.gvcf, n_rows=summary["intervals"],
         details={k: summary[k] for k in ("method", "caller", "rules", "depth", "sex", "chromosomes_without_records",
-                                         "callable_bp", "not_callable_reference_bp", "depth_only_bp", "variant_records_left_out",
+                                         "callable_bp", "not_callable_reference_bp", "depth_only_bp", "low_gq_only_bp",
+                                         "variant_records_left_out",
                                          "passing_not_in_vcf", "vcf_calls_inside_reference_blocks", "same_run")},
     )  # fmt: skip
     if not keep_work:

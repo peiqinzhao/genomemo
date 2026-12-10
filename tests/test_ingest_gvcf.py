@@ -139,6 +139,7 @@ def classify(tmp_path, rows, sex="male", expected_depth=30.0, chrom="chrX"):
             "ref": [tuple(int(x) for x in line.split("\t")[1:]) for line in (out / f"{c}.ref.bed").read_text().splitlines()],
             "var": [tuple(line.split("\t")) for line in (out / f"{c}.var.tsv").read_text().splitlines()],
             "dp": [tuple(int(x) for x in line.split("\t")[1:]) for line in (out / f"{c}.dp.bed").read_text().splitlines()],
+            "lq": [tuple(int(x) for x in line.split("\t")[1:]) for line in (out / f"{c}.lq.bed").read_text().splitlines()],
             "stats": dict(line.split("\t") for line in stats.read_text().splitlines()),
         }
     return result
@@ -215,6 +216,44 @@ def test_one_copy_blocks_that_fail_on_depth_alone_are_kept_apart(tmp_path):
     assert man["chrX"]["stats"]["not_callable_bp:low_depth"] == "3000"  # they still count as not callable here
     woman = classify(tmp_path / "w", rows, sex="female")
     assert woman["chrX"]["dp"] == [] and woman["chrY"]["dp"] == []
+
+
+@needs_awk
+def test_blocks_that_fail_on_genotype_quality_alone_are_kept_apart(tmp_path):
+    rows = [
+        ("chr1", 1000, 1001, "<NON_REF>", "LowGQ", "0/0", 0, 30, 30),      # DRAGEN's name for GQ 0, nothing else wrong
+        ("chr1", 1001, 1100, "<NON_REF>", "PASS", "0/0", 12, 30, 30),      # GQ below 20, FILTER passed
+        ("chr1", 1100, 1200, "<NON_REF>", ".", "0/0", 5, 30, 30),          # no FILTER written (GATK, DeepVariant)
+        ("chr1", 2000, 2100, "<NON_REF>", "PASS", "0/0", 99, 30, 30),      # passes everything: callable, not this class
+        ("chr1", 3000, 3100, "<NON_REF>", "LowGQ", "0/0", 0, 30, 9),       # too few reads as well
+        ("chr1", 3100, 3200, "<NON_REF>", "LowGQ", "0/0", 0, 61, 40),      # far too deep as well
+        ("chr1", 3200, 3300, "<NON_REF>", "LowGQ", "./.", 0, 30, 30),      # no genotype
+        ("chr1", 3300, 3400, "<NON_REF>", "LowGQ;LowDepth", "0/0", 0, 30, 30),  # another filter beside it
+        ("chr1", 3400, 3500, "<NON_REF>", "base_quality", "0/0", 10, 30, 30),   # a filter that is not about GQ
+        ("chr1", 3500, 3600, "<NON_REF>", "PASS", "0/0", ".", 30, 30),     # no GQ at all: nothing to go by
+        ("chrX", 5_000_000, 5_000_100, "<NON_REF>", "LowGQ", "0", 0, 8, 6),    # one copy in a man: the floor is 5
+        ("chrX", 6_000_000, 6_000_100, "<NON_REF>", "LowGQ", "0", 0, 8, 4),
+        ("chrM", 0, 100, "<NON_REF>", "LowGQ", "0/0", 0, 9000, 8000),      # never chrM
+    ]  # fmt: skip
+    r = classify(tmp_path, rows, sex="male")
+    assert r["chr1"]["lq"] == [(1000, 1001), (1001, 1100), (1100, 1200)]
+    assert r["chr1"]["stats"]["low_gq_only_bp"] == "200"
+    assert r["chr1"]["ref"] == [(2000, 2100)]  # the regions themselves are what they were
+    assert r["chrX"]["lq"] == [(5_000_000, 5_000_100)] and r["chrM"]["lq"] == []
+    # every such block is still counted as not callable, under the rule it failed first
+    assert r["chr1"]["stats"]["not_callable_bp:filter"] == str(1 + 400)  # the one without a genotype is no_call
+    assert r["chr1"]["stats"]["not_callable_bp:low_gq"] == str(99 + 100 + 100)
+
+
+def test_low_gq_blocks_are_a_hint_only_where_the_reads_hold_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(g, "RESULTS", tmp_path / "from_gvcf")
+    reads = _write_bed(tmp_path / "reads.bed.gz", [("chr1", 0, 150), ("chr1", 180, 400), ("chr2", 0, 50), ("chrM", 0, 100)])
+    assert list(g.low_gq_held_by_reads("S1", reads)) == []  # the gVCF step never wrote the file
+    _write_bed(g.low_gq_bed("S1"), [("chr1", 100, 101), ("chr1", 101, 120), ("chr1", 140, 200), ("chr1", 500, 600),
+                                    ("chr3", 10, 20), ("chrM", 10, 20)])  # fmt: skip
+    # touching blocks are joined, each is cut to what the reads hold; chr3 has no reads, chrM is never taken
+    assert list(g.low_gq_held_by_reads("S1", reads)) == [("chr1", 100, 120), ("chr1", 140, 150), ("chr1", 180, 200)]
+    assert list(g.low_gq_held_by_reads("S1", tmp_path / "no_reads.bed.gz")) == []
 
 
 @needs_awk
@@ -710,3 +749,41 @@ def test_the_reads_settle_one_copy_blocks_at_ingest(beds):
     # chrX comes out as merged intervals (a REF span must lie inside one of them); chr1 of the reads is not taken
     assert rows == [("chr1", 1, 10), ("chrX", 1, 250), ("chrX", 301, 400), ("chrM", 1, 50)]
     assert not list((tmp_path / "tmp").glob("*one_copy*"))
+
+
+def _weak_rows(tmp_path):
+    import duckdb
+
+    f = tmp_path / "lake" / "callable_weak" / "sample=S1" / "callable_weak.parquet"
+    if not f.exists():
+        return None
+    return duckdb.connect().execute(f"SELECT chrom, start_pos, end_pos, reason FROM read_parquet('{f}')").fetchall()
+
+
+def test_the_hint_table_is_written_from_the_gvcf_and_the_reads_together(beds):
+    tmp_path, gvcf_built, reads_built = beds
+    gvcf_built(config.CHROMS, [("chr1", 0, 100), ("chr1", 101, 200), ("chr2", 0, 50)])
+    _write_bed(g.low_gq_bed("S1"), [("chr1", 100, 101), ("chr2", 60, 70), ("chr2", 90, 95)])
+    sample = _plain_sample(tmp_path, gvcf=tmp_path / "s.g.vcf.gz")
+    assert ingest_sample.ingest_callable_weak(sample) is None and _weak_rows(tmp_path) is None  # no reads: no hint
+    reads_built([("chr1", 0, 300), ("chr2", 0, 65)])
+    stats = ingest_sample.ingest_callable_weak(sample)
+    assert stats == {"n_intervals": 2, "bp": 6, "by_reason": {"low_gq": 6}}
+    assert _weak_rows(tmp_path) == [("chr1", 101, 101, "low_gq"), ("chr2", 61, 65, "low_gq")]  # 1-based, closed
+    assert not list((tmp_path / "tmp").glob("*callable_weak*"))
+
+
+def test_the_hint_table_goes_when_the_regions_are_made_another_way(beds):
+    tmp_path, gvcf_built, reads_built = beds
+    gvcf_built(config.CHROMS, [("chr1", 0, 100)])
+    _write_bed(g.low_gq_bed("S1"), [("chr1", 100, 101)])
+    reads_built([("chr1", 0, 300)])
+    sample = _plain_sample(tmp_path, gvcf=tmp_path / "s.g.vcf.gz")
+    assert ingest_sample.ingest_callable_weak(sample) is not None and _weak_rows(tmp_path)
+    # a BED that came with the VCF now decides the regions: the earlier run's hints must not stand beside it
+    bed = tmp_path / "given.bed"
+    bed.write_text("chr1\t0\t100\n")
+    assert ingest_sample.ingest_callable_weak(_plain_sample(tmp_path, gvcf=tmp_path / "s.g.vcf.gz", callable_bed=bed)) is None
+    assert _weak_rows(tmp_path) is None
+    assert ingest_sample.ingest_callable_weak(sample) is not None
+    assert ingest_sample.ingest_callable_weak(_plain_sample(tmp_path)) is None and _weak_rows(tmp_path) is None  # no gVCF

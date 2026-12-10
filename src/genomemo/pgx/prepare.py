@@ -14,6 +14,14 @@ reference or unassessed. PharmCAT (rightly) reads absence as "no call". We add a
 Everything else stays absent, and PharmCAT reports it as missing. A sample with no
 callable regions gets no fills at all (genotype_sites returns `unknown` everywhere).
 
+One case between the two (`ref_fill_weak`): rule 1 holds, the REF span is not callable, but `genotype_sites`
+gives a hint of reference for the whole span (`reference_hint`: the variant caller's genotype quality is low
+there and nothing else is wrong, and the reads show no other allele). Then a 0/0 is given too, marked with
+FILL_WEAK_FLAG, and the gene keeps the doubt: `pgx_positions.status` is `ref_weak`, `pgx_genes.n_ref_weak` counts
+them, and the report words every call that rests on one as a hint. Left missing instead, such a position made a
+gene `incomplete` or `ambiguous` on one whole genome where the reads were plain (three genes; `ingest/gvcf.py`
+has the measurement of how much weaker such a base is: it is no callable reference).
+
 Representation: a fill record copies the position exactly as PharmCAT publishes it in
 pharmcat_positions.vcf (same POS, REF and all ALTs), so PharmCAT's own preprocessor, which
 runs next, matches it like any other record. Indels in particular must be declared with
@@ -50,16 +58,28 @@ FILL_HEADER = (
     'whole REF span lies inside the sample\'s callable regions">'
 )
 
+FILL_WEAK_FLAG = "LGFILLWEAK"
+FILL_WEAK_HEADER = (
+    f'##INFO=<ID={FILL_WEAK_FLAG},Number=0,Type=Flag,Description="Explicit homozygous-reference record added by '
+    "genomemo as a hint: no record or overlapping variant in the sample VCF; the REF span is outside the callable "
+    'regions for the genotype quality alone, and the reads show no other allele">'
+)
+
 _VCF_COLS = (
     "columns={'chrom':'VARCHAR','pos':'INTEGER','id':'VARCHAR','ref':'VARCHAR','alt':'VARCHAR',"
     "'qual':'VARCHAR','filter':'VARCHAR','info':'VARCHAR','format':'VARCHAR','gt':'VARCHAR'}"
 )
+
+# The ALT of the look-up that asks about a position's whole REF span: no call can carry it.
+SPAN_PROBE = "<SPAN>"
 
 # What the sample VCF says at a PharmCAT position, before PharmCAT runs.
 INPUT_STATES = {
     "carried": "the sample VCF carries one of PharmCAT's ALT alleles here",
     "other_record": "a sample record sits on or overlaps the position but carries none of PharmCAT's ALTs",
     "ref_fill": "no record, REF span callable: explicit 0/0 given to PharmCAT",
+    "ref_fill_weak": "no record, REF span left out of the callable regions for the caller's genotype quality alone "
+                     "and the reads show no other allele: explicit 0/0 given to PharmCAT, kept as a doubt",
     "missing_not_callable": "no record and the REF span is not inside the callable regions: left missing",
     "missing_no_callable_data": "no record and the sample has no callable-region data: left missing",
     "missing_inconsistent": "callable and no raw record, but genotype_sites disagrees (lake out of date?): left missing",
@@ -169,15 +189,19 @@ def decide(con: duckdb.DuckDBPyConnection, sample_id: str) -> dict:
     """Temp table `pgx_input`: one row per PharmCAT position with the input_state verdict."""
     alleles = con.execute("SELECT chrom, pos, ref, alt FROM pgx_allele ORDER BY ALL").fetchall()
     sites = [Site(c, p, r, a, f"{c}:{p}") for c, p, r, a in alleles]
-    gs = genotype_sites(con, sample_id, sites)
+    # One more look-up per position, over the REF span as PharmCAT publishes it and with an ALT nobody carries:
+    # whether the whole span is a hint of reference (the normalised ALTs above can each span less).
+    spans = con.execute("SELECT chrom, pos, ref FROM pgx_pos ORDER BY ALL").fetchall()
+    probes = [Site(c, p, r, SPAN_PROBE, f"{c}:{p}") for c, p, r in spans]
+    gs = genotype_sites(con, sample_id, [*sites, *probes], hints=True)
     con.execute(
         "CREATE OR REPLACE TEMP TABLE pgx_gs (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, "
-        "status VARCHAR, gt VARCHAR, in_callable BOOLEAN, notes VARCHAR)"
+        "status VARCHAR, gt VARCHAR, in_callable BOOLEAN, notes VARCHAR, hint VARCHAR)"
     )
     con.executemany(
-        "INSERT INTO pgx_gs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO pgx_gs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [(r["chrom"], r["pos"], r["ref"], r["alt"], r["status"], r["gt"], r["in_callable"],
-          "; ".join(r["notes"]) or None) for r in gs],
+          "; ".join(r["notes"]) or None, r.get("reference_hint")) for r in gs],
     )  # fmt: skip
     has_callable = bool(
         con.execute("SELECT count(*) > 0 FROM callable WHERE sample = ?", [sample_id]).fetchone()[0]
@@ -203,11 +227,13 @@ def decide(con: duckdb.DuckDBPyConnection, sample_id: str) -> dict:
         g AS (
           SELECT chrom, pos,
                  bool_and(status = 'hom_ref') AS all_hom_ref,
+                 bool_and(status = 'hom_ref' OR (status = 'unknown' AND hint IS NOT NULL)) AS all_ref_or_hint,
                  bool_or(status IN ('het', 'hom', 'hemi', 'het_alt')) AS carried,
                  string_agg(ref || '>' || alt || ' ' || status
                             || coalesce(' (' || notes || ')', ''), '; ' ORDER BY alt) AS genotype_sites
-          FROM pgx_gs GROUP BY ALL
-        )
+          FROM pgx_gs WHERE alt <> $probe GROUP BY ALL
+        ),
+        whole AS (SELECT chrom, pos, any_value(hint) AS hint FROM pgx_gs WHERE alt = $probe GROUP BY ALL)
         SELECT p.*,
                CASE WHEN $has_callable THEN coalesce(span.span_callable, false) END AS span_callable,
                rec.sample_records, g.genotype_sites,
@@ -215,6 +241,8 @@ def decide(con: duckdb.DuckDBPyConnection, sample_id: str) -> dict:
                  WHEN g.carried THEN 'carried'
                  WHEN rec.sample_records IS NOT NULL THEN 'other_record'
                  WHEN NOT $has_callable THEN 'missing_no_callable_data'
+                 WHEN NOT coalesce(span.span_callable, false) AND whole.hint IS NOT NULL AND g.all_ref_or_hint
+                   THEN 'ref_fill_weak'
                  WHEN NOT coalesce(span.span_callable, false) THEN 'missing_not_callable'
                  WHEN g.all_hom_ref THEN 'ref_fill'
                  ELSE 'missing_inconsistent'
@@ -223,8 +251,9 @@ def decide(con: duckdb.DuckDBPyConnection, sample_id: str) -> dict:
         LEFT JOIN span USING (chrom, pos)
         LEFT JOIN rec USING (chrom, pos)
         LEFT JOIN g USING (chrom, pos)
+        LEFT JOIN whole USING (chrom, pos)
         """,
-        {"s": sample_id, "has_callable": has_callable},
+        {"s": sample_id, "has_callable": has_callable, "probe": SPAN_PROBE},
     )
     counts = dict(con.execute("SELECT input_state, count(*) FROM pgx_input GROUP BY 1 ORDER BY 1").fetchall())
     return {"has_callable": has_callable, "input_states": counts}
@@ -257,18 +286,19 @@ def write_input_vcf(con: duckdb.DuckDBPyConnection, sample: Sample, records_vcf:
     fai = Path(str(REF_FASTA) + ".fai")
     lengths = dict(line.split("\t")[:2] for line in fai.read_text().splitlines()) if fai.exists() else {}
     extra = [f"##contig=<ID={c},length={lengths[c]}>" for c in CHROMS if c not in present and c in lengths]
-    lines = [*header[:-1], *extra, FILL_HEADER, header[-1]]
+    lines = [*header[:-1], *extra, FILL_HEADER, FILL_WEAK_HEADER, header[-1]]
 
     # A fill is written with as many alleles as the sample has copies of that position.
     fill_sex = "male" if _one_copy_of_x(con, sample) else "female"
     fills = con.execute(
-        "SELECT chrom, pos, coalesce(rsid, '.'), ref, alt FROM pgx_input WHERE input_state = 'ref_fill' "
-        "ORDER BY chrom_rank(chrom), pos"
+        "SELECT chrom, pos, coalesce(rsid, '.'), ref, alt, input_state FROM pgx_input "
+        "WHERE input_state IN ('ref_fill', 'ref_fill_weak') ORDER BY chrom_rank(chrom), pos"
     ).fetchall()
-    for chrom, pos, rsid, ref, alt in fills:
+    for chrom, pos, rsid, ref, alt, state in fills:
         haploid = chrom in ("chrY", "chrM") or expected_copies(fill_sex, chrom, pos) == 1
         gt = "0" if haploid else "0/0"
-        lines.append(f"{chrom}\t{pos}\t{rsid}\t{ref}\t{alt}\t.\tPASS\t{FILL_FLAG}\tGT\t{gt}")
+        flag = FILL_FLAG if state == "ref_fill" else FILL_WEAK_FLAG
+        lines.append(f"{chrom}\t{pos}\t{rsid}\t{ref}\t{alt}\t.\tPASS\t{flag}\tGT\t{gt}")
     fill_vcf = work / f"{sample.id}.fills.vcf"
     fill_vcf.write_text("\n".join(lines) + "\n")
     fill_gz = work / f"{sample.id}.fills.vcf.gz"

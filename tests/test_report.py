@@ -229,6 +229,27 @@ def test_incomplete_gene_is_only_a_hint_and_says_why(con):
     assert any("可评估区域" in c for c in item["caveats"])
 
 
+def test_a_call_resting_on_a_reference_read_as_a_hint_is_only_a_hint_and_says_why(con):
+    weak = {"n_ref_weak": 1, "weak_positions": ["rs1"]}
+    _table(con, "pgx_genes", [
+        gene(gene="CYP2C19", phenotype="Intermediate Metabolizer", haplotype2="*2", diplotype="*1/*2", **weak),
+        gene(gene="TPMT", **weak),  # a typical result that rests on such a position
+        gene(gene="NUDT15", n_ref_weak=0, weak_positions=[]),
+    ])  # fmt: skip
+    _table(con, "pgx_drugs", [drug(drug="clopidogrel", genes=["CYP2C19"], alternate_drug=True,
+                                   recommendation="Consider an alternative antiplatelet agent.")])  # fmt: skip
+    d = build_report(con, S)["drugs"]
+    (item,) = d["items"]
+    assert item["confidence"] == "hint"  # PharmCAT's status is "called": the doubt comes from the weak position
+    assert any("没有把握" in c and "线索" in c for c in item["caveats"])
+    assert "TPMT" in d["typical"]["text"] and "只算线索" in d["typical"]["text"]
+    assert "NUDT15 有个别位点" not in d["typical"]["text"]
+    with i18n.use_lang("en"):
+        d = build_report(con, S)["drugs"]
+    assert any("a hint only" in c for c in d["items"][0]["caveats"])
+    assert "TPMT" in d["typical"]["text"] and "a hint only" in d["typical"]["text"]
+
+
 def test_single_position_direct_call_with_strong_guideline_is_solid(con):
     _table(con, "pgx_genes", [gene(gene="VKORC1", phenotype=None, n_positions=1, diplotype="v/v",
                                    haplotype1="rs9923231 variant (T)", haplotype2="rs9923231 variant (T)")])  # fmt: skip

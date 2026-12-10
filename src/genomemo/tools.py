@@ -803,6 +803,10 @@ def _genotypes(con: duckdb.DuckDBPyConnection, sample: str, sites: list[Site]) -
 GENOTYPE_NOTES = [
     ("known_by: direct_call = read from a VCF record; callable_reference = no record at a callable site; "
     "unknown = cannot be read. Only direct_call / callable_reference with confident=true can be stated as fact."),
+    ("reference_hint (on an unknown result): the site is outside the callable regions only because the variant "
+    "caller's own genotype quality is low there, and the reads show no other allele. Word it as 'probably "
+    "reference, a hint only'; never as 'not carried'. Such positions miss real variants far more often than "
+    "callable ones."),
     "ref/alt are GRCh38 plus strand; papers and SNPedia often quote the minus strand.",
     ("frequency: gnomAD v4.1 (af, af_eas with an_eas) and WBBC Han (af_wbbc); null = not observed in that "
     f"source or not in the table; af_eas from an_eas < {MIN_AN_EAS} is noisy."),
@@ -1675,7 +1679,7 @@ def polygenic_scores(sample: str | None = None) -> dict[str, Any]:
 PGX_GENE_KEYS = ["gene", "status", "not_called_reason", "diplotype", "diplotypes", "phenotype", "activity_score",
                  "haplotype1", "haplotype1_function", "haplotype2", "haplotype2_function", "n_positions",
                  "n_missing", "missing_positions", "n_ref_callable", "n_carried", "n_not_callable",
-                 "uncallable_haplotypes", "undocumented_positions", "phased", "effectively_phased",
+                 "n_ref_weak", "weak_positions", "uncallable_haplotypes", "undocumented_positions", "phased", "effectively_phased",
                  "call_source", "call_from", "call_tool", "call_note", "call_doubt", "messages"]  # fmt: skip
 PGX_NOTES = [
     ("status: called | incomplete (some defining positions missing; the call could change) | ambiguous | "
@@ -1689,7 +1693,10 @@ PGX_NOTES = [
     ("HLA phenotypes read '*15:02 positive / *57:01 negative': 'negative' exists only for a gene typed from the "
     "reads; a not_called HLA gene is unknown, never negative. Full HLA types: table hla_types; CYP2D6 detail "
     "(copy number, second tool): table cyp2d6."),
-    "Positions missing from the VCF are never assumed reference; reference is filled in only at callable sites.",
+    ("Positions missing from the VCF are never assumed reference; reference is filled in only at callable sites. "
+    "One case between: n_ref_weak counts defining positions given as reference on a hint (the caller's genotype "
+    "quality is low there, the reads show no other allele; weak_positions names them). A call with n_ref_weak > 0 "
+    "is a hint only, whatever its status: say so, and that it would change if one of them was read wrongly."),
     ("PharmCAT default phenotypes printed when no variant is seen (CFTR 'ivacaftor non-responsive', RYR1/CACNA1S "
     "'Uncertain Susceptibility') are not findings. Star-allele names follow current PharmVar definitions."),
 ]

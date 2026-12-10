@@ -548,6 +548,8 @@ export interface PgxGene {
   n_ref_callable?: number | null;
   n_carried?: number | null;
   n_not_callable?: number | null;
+  n_ref_weak?: number | null;
+  weak_positions?: string[] | null;
   undocumented_positions?: string[] | null;
   undocumented_as_reference?: boolean | null;
   uncallable_haplotypes?: string[] | null;

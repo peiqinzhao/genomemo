@@ -408,3 +408,75 @@ def test_the_two_callable_lookups_agree(monkeypatch):
     assert by_site[("chr5", 100, "A", "G")] == ("hom_ref", True) and by_site[("chr5", 30_250, "A", "G")] == ("hom_ref", True)
     assert by_site[("chr5", 99, "A", "G")][1] is False and by_site[("chr4", 10, "A", "G")][1] is False
 
+
+
+# --- reference as a hint (table callable_weak)
+
+
+@pytest.fixture
+def weakcon(con):
+    """S1: callable chr1 1-1000 (from `con`), 1002-2000, 2100-2200 and 2201-2300; weak bases 1001, 2001 and a
+    stretch inside GBA1's shared exons. S2 has weak bases of its own that must not serve S1."""
+    con.execute("CREATE TABLE callable_weak (sample VARCHAR, chrom VARCHAR, start_pos INTEGER, end_pos INTEGER, reason VARCHAR)")
+    con.execute("INSERT INTO callable VALUES ('S1','chr1',1002,2000), ('S1','chr1',2100,2200), ('S1','chr1',2201,2300)")
+    con.execute(
+        "INSERT INTO callable_weak VALUES ('S1','chr1',1001,1001,'low_gq'), ('S1','chr1',2001,2001,'low_gq'), "
+        "('S1','chr1',155235200,155235300,'low_gq'), ('S2','chr1',3000,3100,'low_gq'), ('S1','chr1',4999,5001,'low_gq')"
+    )
+    return con
+
+
+def test_no_record_on_a_weak_base_is_unknown_with_a_hint_of_reference(weakcon):
+    r = one(weakcon, "S1", "chr1", 1001, "A", "G")
+    assert r["status"] == "unknown" and r["dosage"] is None and r["genotype"] is None and not r["confident"]
+    assert r["reference_hint"] == "low_gq" and r["in_callable"] is False
+    assert "probably reference" in r["notes"][0] and "hint" in r["notes"][0]
+
+
+def test_a_span_over_callable_and_weak_bases_is_a_hint_only_when_wholly_held(weakcon):
+    assert one(weakcon, "S1", "chr1", 1000, "ACG", "A")["reference_hint"] == "low_gq"  # 1000 | 1001 | 1002
+    r = one(weakcon, "S1", "chr1", 2000, "ACGT", "A")  # 2000, weak 2001, then nothing at 2002-2003
+    assert r["status"] == "unknown" and r["reference_hint"] is None
+    assert r["notes"] == ["no record and the site is outside the callable regions"]
+
+
+def test_no_hint_without_a_weak_base(weakcon):
+    assert one(weakcon, "S1", "chr1", 3050, "A", "G")["reference_hint"] is None  # another sample's weak bases
+    r = one(weakcon, "S1", "chr1", 2200, "AC", "A")  # two callable intervals that touch, no weak base between
+    assert r["status"] == "unknown" and r["reference_hint"] is None
+    assert one(weakcon, "S1", "chr1", 600, "A", "G")["reference_hint"] is None  # callable: plain reference
+    assert one(weakcon, "S1", "chr1", 600, "A", "G")["status"] == "hom_ref"
+
+
+def test_a_record_on_a_weak_base_is_read_as_before(weakcon):
+    r = one(weakcon, "S1", "chr1", 5000, "A", "T")  # carried, outside the callable regions
+    assert r["status"] == "het" and r["reference_hint"] is None and "outside the callable regions" in r["notes"]
+    r = one(weakcon, "S1", "chr1", 5000, "A", "G")  # another ALT at the site of that record
+    assert r["status"] == "other_allele" and r["reference_hint"] is None
+
+
+def test_no_hint_where_a_pseudogene_can_hide_the_variant(weakcon):
+    r = one(weakcon, "S1", "chr1", 155235252, "A", "G")  # weak base inside GBA1 exons 9-11
+    assert r["status"] == "unknown" and r["reference_hint"] is None
+
+
+def test_a_panel_gets_no_hints_unless_it_asks(weakcon, monkeypatch):
+    from genomemo import genotype
+
+    monkeypatch.setattr(genotype, "BULK_SITES", 1)
+    sites = [Site("chr1", 1001, "A", "G"), Site("chr1", 600, "A", "G")]
+    assert [r["reference_hint"] for r in genotype_sites(weakcon, "S1", sites)] == [None, None]
+    assert [r["reference_hint"] for r in genotype_sites(weakcon, "S1", sites, hints=True)] == ["low_gq", None]
+    assert [r["status"] for r in genotype_sites(weakcon, "S1", sites, hints=True)] == ["unknown", "hom_ref"]
+
+
+def test_without_the_table_nothing_changes(con):
+    r = one(con, "S1", "chr1", 3000, "A", "G")
+    assert r["status"] == "unknown" and r["reference_hint"] is None
+    assert one(con, "S1", "chr1", 100, "A", "G")["reference_hint"] is None
+    # and the look-up leaves no result open on the connection: the caller's next statement must run
+    genotype_sites(con, "S1", [Site("chr1", 3000, "A", "G")])
+    import pyarrow as pa
+
+    con.register("_probe", pa.table({"x": [1]}))
+    con.unregister("_probe")

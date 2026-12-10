@@ -3,6 +3,9 @@
 Output
   lake/calls/sample=<id>/calls.parquet        one row per ALT allele the sample carries
   lake/callable/sample=<id>/callable.parquet  regions where the genotype can be trusted
+  lake/callable_weak/sample=<id>/callable_weak.parquet
+                                              bases outside those regions where a missing record is a hint of
+                                              reference and no more (`ingest_callable_weak`)
 
 Only rows where the sample carries the ALT allele are kept. Whether a site that is absent
 from `calls` is homozygous reference or simply unassessed is answered by `callable`.
@@ -343,6 +346,58 @@ def ingest_callable(sample: Sample) -> dict | None:
     return stats
 
 
+WEAK_TABLE = "callable_weak"
+
+
+def ingest_callable_weak(sample: Sample) -> dict | None:
+    """Table `callable_weak`: `chrom, start_pos, end_pos, reason`, the bases outside the callable regions where a
+    missing record is a hint of reference and no more.
+
+    One reason so far, `low_gq`: the gVCF route leaves the base out for the caller's genotype quality alone (all else
+    passes: FILTER, genotype, depth), and the read-based regions hold it (enough well-mapped reads, no allele in
+    them that the VCF leaves unreported). Such a base is NOT callable and stays out of `callable`: on the trio a
+    variant the child must carry and the VCF lacks sits there 57 times (SNVs) and 330 times (indels) as densely as
+    inside the regions (`ingest/gvcf.py` has the numbers). It is still far likelier reference than not, so
+    `genotype_sites` says so as a hint (`reference_hint`), with the status left at `unknown`.
+
+    Written only where the regions come from the gVCF and the read-based regions exist too; the partition is
+    removed otherwise, so that an earlier run's rows never stand for regions made another way. Never chrM."""
+    from ..reads.callable import built_bed as reads_bed
+    from . import gvcf
+
+    target = LAKE / WEAK_TABLE / f"sample={sample.id}"
+    from_gvcf = sample.callable_bed is None and sample.gvcf is not None and gvcf.built_bed(sample.id).exists()
+    if not from_gvcf or not reads_bed(sample.id).exists() or not gvcf.low_gq_bed(sample.id).exists():
+        staging.clear(target)
+        return None
+    TMP.mkdir(parents=True, exist_ok=True)
+    rows = TMP / f"{sample.id}.callable_weak.tsv"
+    with open(rows, "w") as f:
+        f.writelines(f"{c}\t{s}\t{e}\n" for c, s, e in gvcf.low_gq_held_by_reads(sample.id, reads_bed(sample.id)))
+    if not rows.stat().st_size:
+        rows.unlink()
+        staging.clear(target)
+        return None
+    chrom_list = "[" + ", ".join(f"'{c}'" for c in CHROMS) + "]"
+    con = db.scratch()
+    with staging.replacing(target) as out_dir:
+        out = out_dir / f"{WEAK_TABLE}.parquet"
+        con.execute(
+            f"""
+            COPY (
+              SELECT c AS chrom, (s + 1)::INTEGER AS start_pos, e::INTEGER AS end_pos, 'low_gq' AS reason
+              FROM read_csv('{rows}', delim='\t', header=false, auto_detect=false,
+                            columns={{'c':'VARCHAR','s':'BIGINT','e':'BIGINT'}})
+              ORDER BY list_position({chrom_list}, c), s
+            ) TO '{out}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 50000)
+            """
+        )
+        n, bp = con.execute(f"SELECT count(*), sum(end_pos - start_pos + 1) FROM read_parquet('{out}')").fetchone()
+    con.close()
+    rows.unlink()
+    return {"n_intervals": n, "bp": bp, "by_reason": {"low_gq": bp}}
+
+
 def tag_callable(sample: Sample) -> dict | None:
     """Add `in_callable` to the sample's calls: is the whole REF span inside a callable region?"""
     calls = LAKE / "calls" / f"sample={sample.id}" / "calls.parquet"
@@ -379,9 +434,14 @@ def tag_callable(sample: Sample) -> dict | None:
 def ingest_sample(sample: Sample) -> dict:
     stats = ingest_calls(sample)
     callable_stats = ingest_callable(sample)
+    weak = ingest_callable_weak(sample) if callable_stats else None
+    if not callable_stats:
+        staging.clear(LAKE / WEAK_TABLE / f"sample={sample.id}")
     tagged = tag_callable(sample)
     if callable_stats:
         stats["callable"] = callable_stats
+    if weak:
+        stats["callable_weak"] = weak
     if tagged:
         stats["n_in_callable"] = tagged["n_in_callable"]
     db.record_source(

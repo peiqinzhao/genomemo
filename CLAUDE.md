@@ -208,6 +208,13 @@ Run `uv run genomemo tables` for the live list. Core tables:
     The rule is not relaxed, and that was measured on the trio: counting the bases left out for GQ alone as callable
     where the reads allow it (17.5 Mb) would add false "reference" at 57 times the density for SNVs and 330 times
     for indels (numbers and the sub-rules tried are in the docstring).
+  - Reference as a hint (`callable_weak`: `sample, chrom, start_pos, end_pos, reason`; written by `ingest sample`
+    when a gVCF and the read-based regions both exist): those same bases, left out by the gVCF for genotype quality
+    alone and held by the reads. A missing record there stays `unknown`, never `hom_ref`, and `genotype_sites` adds
+    `reference_hint` ("low_gq") and a note: "probably reference, a hint only". Only single-site look-ups get it
+    (fewer than 2,000 sites, or `hints=True`); never inside `PARALOG_REGIONS`, never chrM, and only when the whole
+    REF span lies in `callable` and such bases together. Panels, screens, carrier coverage, scores and ancestry
+    do not read the table: there the base is unknown as before. The one user is the PharmCAT input (below).
   - Rules, error rates measured on a trio and cost are in the docstrings of `reads/callable.py` and `ingest/gvcf.py`:
     quote the numbers from there. Its table has about 12 times as many intervals, which is why a bulk look-up
     (`genotype_sites_from` from 2,000 sites on) meets the regions by an as-of join: the plain join took 65 s for
@@ -243,6 +250,12 @@ Run `uv run genomemo tables` for the live list. Core tables:
   - Input rule: a PGx position missing from the VCF is never assumed reference. A `0/0` is
     added only where no record overlaps and the whole REF span is callable; the rest stays
     missing. PharmCAT's missing-to-reference option is never used.
+  - One case between (`ref_fill_weak`): no record overlaps and the whole REF span is a hint of reference
+    (`reference_hint`, see `callable`). PharmCAT then gets a `0/0` too, the position is `ref_weak` in
+    `pgx_positions`, and the gene carries `n_ref_weak` and `weak_positions`. Such a call is 仅是线索 whatever its
+    status, with a sentence saying which doubt it rests on; a gene called from the reads does not count them.
+    On the one genome it was run on, three genes that were `incomplete` or `ambiguous` came out as on the
+    read-based regions (numbers in the docstring of `ingest/gvcf.py`).
   - `pgx_genes.status`: called | incomplete (called, but some defining positions missing; the
     call can change if they were typed) | ambiguous | not_called. CYP2D6 and HLA-A/B cannot be called
     from a small-variant VCF, and PharmCAT matches no chrM position: all three come in as outside calls.

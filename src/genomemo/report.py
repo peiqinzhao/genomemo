@@ -15,7 +15,9 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                  genotype  3 direct call / callable reference (trusted quality)
                            2 inferred: star-allele call, multi-site haplotype rule
                            1 partial: phase assumed, PGx gene `incomplete` / `ambiguous` /
-                             not effectively phased
+                             not effectively phased, or resting on a position that was read as
+                             reference on a hint only (`n_ref_weak`: the variant caller's own
+                             genotype quality is low there; genotype.py, "Reference as a hint")
                            a pharmacogene called from the reads by another tool (`call_from =
                            'reads'`: CYP2D6, HLA-A, HLA-B) is 2, or 1 when it was passed on with
                            a doubt still open (`call_doubt`); never 3. MT-RNR1 read from the
@@ -3216,7 +3218,7 @@ def _gene_kind(g: dict[str, Any]) -> str:
 
 
 def _gene_genotype_level(g: dict[str, Any]) -> int:
-    if g.get("status") in ("incomplete", "ambiguous"):
+    if g.get("status") in ("incomplete", "ambiguous") or g.get("n_ref_weak"):
         return 1
     if _outside(g):
         return 1 if g.get("call_doubt") else 2
@@ -3454,6 +3456,12 @@ def _pgx_part(con, sample: str, module: dict[str, Any], pl: dict[str, Any],
         typical_text += T(f"其中 {'、'.join(incomplete)} 有少数位点没有数据（[[incomplete|部分位点缺失]]），个别类型无法排除。",
                           f" Of these, {_and(incomplete)} {'has' if len(incomplete) == 1 else 'have'} a few sites "
                           "without data ([[incomplete|some positions missing]]), so a few types cannot be ruled out.")
+    weak = [g["gene"] for g in typical if g.get("n_ref_weak")]
+    if weak:
+        typical_text += T(f"{'、'.join(weak)} 有个别位点检测程序自己没有把握，是按测序读段读成“和参考序列一样”的，"
+                          "所以结果只算线索。",
+                          f" For {_and(weak)}, the variant caller itself was unsure at a few sites, which were read as "
+                          "“same as the reference” from the sequencing reads, so the result is a hint only.")
     if defaults:
         typical_text += T(f"{'、'.join(defaults)} 显示的是 PharmCAT 的[[default_phenotype|默认结果]]，不是一项发现。",
                           f" {_and(defaults)} {'shows' if len(defaults) == 1 else 'show'} PharmCAT's "
@@ -3531,6 +3539,16 @@ def _gene_block(g: dict[str, Any], gene_info: dict[str, Any], generic: dict[str,
                           if miss else f"Some of the sites used to call the type of {g['gene']} are")
                          + " outside the [[callable|callable regions]]; if there is a variant there, the conclusion "
                          "could change."))
+    if g.get("n_ref_weak"):
+        n_weak = g["n_ref_weak"]
+        caveats.append(T(f"{g['gene']} 有 {n_weak} 个用来判定类型的位点，检测程序自己没有把握（它给的基因型质量分很低），"
+                         "这里是按测序读段读成“和参考序列一样”的：读段里没有看到别的碱基。"
+                         "这类位置漏掉真实变异的机会比一般位置高得多，所以这个类型只算线索；如果其中有读错的，类型会变。",
+                         (f"At {n_weak} of the sites used to call the type of {g['gene']}, the variant caller itself was "
+                          "unsure (it gave a very low genotype quality), and the site was read as “same as the "
+                          "reference” from the sequencing reads: no other base was seen in them. ")
+                         + "Positions of this kind hide a real variant far more often than ordinary ones, so this type "
+                         "is a hint only; if one of them was read wrongly, the type would change."))
     if _from_reads(g):
         caveats += _reads_caveats(g)
     elif _from_mito(g):
@@ -3666,14 +3684,18 @@ def _drug_item(members: list[str], rows: list[dict[str, Any]], by_gene: dict[str
             sure_parts.append(T(f"{g} 的这个位点是直接测到的", f"this site of {g} was measured directly"))
         else:
             miss = x.get("n_missing") or 0
+            n_weak = x.get("n_ref_weak") or 0
             n_pos = x.get("n_positions")
             sure_parts.append(T(f"{g} 的类型（[[diplotype|双倍型]] {x.get('diplotype')}）是由"
                                 f"{f' {n_pos} ' if n_pos is not None else '多'}个位点推断出来的"
-                                + ("，所有位点都有数据" if not miss else f"，其中 {miss} 个位点没有数据"),
+                                + ("，所有位点都有数据" if not miss else f"，其中 {miss} 个位点没有数据")
+                                + (f"（有 {n_weak} 个是检测程序没有把握、按读段读成和参考序列一样的）" if n_weak else ""),
                                 f"the type of {g} ([[diplotype|diplotype]] {x.get('diplotype')}) was inferred from "
                                 f"{plural(n_pos, 'site', 'sites') if n_pos is not None else 'several sites'}"
                                 + (", all of which have data" if not miss
-                                   else f", {miss} of which {'has' if miss == 1 else 'have'} no data")))
+                                   else f", {miss} of which {'has' if miss == 1 else 'have'} no data")
+                                + (f" ({n_weak} of them read as same as the reference from the reads, where the "
+                                   "variant caller was unsure)" if n_weak else "")))
     by_src: dict[str, list[str]] = {}  # source label -> CPIC strengths, in source order
     for r in sorted(act_rows, key=lambda r: SOURCE_ORDER.index((r.get("source"), r.get("source_type")))
                     if (r.get("source"), r.get("source_type")) in SOURCE_ORDER else 9):  # fmt: skip

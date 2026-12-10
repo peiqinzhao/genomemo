@@ -40,6 +40,17 @@ found there carries a note (so `confident` is false). This was measured for GBA1
 validation point 6: carriers of the 55-bp deletion c.1263del read as reference at that site); for PMS2 exons 9
 and 11-15 and for CYP21A2 it follows from the same mechanism and their sequence identity to PMS2CL and
 CYP21A1P, not from a test here. GBA1 has its own caller (`genomemo reads gba1`, table `gba1`).
+
+Reference as a hint. Between "callable" and "nothing known" lies a third case, read from the table
+`callable_weak` (`ingest.sample.ingest_callable_weak`): a base the regions leave out for the variant caller's low
+genotype quality alone, where the reads all the same show enough well-mapped depth and no allele that the VCF
+leaves unreported. A missing record there is still `unknown` and never `hom_ref`: on a trio such bases hide a
+variant 57 times (SNVs) and 330 times (indels) as often as callable ones (`ingest/gvcf.py`). But it is far
+likelier reference than not, and saying nothing would throw that away. So the result carries
+`reference_hint` ("low_gq") and a note, and a reader may word it as "probably reference, a hint only", never as a
+fact. It is set only when the whole REF span lies in callable and such bases together, never inside
+PARALOG_REGIONS or on chrM, and only for the few sites of a page or a command: a panel (`BULK_SITES` and more)
+counts known genotypes and has no use for a hint.
 """
 
 from __future__ import annotations
@@ -194,12 +205,60 @@ def _callable_sql(bulk: bool) -> str:
         """
 
 
+WEAK_NOTE = {
+    "low_gq": "no record; outside the callable regions for the variant caller's low genotype quality alone, and "
+              "the reads show no other allele: probably reference, as a hint only",
+}  # fmt: skip
+
+
+def _reference_hints(con: duckdb.DuckDBPyConnection, sample: str, idxs: list[int]) -> dict[int, str]:
+    """For the sites of `_sites` named by idx (no record, not callable): the reason why a missing record is a hint
+    of reference, where the whole REF span lies in the callable regions and the `callable_weak` bases together.
+    At least one weak base must take part: two callable intervals that touch stay what they were."""
+    # fetchall, not fetchone: a result left open blocks the caller's next statement on this connection
+    if not idxs or not con.execute(
+        "SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'callable_weak'"
+    ).fetchall()[0][0]:
+        return {}
+    rows = con.execute(
+        """
+        SELECT s.idx, s.pos, s.pos + length(s.ref) - 1 AS last, r.start_pos, r.end_pos, r.reason
+        FROM _sites s JOIN (
+          SELECT chrom, start_pos, end_pos, NULL AS reason FROM callable WHERE sample = $sample
+          UNION ALL
+          SELECT chrom, start_pos, end_pos, reason FROM callable_weak WHERE sample = $sample
+        ) r ON r.chrom = s.chrom AND r.start_pos <= s.pos + length(s.ref) - 1 AND r.end_pos >= s.pos
+        WHERE list_contains($idxs, s.idx)
+        ORDER BY s.idx, r.start_pos, r.end_pos
+        """,
+        {"sample": sample, "idxs": idxs},
+    ).fetchall()
+    out: dict[int, str] = {}
+    reach: dict[int, int] = {}
+    reasons: dict[int, set[str]] = {}
+    last: dict[int, int] = {}
+    for idx, pos, end, start_pos, end_pos, reason in rows:
+        last[idx] = end
+        if start_pos > reach.setdefault(idx, pos - 1) + 1:
+            continue  # a gap before this interval: the reach stays short of it for good
+        reach[idx] = max(reach[idx], end_pos)
+        if reason:
+            reasons.setdefault(idx, set()).add(reason)
+    for idx, end in last.items():
+        if reach[idx] >= end and reasons.get(idx):
+            out[idx] = min(reasons[idx])
+    return out
+
+
 def genotype_sites(
-    con: duckdb.DuckDBPyConnection, sample: str, sites: list[Site], *, sex: str | None = _LOOK_UP
-) -> list[dict[str, Any]]:
+    con: duckdb.DuckDBPyConnection, sample: str, sites: list[Site], *, sex: str | None = _LOOK_UP,
+    hints: bool | None = None,
+) -> list[dict[str, Any]]:  # fmt: skip
     """Resolve the genotype of `sample` at each site. Returns one dict per site, in order.
 
     `sex` ('male' / 'female' / None) overrides the registry; it only matters on chrX and chrY.
+    `hints`: look for a hint of reference where there is no record and the site is not callable (`reference_hint`,
+    see "Reference as a hint" above). Left at None it is done for fewer than BULK_SITES sites.
     """
     if not sites:
         return []
@@ -208,7 +267,7 @@ def genotype_sites(
         "INSERT INTO _sites VALUES (?, ?, ?, ?, ?, ?)",
         [(i, s.site_id, s.chrom, s.pos, s.ref, s.alt) for i, s in enumerate(sites)],
     )
-    return _resolve(con, sample, sex)
+    return _resolve(con, sample, sex, hints)
 
 
 def genotype_sites_from(
@@ -225,7 +284,9 @@ def genotype_sites_from(
     return _resolve(con, sample, sex)
 
 
-def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOOK_UP) -> list[dict[str, Any]]:
+def _resolve(
+    con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOOK_UP, want_hints: bool | None = None
+) -> list[dict[str, Any]]:
     if sex == _LOOK_UP:
         sex = sample_sex(sample)
     has_callable = con.execute(
@@ -269,9 +330,15 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
     cols = ["idx", "site_id", "chrom", "pos", "ref", "alt", "gt", "zygosity", "dosage", "phased",
             "dp", "gq", "vaf", "filter", "overlapping", "in_callable"]  # fmt: skip
     arrangements = alpha_globin_arrangements(con, sample) if any(row[2] == "chr16" for row in rows) else None
+    # no record, no overlapping record, not callable: the only rows a hint of reference can apply to
+    bare = [row[0] for row in rows if row[7] is None and row[14] is None and row[15] is False and row[2] != "chrM"]
+    if want_hints is None:
+        want_hints = n_sites < BULK_SITES
+    hints = _reference_hints(con, sample, bare) if want_hints and has_callable else {}
     out = []
     for row in rows:
         r = dict(zip(cols, row))
+        hint: str | None = None
         notes: list[str] = []
         remarks: list[str] = []  # said with the result, but no doubt about the call itself
         copies = expected_copies(sex, r["chrom"], r["pos"])
@@ -327,8 +394,12 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
             status, dosage = "hom_ref", 0
         else:
             status, dosage = "unknown", None
+            if not paralog and not (deleted is not None and copies == 0):
+                hint = hints.get(r["idx"])
             notes.append(
-                "no record and the site is outside the callable regions"
+                WEAK_NOTE[hint]
+                if hint
+                else "no record and the site is outside the callable regions"
                 if r["in_callable"] is False
                 else "no record and this sample has no callable-region information"
             )
@@ -338,6 +409,7 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
             genotype=_display(status, r["ref"], r["alt"], copies),
             copies=copies,
             confident=status != "unknown" and not notes,
+            reference_hint=hint,
             notes=[*notes, *remarks],
         )
         del r["idx"], r["zygosity"]

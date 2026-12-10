@@ -347,9 +347,11 @@ function PositionsBar({ g }: { g: PgxGene }) {
   const ref = g.n_ref_callable ?? 0;
   const carried = g.n_carried ?? 0;
   const missing = g.n_missing ?? 0;
-  const other = Math.max(0, n - ref - carried - missing);
+  const weak = g.n_ref_weak ?? 0;
+  const other = Math.max(0, n - ref - carried - missing - weak);
   const parts = [
     { k: "ref", v: ref, c: "seg-ref", l: t("参考碱基", "reference base") },
+    { k: "weak", v: weak, c: "seg-weak", l: t("按读段读成参考（线索）", "reference from the reads (a hint)") },
     { k: "carried", v: carried, c: "seg-1", l: t("携带变异", "variant carried") },
     { k: "other", v: other, c: "seg-3", l: t("其他", "other") },
     { k: "missing", v: missing, c: "seg-unknown", l: t("缺失", "missing") },
@@ -366,6 +368,10 @@ function PositionsBar({ g }: { g: PgxGene }) {
         {missing ? (
           <span className="unknown-text">
             {t(<>{missing}/{n} 缺失</>, <>{missing}/{n} missing</>)}
+          </span>
+        ) : weak ? (
+          <span className="unknown-text">
+            {t(<>{weak}/{n} 仅是线索</>, <>{weak}/{n} a hint only</>)}
           </span>
         ) : (
           <span>{t(<>{n} 个全部已评估</>, <>All {n} assessed</>)}</span>
@@ -389,16 +395,28 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
   const diplotypes = g.diplotypes?.length ? g.diplotypes : g.diplotype ? [g.diplotype] : [];
   const fromReads = g.call_from === "reads";
   const fromMito = g.call_from === "mito";
+  // called by PharmCAT, but resting on a position that was read as reference on a hint only
+  const weakCall = g.status === "called" && !!g.n_ref_weak;
 
   return (
-    <article id={`gene-${g.gene}`} className={`pgx-card ${uncalled ? "is-uncalled" : ""} ${g.status === "incomplete" || g.status === "ambiguous" ? "is-partial" : ""}`}>
+    <article id={`gene-${g.gene}`} className={`pgx-card ${uncalled ? "is-uncalled" : ""} ${g.status === "incomplete" || g.status === "ambiguous" || weakCall ? "is-partial" : ""}`}>
       <header className="pgx-card-head">
         <SLink className="gene-sym" to={`/gene/${encodeURIComponent(g.gene)}`}>
           {g.gene}
         </SLink>
-        <Pill tone={statusTone(g.status)} title={st.explain}>
-          {g.status === "called" ? null : <Icon name="unknown" size={12} />}
-          {st.label}
+        <Pill
+          tone={weakCall ? "uncertain" : statusTone(g.status)}
+          title={
+            weakCall
+              ? t(
+                  "得到唯一的双倍型，但有定义位点是按测序读段读成参考碱基的（检测程序自己没有把握），所以只算线索。",
+                  "A single diplotype was obtained, but some defining sites were read as the reference base from the sequencing reads (the variant caller itself was unsure), so it is a hint only.",
+                )
+              : st.explain
+          }
+        >
+          {g.status === "called" && !weakCall ? null : <Icon name="unknown" size={12} />}
+          {weakCall ? t("已判定 · 仅是线索", "Called · a hint only") : st.label}
         </Pill>
       </header>
 
@@ -465,6 +483,19 @@ function PgxGeneCard({ g, positions }: { g: PgxGene; positions?: PgxPosition[] }
         <div className="pgx-positions">
           <div className="label">{t("定义位点", "Defining sites")}</div>
           <PositionsBar g={g} />
+          {g.n_ref_weak ? (
+            <p className="unknown-text small">
+              <Icon name="unknown" size={14} />{" "}
+              {t(
+                <>
+                  有 {g.n_ref_weak} 个位点检测程序自己没有把握（基因型质量分很低），这里按测序读段读成“和参考序列一样”。这类位置漏掉真实变异的机会比一般位置高得多，所以这个结果只算线索。
+                </>,
+                <>
+                  At {g.n_ref_weak} of the sites the variant caller itself was unsure (a very low genotype quality), and the site is read here as “same as the reference” from the sequencing reads. Positions of this kind hide a real variant far more often than ordinary ones, so this result is a hint only.
+                </>,
+              )}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -570,7 +601,7 @@ function PositionTable({ positions }: { positions: PgxPosition[] }) {
             {rows.map((p) => {
               const st = pgxPositionStatus(p.status);
               return (
-                <tr key={`${p.chrom}-${p.pos}-${p.alt}`} className={st.kind === "unknown" ? "row-unknown" : ""}>
+                <tr key={`${p.chrom}-${p.pos}-${p.alt}`} className={st.kind === "unknown" || st.kind === "weak" ? "row-unknown" : ""}>
                   <td>
                     <SLink to={p.rsid ? `/variant?rsid=${p.rsid}` : `/variant?chrom=${p.chrom}&pos=${p.pos}&ref=${p.ref ?? ""}&alt=${(p.alt ?? "").split(",")[0]}`} className="mono">
                       {p.rsid ?? fmt.locus(p.chrom, p.pos)}
@@ -583,7 +614,7 @@ function PositionTable({ positions }: { positions: PgxPosition[] }) {
                   </td>
                   <td>
                     <span className={`pos-status pos-${st.kind}`}>
-                      {st.kind === "unknown" ? <Icon name="unknown" size={12} /> : null}
+                      {st.kind === "unknown" || st.kind === "weak" ? <Icon name="unknown" size={12} /> : null}
                       {st.label}
                     </span>
                   </td>
