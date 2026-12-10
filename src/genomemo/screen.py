@@ -15,8 +15,9 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                other tier it keeps the tier and carries the reason. `trusted_call` is false either way, and
                such a call never counts as the second hit of a pair. The read modules answer for GBA1 and
                CYP21A2 (tables `gba1`, `cyp21a2`); PMS2 and ORF15 need a clinical test. Not measured on a
-               carrier: no local sample has a P/LP call in one of these stretches (ClinVar holds 1,183 P/LP
-               records there), so the rule was checked on synthetic rows only.
+               carrier: no local sample has a P/LP call in one of these stretches (ClinVar holds 1,185 P/LP
+               records there, 2 of them under the neighbouring gene TNXB), so the rule was checked on synthetic
+               rows only.
   copies       where the sample has one copy (a man's chrX outside the pseudo-autosomal regions,
                and chrY) the depth floor is 5 reads, and a heterozygous call there is untrusted:
                two alleles cannot both be real on one copy. A call on chrY in a woman is untrusted.
@@ -50,6 +51,29 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                above 1%, or above 5% for a recessive pattern (founder alleles are real at a few
                percent); a dominant-gene P/LP above 1e-4 is demoted, not dismissed.
   ACMG SF      the gene's v3.3 reporting rule must be met by the genotype.
+  mild alleles a few pathogenic alleles are common, give a mild condition and do not affect everyone who has the
+               genotype. An expert panel or a professional standard says so; ClinVar's low-penetrance label does
+               not. They are listed in panels/mild_alleles.yaml (`mild.py`: GJB2 p.Val37Ile and p.Met34Thr, the
+               5T alleles of CFTR with 11, 12 or 13 TG repeats), and a row that stands for one is read by its
+               entry, because the rules above misread it: the entry's inheritance (recessive) replaces the
+               gene's, the frequency rule is not applied, and the ACMG rule is not looked at.
+               One copy and no other P/LP variant in the gene: tier carrier, for every entry (it matters for
+               children when the partner carries a pathogenic variant of the gene). Both copies, or
+               another P/LP variant in the gene in trans or with phase unknown: tier look, never act: a genotype
+               that can have an effect, usually a mild one, not the genotype of the classic disease. The other
+               variant's row follows: it is read as one of a pair even where the gene also has dominant
+               conditions, and a pair in trans with a listed allele is tier look (two alleles that are not on
+               the list keep tier act). In cis: tier carrier.
+               Rows carry `mild_allele` (the entry the row stands for), `mild_case` (one_copy | two_copies |
+               with_another | with_mild, one per gene) and, on the gene's other P/LP rows, `mild_partner`.
+               An allele that the caller spells in several records (TG13-5T: two one-base insertions, each
+               "conflicting" in ClinVar) is one row: the last record of the form stands for it and shows the
+               ClinVar record of the allele itself; the others are left out, or kept with a reason when they
+               have a copy that the allele does not explain. An entry whose own ClinVar record is no longer P/LP
+               is not applied and is named in the run's details (`mild.inactive`): the list says how a
+               pathogenic allele is to be read, it does not make one. How the forms were checked against reads
+               is in the docstring of `mild.py`. Not measured on a carrier: no local sample has a listed allele,
+               so the rule was checked on synthetic rows only.
   chrM         left out. Mitochondrial DNA has many copies and is inherited from the mother only, so
                the zygosity and inheritance rules above do not apply: `genomemo mito run` reads ClinVar
                on chrM by share of reads (tables `mito`, `mito_variants`).
@@ -150,12 +174,15 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     reasons: list[str] = []
     moi_source = "condition" if row["moi_condition"] else "gene"
     moi = set(row["moi_condition"] or row["moi_set"] or [])
+    mild = row.get("mild")  # the entry of panels/mild_alleles.yaml this row stands for (`_mild_alleles`), or None
+    if mild is not None:
+        moi_source, moi = "mild_allele_list", {mild.inheritance}
     af = _af(row)
     # `copies`: how many copies of this position the sample has (1 on a man's chrX and chrY).
     copies = row.get("copies", 2)
     conflict = copy_conflict(copies, row["zygosity"])
     trusted = _trusted(row)
-    two_copies = row["zygosity"] in ("hom", "hemi")
+    two_copies = row["zygosity"] in ("hom", "hemi") if mild is None else row["mild_copies"] >= 2
     multi_het = not two_copies and n_plp_in_gene >= 2
     phase = row.get("phase") if multi_het else None  # in_trans | in_cis | unknown, set by `_phase_pairs`
     over = row.get("over_deletion") if row["zygosity"] == "hemi" else None  # (deletion name, its kind)
@@ -163,7 +190,9 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     if row["is_plp"]:
         if not moi:
             pattern = "unknown_inheritance"
-        elif moi <= RECESSIVE:
+        elif moi <= RECESSIVE or (moi & RECESSIVE and multi_het and row.get("mild_partner")):
+            # the second case: the gene also has dominant conditions, but its other P/LP allele is a listed mild
+            # allele, which is recessive, so the two are read as a pair
             pattern = "biallelic" if two_copies else ("two_variants_phase_unknown" if multi_het else "carrier")
             pattern = {"in_trans": "two_variants_in_trans", "in_cis": "two_variants_in_cis"}.get(phase or "", pattern)
         elif moi & RECESSIVE:
@@ -182,10 +211,11 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     recessive_pattern = pattern in ("carrier", "biallelic", "two_variants_phase_unknown", "two_variants_in_trans",
                                     "two_variants_in_cis", "over_alpha0_deletion", "over_alpha_plus_deletion")
     common_cutoff = COMMON_AF_RECESSIVE if recessive_pattern else COMMON_AF
-    common = af is not None and af > common_cutoff
+    # a listed mild allele was classified by people who knew its frequency
+    common = mild is None and af is not None and af > common_cutoff
 
     acmg_met = False
-    if row["is_plp"] and row["in_acmg_sf"]:
+    if row["is_plp"] and row["in_acmg_sf"] and mild is None:
         rules = set(row["acmg_rules"] or [])
         biallelic = two_copies or (multi_het and phase != "in_cis")
         if "any" in rules:
@@ -226,6 +256,17 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     elif acmg_met:
         tier = "act"
         reasons.append("meets the ACMG SF v3.3 reporting rule for this gene")
+    elif mild is not None and pattern in ("carrier", "two_variants_in_cis"):
+        tier = "carrier"
+    elif mild is not None:
+        tier = "look"
+        reasons.append({
+            "two_copies": "both copies carry it: a genotype that can have an effect, usually a mild one, not the "
+                          "genotype of the classic disease",
+            "with_mild": "two different listed mild alleles in the gene; whether they sit on different copies "
+                         "decides what they mean together",
+        }.get(row.get("mild_case") or "", "together with another P/LP variant of the gene: on different copies "
+              "this is a genotype that can have an effect, usually a mild one, not the genotype of the classic disease"))
     elif pattern == "carrier":
         tier = "carrier"
     elif pattern == "over_alpha0_deletion":
@@ -240,7 +281,8 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         tier = "act"
         reasons.append("both copies carry the variant in a recessive gene")
     elif pattern == "two_variants_in_trans":
-        tier = "act"
+        # in trans with a listed mild allele (and with nothing else): not the genotype of the classic disease
+        tier = "look" if row.get("phase_partner_mild") else "act"
     elif pattern == "two_variants_in_cis":
         tier = "carrier"
     elif pattern == "two_variants_phase_unknown":
@@ -265,6 +307,20 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     else:
         tier = "look"
         reasons.append("no curated inheritance mode for this gene")
+
+    if mild is not None:
+        reasons.insert(0, f"listed mild allele ({mild.name}): pathogenic, with a mild effect that not everyone with "
+                          "the genotype shows; read by its entry in panels/mild_alleles.yaml, not by the frequency "
+                          "rule or the gene's other inheritance modes")
+        if row.get("mild_spelled"):
+            reasons.append(f"the caller writes this allele as {row['mild_spelled']}; the ClinVar fields shown are "
+                           "those of the allele's own record")
+    elif row.get("mild_partner"):
+        reasons.append(f"the other P/LP variant of the gene is a listed mild allele ({row['mild_partner_name']}): "
+                       "together they are not read as the genotype of the classic disease")
+    if row.get("mild_part_of"):
+        reasons.append(f"one copy of this record is part of the listed mild allele {row['mild_part_of'][0]}, which "
+                       f"is read at {row['mild_part_of'][1]}")
 
     doubt = placement_doubt(row)
     if doubt and tier in ("act", "look", "carrier"):
@@ -309,6 +365,9 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         "phase_hint": hinted,
         "phase_partner": row.get("phase_partner") if phase in ("in_trans", "in_cis") or hinted else None,
         "phase_source": row.get("phase_source") if phase in ("in_trans", "in_cis") or hinted else None,
+        "mild_allele": mild.id if mild is not None else None,
+        "mild_case": row.get("mild_case"),
+        "mild_partner": row.get("mild_partner"),
         "pattern": pattern,
         "tier": tier,
         "reasons": reasons,
@@ -350,6 +409,67 @@ def placement_doubt(row: dict[str, Any]) -> str | None:
     return None
 
 
+def _mild_alleles(con, sample: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Read the listed mild alleles (rule: module docstring, "mild alleles"). Marks the row that stands for each
+    carried allele (`mild`, `mild_copies`), takes out the records that only help to spell it, and gives the P/LP
+    rows of such a gene their `mild_case` (the others also `mild_partner`). Returns the run's details."""
+    from . import mild
+
+    try:
+        panel = mild.load_panel(lang="zh")
+    except (OSError, mild.PanelError) as e:
+        return {"assessed": False, "reason": str(e)}
+    live = mild.active(mild.clinvar_records(con, panel), panel)
+    details: dict[str, Any] = {
+        "assessed": True, "panel_version": panel.version, "n_entries": len(panel.alleles),
+        "inactive": sorted(a.id for a in panel.alleles if a.id not in live),
+        "matched": [], "form_without_row": [], "merged_records": 0,
+    }  # fmt: skip
+    by_key = {(r["chrom"], r["pos"], r["ref"], r["alt"]): r for r in rows}
+    merged: set[int] = set()
+    for m in mild.match(panel, mild.carried(con, sample, panel)):
+        entry, row = m.allele, by_key.get(m.standing)
+        if entry.id not in live:
+            continue
+        if row is None or row["gene"] != entry.gene:
+            details["form_without_row"].append(entry.id)  # ClinVar no longer lists the record: nothing to stand on
+            continue
+        own = live[entry.id]
+        if row["variation_id"] != own["variation_id"]:
+            # the caller's spelling is another ClinVar record than the allele's own: the row stands for the allele
+            row.update({k: own[k] for k in ("variation_id", "rsid", "sig", "stars", "clnsig", "clnsigconf",
+                                            "review_status", "conditions")})  # fmt: skip
+            row["mild_spelled"] = " + ".join(f"{c}:{pos} {ref}>{alt}" for c, pos, ref, alt in (*m.helpers, m.standing))
+        row["is_plp"], row["conflicting_with_plp"] = True, False
+        row["mild"], row["mild_copies"] = entry, m.copies
+        for key in m.helpers:
+            helper = by_key.get(key)
+            if helper is None:
+                continue
+            if (2 if helper["zygosity"] in ("hom", "hemi") else 1) <= m.copies:
+                merged.add(id(helper))
+            else:  # one of its copies is not part of the allele: it stays, and says so
+                helper["mild_part_of"] = (entry.name, f"{m.standing[0]}:{m.standing[1]} {m.standing[2]}>{m.standing[3]}")
+        details["matched"].append(entry.id)
+    if merged:
+        rows[:] = [r for r in rows if id(r) not in merged]
+        details["merged_records"] = len(merged)
+    by_gene: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        if r.get("mild") is not None:
+            by_gene.setdefault(r["gene"], []).append(r)
+    for gene, listed in by_gene.items():
+        listed.sort(key=lambda r: -r["mild_copies"])
+        others = [r for r in rows if r["gene"] == gene and r["is_plp"] and r.get("mild") is None]
+        case = mild.gene_case([r["mild_copies"] for r in listed], len(others))
+        for r in listed:
+            r["mild_case"] = case
+        for r in others:
+            r["mild_case"], r["mild_partner"] = case, listed[0]["mild"].id
+            r["mild_partner_name"] = listed[0]["mild"].name
+    return details
+
+
 def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
     """For each heterozygous P/LP allele that shares its gene with another one, say whether the two are on
     different copies (rule: module docstring, "phase"). Sets `phase` in_trans | in_cis | unknown, with
@@ -368,10 +488,12 @@ def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
             partners = [o for o in group if o is not r]
             rel = [phasing.relation(r, o) for o in partners]
             # a partner counts as the second hit only when it would itself stand: a sound call of an allele
-            # that is neither unreviewed nor too common for a recessive disease
+            # that is neither unreviewed nor too common for a recessive disease (a listed mild allele is common
+            # and stands; a partner that is not on the list is preferred, so that such a pair keeps its reading)
             solid = [o.get("stars", 0) and _trusted(o) and placement_doubt(o) is None
-                     and not ((_af(o) or 0) > COMMON_AF_RECESSIVE) for o in partners]  # fmt: skip
-            trans = [o for o, how, ok in zip(partners, rel, solid) if how == "trans" and ok]
+                     and (o.get("mild") is not None or not ((_af(o) or 0) > COMMON_AF_RECESSIVE)) for o in partners]  # fmt: skip
+            trans = sorted((o for o, how, ok in zip(partners, rel, solid) if how == "trans" and ok),
+                           key=lambda o: o.get("mild") is not None)  # fmt: skip
             if trans:
                 chosen, r["phase"] = trans[0], "in_trans"
             elif all(how == "cis" for how in rel):
@@ -380,7 +502,8 @@ def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
                 # no answer that can be relied on; keep what the reads suggest as a hint, with the same rules
                 r["phase"] = "unknown"
                 weak = [phasing.hint(r, o) or how for o, how in zip(partners, rel)]
-                maybe = [o for o, how, ok in zip(partners, weak, solid) if how == "trans" and ok]
+                maybe = sorted((o for o, how, ok in zip(partners, weak, solid) if how == "trans" and ok),
+                               key=lambda o: o.get("mild") is not None)  # fmt: skip
                 if maybe:
                     chosen, r["phase_hint"] = maybe[0], "trans"
                 elif all(how == "cis" for how in weak):
@@ -388,6 +511,7 @@ def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
                 else:
                     continue
             r["phase_partner"] = f"{chosen['chrom']}:{chosen['pos']} {chosen['ref']}>{chosen['alt']}"
+            r["phase_partner_mild"] = chosen.get("mild") is not None
             r["phase_source"] = phasing.source_text(r, chosen)
 
 
@@ -416,13 +540,11 @@ def _alpha_globin(con, sample: str, rows: list[dict[str, Any]]) -> None:
             r["deletion_hint"] = hint["genotype"]
 
 
-def run_screen(sample: str) -> dict[str, Any]:
-    con = db.connect()
-    rows = _candidates(con, sample)
-    sex = sample_sex(sample)
-    for r in rows:
-        r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
+def _findings(con, sample: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The candidate rows (each with its `copies`) through the pre-passes and the classification, in the order
+    the rules need; returns the findings and the details of the mild-allele pass."""
     _alpha_globin(con, sample, rows)
+    mild_details = _mild_alleles(con, sample, rows)  # before the pairs: it decides which rows are P/LP alleles
     _phase_pairs(con, sample, rows)
     per_gene: dict[str, int] = {}
     for r in rows:
@@ -430,10 +552,21 @@ def run_screen(sample: str) -> dict[str, Any]:
             per_gene[r["gene"]] = per_gene.get(r["gene"], 0) + 1
     findings = [_classify(r, per_gene.get(r["gene"], 0)) for r in rows]
     findings.sort(key=lambda f: (TIER_ORDER.index(f["tier"]), -(f["stars"] or 0), f["gene"] or ""))
+    return findings, mild_details
+
+
+def run_screen(sample: str) -> dict[str, Any]:
+    con = db.connect()
+    rows = _candidates(con, sample)
+    sex = sample_sex(sample)
+    for r in rows:
+        r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
+    findings, mild_details = _findings(con, sample, rows)
     out_dir = staging.stage(LAKE / "findings" / f"sample={sample}")
     schema_hint = {"af_gnomad": pa.float64(), "af_gnomad_eas": pa.float64(), "af_wbbc": pa.float64(),
                    "af_max": pa.float64(), "phase": pa.string(), "phase_partner": pa.string(),
-                   "phase_source": pa.string(), "phase_hint": pa.string()}
+                   "phase_source": pa.string(), "phase_hint": pa.string(), "mild_allele": pa.string(),
+                   "mild_case": pa.string(), "mild_partner": pa.string()}
     table = pa.Table.from_pylist(findings) if findings else pa.table({"tier": pa.array([], pa.string())})
     for name, typ in schema_hint.items():
         if name in table.column_names and table.schema.field(name).type == pa.null():
@@ -445,6 +578,7 @@ def run_screen(sample: str) -> dict[str, Any]:
     con.close()
     db.record_source(
         f"findings_{sample}", "analysis", version=f"screen v1 on ClinVar {clinvar_version}", source=None,
-        n_rows=len(findings), details={"by_tier": by_tier, "min_gq": MIN_GQ, "min_dp": MIN_DP, "common_af": COMMON_AF},
+        n_rows=len(findings), details={"by_tier": by_tier, "min_gq": MIN_GQ, "min_dp": MIN_DP, "common_af": COMMON_AF,
+                                       "mild": mild_details},
     )  # fmt: skip
     return {"sample": sample, "n_findings": len(findings), "by_tier": by_tier}

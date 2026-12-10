@@ -98,7 +98,34 @@ export interface Finding {
   pattern?: string | null;
   tier: Tier | string;
   reasons?: string[] | null;
+  /** The entry of panels/mild_alleles.yaml this row stands for (a listed mild pathogenic allele). */
+  mild_allele?: string | null;
+  /** one_copy | two_copies | with_another | with_mild: the gene's case, on every row that takes part. */
+  mild_case?: string | null;
+  /** On the gene's other P/LP rows: the listed allele beside them. */
+  mild_partner?: string | null;
+  /** What the list says about the allele and this genotype, in the page's language. */
+  mild?: MildWording | null;
   [key: string]: unknown;
+}
+
+/** The wording of a listed mild allele (`genomemo.mild.wording`); the text fields carry `[[key|text]]` marks. */
+export interface MildWording {
+  id: string;
+  gene: string;
+  name: string;
+  hgvs: string;
+  case: string;
+  condition: string;
+  what: string;
+  frequency: string;
+  meaning: string;
+  todo: string;
+  evidence: string;
+  in_repeat: boolean;
+  caveat: string | null;
+  sources: { pmid: number; read: "full_text" | "abstract" }[];
+  label: string;
 }
 
 /** One row of `candidates`: a rare predicted-damaging variant ClinVar does not classify (a lead). */

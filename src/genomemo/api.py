@@ -142,6 +142,13 @@ def findings(sample: str, tier: str | None = None) -> dict[str, Any]:
         SELECT * FROM findings WHERE sample = $sample {where}
         ORDER BY list_position(['act','look','carrier','info','review','check','weak'], tier), stars DESC, gene""",
         {"sample": sample, **({"tier": tier} if tier else {})})
+    if any(r.get("mild_allele") or r.get("mild_partner") for r in rows):
+        from . import mild
+
+        every = rows if not tier else _rows(con, "SELECT gene, mild_allele FROM findings WHERE sample = $sample "
+                                                 "AND mild_allele IS NOT NULL", {"sample": sample})  # fmt: skip
+        for r in rows:  # what the list says about a listed mild allele, in the request's language
+            r["mild"] = mild.row_wording(r, every)
     return _clean({"rows": rows, "available": True})
 
 

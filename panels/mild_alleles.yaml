@@ -1,0 +1,289 @@
+# Known mild alleles: pathogenic variants that are common, give a mild condition, and do not affect everyone
+# who has the genotype. The general rules of the clinical screen misread them, so each is read by its own entry.
+#
+# Sample-independent and holds no genotype. Loader and checks: src/genomemo/mild.py (`load_panel`); the rule the
+# clinical screen applies is in the docstring of src/genomemo/screen.py ("mild alleles"). The English text is in
+# panels/en/mild_alleles.yaml.
+#
+# Why a list
+#   The screen calls a ClinVar P/LP allele above 5% (1% outside a recessive pattern) "too common for a variant
+#   that usually causes disease", and reads one P/LP copy in a recessive gene as plain carrier status and two as
+#   the genotype of the disease. Both are wrong for a hypomorphic allele that an expert panel or a professional
+#   standard has classified knowing its frequency. ClinVar's own "low penetrance" label marks none of them.
+#
+# What may be added
+#   An allele whose mild, incompletely penetrant effect is stated by an expert panel's classification or a
+#   professional society's standard, with the paper read (how much of it is noted under `sources`). Nothing is
+#   added from memory, and no entry is chosen by what a sample carries.
+#
+# Fields
+#   id            stable key; stored in `findings.mild_allele`
+#   gene, name    HGNC symbol; the name the page shows
+#   hgvs          ClinVar's name of the allele (checked against ClinVar by variation id, 2026-12-10)
+#   clinvar       ClinVar variation id of that record
+#   inheritance   AR: the mode the source states for this allele, used instead of the gene's (GJB2 also has
+#                 dominant conditions, caused by other variants)
+#   in_repeat     true when the allele lies inside a short repeat, where a caller can write one sequence in
+#                 more than one way and the forms below were checked on one caller: 比较确定 at most
+#   evidence      strong | moderate | limited, as defined in panels/traits.yaml
+#   forms         the ways a VCF writes the allele. A form is a list of records (GRCh38, normalised as in `calls`)
+#                 that must all be carried; the last record of a form is the row that stands for the allele.
+#                 `seen` says how the form was checked.
+#   condition, what, frequency, one_copy, two_copies, with_another, todo
+#                 reader-facing text (Chinese here, English in panels/en/). `what` is said first in every case;
+#                 then one of `one_copy` (one copy, nothing else in the gene), `two_copies` (both copies), or
+#                 `with_another` (another P/LP variant in the gene, on the other copy or with phase unknown).
+#   sources       pmid, how much was read (full_text | abstract), and what it is used for
+#
+# How the CFTR forms were checked (2026-12-10; scripts and tables in data/results/mild_alleles/, not in git)
+#   The three 5T alleles differ from the reference inside one short repeat, chr7:117,548,607-117,548,635,
+#   (TG)11 followed by T7 on GRCh38, and a caller can write the same sequence in more than one way. In the
+#   public DRAGEN 4.2.7 calls of the 1000 Genomes people (the cohort-wide file of 3,202 genomes), read against
+#   the reads of the same people (reads that span the whole repeat, counted by its TG and T numbers):
+#     TG12-5T is written as the single base change chr7:117548630 T>G (ClinVar's own record);
+#     TG13-5T as two one-base insertions, chr7:117548629 T>TG and chr7:117548630 T>TG, which ClinVar lists
+#     as "conflicting" each, while its own record of the allele is chr7:117548630 T>GTG;
+#     TG11-5T as the deletion chr7:117548628 GTT>G (ClinVar's own record).
+#   The counts of that check are in the docstring of src/genomemo/mild.py: quote them from there.
+#   One caller only. Another caller may write the same sequence in another way; then no entry matches and
+#   nothing is said, which is not a statement that the allele is absent.
+
+schema: 1
+version: "2026.12.10"
+
+alleles:
+  - id: gjb2_v37i
+    gene: GJB2
+    name: "p.Val37Ile"
+    hgvs: "NM_004004.6(GJB2):c.109G>A (p.Val37Ile)"
+    clinvar: 17023
+    inheritance: AR
+    evidence: strong
+    forms:
+      - records: [{chrom: chr13, pos: 20189473, ref: C, alt: T}]
+        seen: "a single base change; ClinVar's own record"
+    condition: "听力损失"
+    what: >-
+      GJB2 的 p.Val37Ile 是一个轻型的致病变异。ClinGen 的听力损失专家组在 2019 年认定它会引起隐性遗传的听力损失，
+      但比这个基因的其他致病变异轻得多，而且带着发病基因型的人并不都会出现听力损失（[[penetrance|外显]]不完全）。
+    frequency: >-
+      它在东亚人里很常见：gnomAD v4.1 的东亚人群里频率是 4.5%，大约每 11 人里有 1 人带着它。
+    one_copy: >-
+      你带一份。带一份不会引起听力损失，你是这个变异的[[carrier|携带者]]。对孩子：只有伴侣的 GJB2
+      也带有致病变异时才有关系，那时每个孩子有四分之一的可能同时得到两个变异；这样的孩子通常是轻到中度的听力损失，
+      有的出生时听力筛查正常、之后才慢慢出现，也有的一直正常。
+    two_copies: >-
+      你的两份 GJB2 都带有它。这是一种会引起听力损失的基因型：在专家组的数据里，听力损失患者带这种基因型的可能是普通人群的约
+      20 倍（比值比 20；亚洲人里是 12）。但它通常较轻：专家组收集到的 472 例这类基因型的病例（p.Val37Ile 或
+      p.Met34Thr）里，84% 是轻到中度，96% 以上是双耳；听力下降得慢，大约每年 1 分贝。也有 3
+      位两份都带有它的亚洲人经听力检查确认正常（年龄最大的 30 岁）。发病的比例没有可靠的数字，专家组引用的一项估计是到成年早期约 17%。
+    with_another: >-
+      你的 GJB2 里还有另一个被报告为致病的变异。如果两个变异分别在两份拷贝上，这是一种会引起听力损失的基因型，
+      通常是轻到中度；专家组的数据提示，这种组合比两份都是 p.Val37Ile 更容易出现听力损失。
+      如果它们在同一份拷贝上，你只是携带者。
+    todo: >-
+      如果没有做过听力检查，可以做一次纯音测听；结果正常也不奇怪。有生育计划时，把这一条告诉医生或遗传咨询师。
+      这不是临床检测，需要时请临床实验室确认。
+    sources:
+      - pmid: 31160754
+        read: full_text
+        what: "ClinGen Hearing Loss Expert Panel: pathogenic for autosomal recessive hearing loss with variable expressivity and incomplete penetrance; odds ratios; 472 biallelic cases (84% mild to moderate, over 96% bilateral); three homozygotes with a normal hearing test; about 1 dB a year and a penetrance of 17% by young adulthood, both quoted there from other studies (the second is PMID 24654934, not read)"
+      - pmid: 27308839
+        read: abstract
+        what: "newborn screening in Taiwan: children with p.V37I/p.V37I or p.V37I/c.235delC, many of whom passed the hearing screening at birth, lost hearing slowly"
+
+  - id: gjb2_m34t
+    gene: GJB2
+    name: "p.Met34Thr"
+    hgvs: "NM_004004.6(GJB2):c.101T>C (p.Met34Thr)"
+    clinvar: 17000
+    inheritance: AR
+    evidence: strong
+    forms:
+      - records: [{chrom: chr13, pos: 20189481, ref: A, alt: G}]
+        seen: "a single base change; ClinVar's own record"
+    condition: "听力损失"
+    what: >-
+      GJB2 的 p.Met34Thr 是一个轻型的致病变异。ClinGen 的听力损失专家组在 2019 年认定它会引起隐性遗传的听力损失，
+      但通常较轻，而且带着发病基因型的人并不都会出现听力损失（[[penetrance|外显]]不完全）。
+    frequency: >-
+      它主要见于欧洲人群（gnomAD v4.1 全部人群里频率是 1.2%），在东亚人里很少见。
+    one_copy: >-
+      你带一份。带一份不会引起听力损失，你是这个变异的[[carrier|携带者]]。对孩子：只有伴侣的 GJB2
+      也带有致病变异时才有关系，那时每个孩子有四分之一的可能同时得到两个变异；这样的孩子通常是轻到中度的听力损失，
+      也有的听力一直正常。
+    two_copies: >-
+      你的两份 GJB2 都带有它。这是一种会引起听力损失的基因型：在专家组的数据里，听力损失患者带这种基因型的可能是普通人群的约
+      16 倍（比值比 16；欧洲人里是 9.8）。但它通常较轻：专家组收集到的 472 例这类基因型的病例（p.Val37Ile 或
+      p.Met34Thr）里，84% 是轻到中度，96% 以上是双耳。专家组还记录了 2 位带着 p.Met34Thr
+      和另一个致病变异的人，听力检查确认正常。发病的比例没有可靠的数字。
+    with_another: >-
+      你的 GJB2 里还有另一个被报告为致病的变异。如果两个变异分别在两份拷贝上，这是一种会引起听力损失的基因型，
+      通常是轻到中度；专家组的数据提示，这种组合比两份都是 p.Met34Thr 更容易出现听力损失。
+      如果它们在同一份拷贝上，你只是携带者。
+    todo: >-
+      如果没有做过听力检查，可以做一次纯音测听；结果正常也不奇怪。有生育计划时，把这一条告诉医生或遗传咨询师。
+      这不是临床检测，需要时请临床实验室确认。
+    sources:
+      - pmid: 31160754
+        read: full_text
+        what: "ClinGen Hearing Loss Expert Panel: pathogenic for autosomal recessive hearing loss with variable expressivity and incomplete penetrance; odds ratios; 472 biallelic cases (84% mild to moderate, over 96% bilateral); two compound heterozygotes with a normal hearing test"
+
+  - id: cftr_tg12_5t
+    gene: CFTR
+    name: "TG12-5T"
+    hgvs: "NM_000492.4(CFTR):c.1210-11T>G"
+    clinvar: 178713
+    inheritance: AR
+    in_repeat: true
+    evidence: strong
+    forms:
+      - records: [{chrom: chr7, pos: 117548630, ref: T, alt: G}]
+        seen: "DRAGEN 4.2.7 against the reads of the same people (counts in mild.py); ClinVar's own record"
+    condition: "CFTR 相关疾病"
+    what: >-
+      CFTR 基因的第 9 内含子（旧称第 8 内含子）里有一串连续的 T，多数人是 7 个或 9 个。只有 5 个时（称为 5T），
+      一部分 CFTR 的信使 RNA 会被剪接错，正常的蛋白变少；少多少，取决于它前面那段 TG 重复的次数（11、12 或 13 次）。
+      5T 是轻型变异，不是典型的囊性纤维化致病变异。你带的是 TG12-5T，是影响较明显的两种之一。
+    frequency: >-
+      5T 很常见：ACMG 2020 年的技术标准说大约每 10 人里有 1 人带着。在 1000 Genomes 父母不在其中的 512 位东亚人里，
+      21 人带 TG12-5T，8 人带 TG13-5T，没有人带 TG11-5T（按公开的 DRAGEN 检出结果数的）。
+    one_copy: >-
+      你带一份，另一份 CFTR 上没有发现致病变异：这不会引起疾病。ACMG 的技术标准也不把单独的 5T
+      当作携带者筛查的结果（只在查到 R117H 时才要求报告它）。对孩子：只有伴侣带有会引起囊性纤维化的 CFTR
+      变异时才有关系，那时每个孩子有四分之一的可能同时得到两者。
+      这样的孩子比典型的囊性纤维化轻得多：在一项 548,300 人的研究转述的较早数据里，约 6%
+      后来被诊断为囊性纤维化，男性里 75%–85% 有先天性输精管缺如（不育）或较轻的 CFTR 相关表现；也有人一直没有症状。
+    two_copies: >-
+      你的两份 CFTR 都是 TG12-5T。在一项 548,300 人的研究里，带两份 TG12-5T 的人没有一位出现在因怀疑 CFTR
+      相关疾病而检测的人群中，作者认为这样的人很少有症状（参加者 78.3% 是女性）。另一方面，在 109
+      位中国先天性输精管缺如的男性患者里，72 人带有 5T，共 97 条，几乎都是 TG12 或 TG13。
+      所以对男性，它可能与不育有关；它不是典型的囊性纤维化的基因型。
+    with_another: >-
+      你的 CFTR 里还有另一个被报告为致病的变异。如果它和 TG12-5T
+      分别在两份拷贝上，这是一种可能有影响的基因型，但比典型的囊性纤维化轻，往往只累及一个器官：男性可能有先天性输精管缺如（不育），
+      也可能是慢性的鼻窦或肺部问题，少数是不典型的囊性纤维化；也可能没有症状。在一项 548,300
+      人的研究里，这种组合在「因怀疑患病而检测」的人群中更常见，比值比是 29.0，而两个典型致病变异是 581.7；
+      它转述的较早数据是，带这种组合的男性里 75%–85% 有输精管缺如或较轻的 CFTR 相关表现，孩子里约 6%
+      后来被诊断为囊性纤维化。
+      如果两个变异在同一份拷贝上，你只是携带者。如果另一个变异是 R117H，含义取决于它和 5T
+      是否在同一份拷贝上，需要临床检测确认。
+    todo: >-
+      这不是临床检测。如果你是男性并且有生育方面的问题，或者有反复的胰腺炎、鼻窦或肺部感染，把这一条告诉医生；
+      确认需要临床实验室专门检测这一段（T 的个数和 TG 的次数）。有生育计划时也可以告诉遗传咨询师。
+    sources:
+      - pmid: 32404922
+        read: full_text
+        what: "ACMG technical standard for CFTR variant testing: 5T with 12 or 13 TG repeats confers risk for CAVD and rarely for nonclassic CF when paired with a CF-causing variant; one in ten people carries 5T; polyT is reported in carrier screening when R117H is detected"
+      - pmid: 34196078
+        read: full_text
+        what: "548,300 people sequenced: enrichment of each TG-5T genotype among people tested for suspected disease (odds ratios), homozygotes, the spectrum of symptoms, share of women; the shares of men with symptoms and of children later diagnosed are figures it quotes from earlier studies (Groman 2004, Sun 2006, Salinas 2016; the last two not read)"
+      - pmid: 14685937
+        read: abstract
+        what: "with a severe variant on the other copy, 5T with 12 or 13 TG repeats is far more often symptomatic than with 11 (odds ratio 34.0)"
+      - pmid: 22842702
+        read: abstract
+        what: "109 Chinese men with congenital bilateral absence of the vas deferens: 72 with 5T, 97 alleles, nearly all with 12 or 13 TG repeats"
+
+  - id: cftr_tg13_5t
+    gene: CFTR
+    name: "TG13-5T"
+    hgvs: "NM_000492.4(CFTR):c.1210-11delinsGTG"
+    clinvar: 818605
+    inheritance: AR
+    in_repeat: true
+    evidence: strong
+    forms:
+      - records: [{chrom: chr7, pos: 117548629, ref: T, alt: TG}, {chrom: chr7, pos: 117548630, ref: T, alt: TG}]
+        seen: "DRAGEN 4.2.7 against the reads of the same people (counts in mild.py)"
+      - records: [{chrom: chr7, pos: 117548630, ref: T, alt: GTG}]
+        seen: "ClinVar's own record; the same sequence by construction, not seen in the DRAGEN calls"
+    condition: "CFTR 相关疾病"
+    what: >-
+      CFTR 基因的第 9 内含子（旧称第 8 内含子）里有一串连续的 T，多数人是 7 个或 9 个。只有 5 个时（称为 5T），
+      一部分 CFTR 的信使 RNA 会被剪接错，正常的蛋白变少；少多少，取决于它前面那段 TG 重复的次数（11、12 或 13 次）。
+      5T 是轻型变异，不是典型的囊性纤维化致病变异。你带的是 TG13-5T，是三种里影响最明显的一种。
+    frequency: >-
+      5T 很常见：ACMG 2020 年的技术标准说大约每 10 人里有 1 人带着。在 1000 Genomes 父母不在其中的 512 位东亚人里，
+      21 人带 TG12-5T，8 人带 TG13-5T，没有人带 TG11-5T（按公开的 DRAGEN 检出结果数的）。
+    one_copy: >-
+      你带一份，另一份 CFTR 上没有发现致病变异：这不会引起疾病。ACMG 的技术标准也不把单独的 5T
+      当作携带者筛查的结果（只在查到 R117H 时才要求报告它）。对孩子：只有伴侣带有会引起囊性纤维化的 CFTR
+      变异时才有关系，那时每个孩子有四分之一的可能同时得到两者。
+      这样的孩子通常比典型的囊性纤维化轻，但 TG13-5T 是三种里影响最明显的：在一项 548,300
+      人的研究转述的较早数据里，约 38% 后来被诊断为囊性纤维化，男性里 95%
+      以上有先天性输精管缺如（不育）或较轻的 CFTR 相关表现。
+    two_copies: >-
+      你的两份 CFTR 都是 TG13-5T。在一项 548,300 人的研究里只有 3 位这样的人，他们在「因怀疑 CFTR
+      相关疾病而检测」的人群中出现的机会，与带两个典型致病变异的人相近（比值比 255.7 对 581.7）。人数太少，只能当作提示；
+      请把这一条告诉医生。
+    with_another: >-
+      你的 CFTR 里还有另一个被报告为致病的变异。如果它和 TG13-5T
+      分别在两份拷贝上，这是一种可能有影响的基因型，通常比典型的囊性纤维化轻，往往只累及一个器官：男性多数有先天性输精管缺如（不育），
+      也可能是慢性的鼻窦或肺部问题，或者不典型的囊性纤维化。在一项 548,300
+      人的研究里，这种组合在「因怀疑患病而检测」的人群中更常见，比值比是 78.8，而两个典型致病变异是 581.7；
+      它转述的较早数据是，带这种组合的男性里 95% 以上有输精管缺如或较轻的 CFTR 相关表现，孩子里约 38%
+      后来被诊断为囊性纤维化。
+      如果两个变异在同一份拷贝上，你只是携带者。如果另一个变异是 R117H，含义取决于它和 5T
+      是否在同一份拷贝上，需要临床检测确认。
+    todo: >-
+      这不是临床检测。如果你是男性并且有生育方面的问题，或者有反复的胰腺炎、鼻窦或肺部感染，把这一条告诉医生；
+      确认需要临床实验室专门检测这一段（T 的个数和 TG 的次数）。有生育计划时也可以告诉遗传咨询师。
+    sources:
+      - pmid: 32404922
+        read: full_text
+        what: "ACMG technical standard for CFTR variant testing: 5T with 12 or 13 TG repeats confers risk for CAVD and rarely for nonclassic CF when paired with a CF-causing variant; one in ten people carries 5T; polyT is reported in carrier screening when R117H is detected"
+      - pmid: 34196078
+        read: full_text
+        what: "548,300 people sequenced: enrichment of each TG-5T genotype among people tested for suspected disease (odds ratios); three TG13-5T homozygotes; the shares of men with symptoms and of children later diagnosed are figures it quotes from earlier studies (Groman 2004, Sun 2006, Salinas 2016; the last two not read)"
+      - pmid: 14685937
+        read: abstract
+        what: "with a severe variant on the other copy, 5T with 12 or 13 TG repeats is far more often symptomatic than with 11 (odds ratio 34.0)"
+
+  - id: cftr_tg11_5t
+    gene: CFTR
+    name: "TG11-5T"
+    hgvs: "NM_000492.3(CFTR):c.1210-12T[5]"
+    clinvar: 242535
+    inheritance: AR
+    in_repeat: true
+    evidence: strong
+    forms:
+      - records: [{chrom: chr7, pos: 117548628, ref: GTT, alt: G}]
+        seen: "DRAGEN 4.2.7 against the reads of the same people (counts in mild.py); ClinVar's own record"
+    condition: "CFTR 相关疾病"
+    what: >-
+      CFTR 基因的第 9 内含子（旧称第 8 内含子）里有一串连续的 T，多数人是 7 个或 9 个。只有 5 个时（称为 5T），
+      一部分 CFTR 的信使 RNA 会被剪接错，正常的蛋白变少；少多少，取决于它前面那段 TG 重复的次数（11、12 或 13 次）。
+      5T 是轻型变异，不是典型的囊性纤维化致病变异。你带的是 TG11-5T，是三种里影响最小、也最常见的一种。
+    frequency: >-
+      5T 很常见：ACMG 2020 年的技术标准说大约每 10 人里有 1 人带着。在 1000 Genomes 父母不在其中的 525 位欧洲人里，
+      30 人带 TG11-5T，15 人带 TG12-5T；512 位东亚人里没有人带 TG11-5T（按公开的 DRAGEN 检出结果数的）。
+    one_copy: >-
+      你带一份，另一份 CFTR 上没有发现致病变异：这不会引起疾病。ACMG 的技术标准也不把单独的 5T
+      当作携带者筛查的结果（只在查到 R117H 时才要求报告它）。对孩子：只有伴侣带有会引起囊性纤维化的 CFTR
+      变异时才有关系，那时每个孩子有四分之一的可能同时得到两者。
+      这样的孩子在一项随访研究里没有人被诊断为囊性纤维化。对男性的输精管缺如，两个来源说法不一：ACMG
+      的技术标准说这种搭配很少增加风险，而一项 548,300 人的研究转述的较早数据是，35%–55%
+      的男性有输精管缺如或较轻的 CFTR 相关表现，女性约 5%。
+    two_copies: >-
+      你的两份 CFTR 都是 TG11-5T。在一项 548,300 人的研究里，带两份 TG11-5T 的人没有一位出现在因怀疑 CFTR
+      相关疾病而检测的人群中，作者认为这样的人很少有症状。
+    with_another: >-
+      你的 CFTR 里还有另一个被报告为致病的变异。如果它和 TG11-5T 分别在两份拷贝上，这是三种 5T
+      里影响最小的一种组合。在一项 548,300 人的研究里，它在「因怀疑患病而检测」的人群中的比值比是 6.9，而两个典型致病变异是
+      581.7；有症状的人里，较常见的是反复的胰腺炎和鼻窦、肺部的慢性问题。对男性的输精管缺如，两个来源说法不一：ACMG
+      的技术标准说这种组合很少增加风险，而这项研究转述的较早数据是，35%–55% 的男性有输精管缺如或较轻的 CFTR
+      相关表现，女性约 5%。
+      如果两个变异在同一份拷贝上，你只是携带者。如果另一个变异是 R117H，含义取决于它和 5T
+      是否在同一份拷贝上，需要临床检测确认。
+    todo: >-
+      这不是临床检测。如果你有反复的胰腺炎、鼻窦或肺部感染，或者是男性并且有生育方面的问题，把这一条告诉医生；
+      确认需要临床实验室专门检测这一段（T 的个数和 TG 的次数）。
+    sources:
+      - pmid: 32404922
+        read: full_text
+        what: "ACMG technical standard for CFTR variant testing: 5T with 11 TG repeats rarely confers an increased risk for CAVD when paired with a CF-causing variant; one in ten people carries 5T; polyT is reported in carrier screening when R117H is detected"
+      - pmid: 34196078
+        read: full_text
+        what: "548,300 people sequenced: enrichment of each TG-5T genotype among people tested for suspected disease (odds ratios), homozygotes, pancreatitis and sinopulmonary disease with TG11-5T; the shares of men and women with symptoms and the follow-up of children are figures it quotes from earlier studies (Groman 2004, Sun 2006, Salinas 2016; the last two not read)"

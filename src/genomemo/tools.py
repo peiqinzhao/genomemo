@@ -1064,7 +1064,31 @@ FINDING_KEYS = ["tier", "pattern", "gene", "chrom", "pos", "ref", "alt", "rsid",
                 "dp", "gq", "filter", "in_callable", "trusted_call", "sig", "stars", "review_status", "conditions",
                 "consequence", "impact", "aa_change", "moi", "moi_source", "reasons", "af_max", "af_gnomad",
                 "af_gnomad_eas", "af_wbbc", "common", "low_penetrance", "in_acmg_sf", "acmg_rule_met",
-                "n_plp_in_gene", "phase", "phase_hint", "phase_partner", "phase_source"]  # fmt: skip
+                "n_plp_in_gene", "phase", "phase_hint", "phase_partner", "phase_source", "mild_allele", "mild_case",
+                "mild_partner"]  # fmt: skip
+
+
+_MARKED = re.compile(r"\[\[[^|\]]+\|([^\]]*)\]\]")
+
+
+def _plain(text: str) -> str:
+    """Page text without its glossary marks ([[key|shown]] becomes shown)."""
+    return _MARKED.sub(r"\1", text)
+
+
+def _finding_row(r: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """A findings row for a model; a listed mild allele (or the variant beside one) carries the list's text."""
+    out = _pick(r, FINDING_KEYS, {"conditions": 300})
+    if r.get("mild_allele") or r.get("mild_partner"):
+        from . import mild
+
+        w = mild.row_wording(r, rows)
+        if w is not None:
+            out["mild"] = {"name": w["name"], "what": _plain(w["what"]), "this_genotype": _plain(w["meaning"]),
+                           "frequency": _plain(w["frequency"]), "next_step": _plain(w["todo"]),
+                           "evidence": w["evidence"], "in_repeat": w["in_repeat"],
+                           "sources": [f"PMID {s['pmid']} ({s['read']})" for s in w["sources"]]}  # fmt: skip
+    return out
 
 
 @_tool(
@@ -1076,6 +1100,10 @@ FINDING_KEYS = ["tier", "pattern", "gene", "chrom", "pos", "ref", "alt", "rsid",
     response, >= 1 star), review (conflicting, 0-star P/LP, common 'pathogenic'), check (call is
     low quality, or lies where short reads cannot be relied on: next to a near-identical copy in GBA1, PMS2,
     CYP21A2, or in the middle of RPGR's exon ORF15), weak (0-star associations; left out unless tier='weak' is asked for).
+    A row with `mild_allele` is a listed mild pathogenic allele (GJB2 p.Val37Ile, p.Met34Thr; CFTR 5T with 11-13 TG):
+    common, mild, not everyone with the genotype is affected. Word it from the row's `mild` text (what it is, what
+    this genotype means, next step, PMIDs), never as an ordinary carrier or as the classic disease genotype; a row
+    with `mild_partner` is the gene's other variant beside one.
     Returns counts per tier, the meaning of each tier, and the rows (quality, ClinVar stars and
     conditions, inheritance, frequencies, reasons[]).
     This screens only ClinVar-noted small variants at callable positions. An empty tier is not a
@@ -1115,7 +1143,7 @@ def clinical_findings(sample: str | None = None, tier: str | None = None, gene: 
     out: dict[str, Any] = {
         "sample": s, "screen_run": run, "counts_by_tier": {t: counts.get(t, 0) for t in TIERS},
         "tier_meaning": TIER_MEANING, "total": total,
-        "rows": [_pick(r, FINDING_KEYS, {"conditions": 300}) for r in rows],
+        "rows": [_finding_row(r, rows) for r in rows],
         "notes": ["Not a clinical test: confirm anything actionable in a clinical lab before acting.",
                   ("A heterozygous P/LP in a recessive gene is carrier status, not a diagnosis; two hets in one "
                   "gene are compound heterozygous only if shown to be in trans.")],

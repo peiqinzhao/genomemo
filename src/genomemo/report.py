@@ -153,6 +153,18 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                section (two of four genes, mild for the person, what matters is the partner). Both are
                比较确定 at most, because the deletion is inferred from the reads, and the `hba` item points
                to them.
+  mild alleles a finding that involves a listed mild allele (`findings.mild_allele`, or `mild_partner` on the
+               other P/LP variant of the gene; panels/mild_alleles.yaml: GJB2 p.Val37Ile and p.Met34Thr, the 5T
+               alleles of CFTR) is worded from the list, never by the general sentences: what the allele is,
+               then what this genotype means (`mild_case`: one copy; both copies; together with another P/LP
+               variant; two different listed alleles), with the list's own next step. The title says "mild
+               pathogenic variant"; no sentence calls one copy plain carrier status of the classic disease or
+               two copies its genotype. One copy is an item of the carrier section, both copies or a pair an
+               item of the health section (the screen's level look, so never 确定 and never ahead of an act
+               item in the top list). An allele inside a repeat (the CFTR ones) is
+               比较确定 at most and says that the reading was checked on one caller. The "how sure" line names
+               the list's frequency sentence and the papers it rests on, each with how much of it was read.
+               No local sample carries a listed allele: synthetic rows only.
 
   reads        carrier checks made from the reads (`smn`: SMN1 copy number; `hba`: alpha-thalassaemia
                deletions; `gba1`: Gaucher-disease variants that the pseudogene GBAP1 hides; one row per
@@ -597,6 +609,80 @@ def _link(to: str, label: str) -> dict[str, str]:
 # --------------------------------------------------------------------------- findings
 
 
+# a lead whose possible second hit is a listed mild allele (reason second_hit_is_mild_allele)
+MILD_SECOND_HIT = (
+    ("那个变异在已知的轻型致病变异清单上（见临床发现页上它自己的那一条）：即使两者分别在两份拷贝上，"
+     "通常也不是典型的发病基因型，影响往往较轻。"),
+    ("That variant is on the list of known mild pathogenic variants (see its own entry on the Clinical findings "
+     "page): even with the two on different copies, this is usually not the typical disease genotype, and the "
+     "effect is often a mild one."),
+)
+
+
+def _mild_text(f: dict[str, Any], w: dict[str, Any], gene: str, level: int) -> dict[str, Any]:
+    """Title, text, next step, level, caveats and the frequency-and-sources sentence of a finding that involves a
+    listed mild allele (docstring, "mild alleles"): `w` is `mild.row_wording` of the row. The sentences about what
+    the allele is and what the genotype means are the list's own (panels/mild_alleles.yaml)."""
+    name, case, pattern = w["name"], w["case"], f.get("pattern")
+    if case == "one_copy":
+        title = T(f"{gene} 基因：带一份轻型致病变异 {name}", f"{gene}: one copy of the mild pathogenic variant {name}")
+    elif case == "two_copies":
+        title = T(f"{gene} 基因：两份拷贝都带有轻型致病变异 {name}",
+                  f"{gene}: both copies carry the mild pathogenic variant {name}")
+    elif case == "with_mild":
+        title = T(f"{gene} 基因：两个不同的轻型致病变异", f"{gene}: two different mild pathogenic variants")
+    elif pattern == "two_variants_in_cis":
+        title = T(f"{gene} 基因：携带者（轻型变异 {name} 和另一个致病变异在同一份拷贝上）",
+                  f"{gene}: carrier (the mild variant {name} and another pathogenic variant on the same copy)")
+    elif pattern == "two_variants_in_trans":
+        title = T(f"{gene} 基因：轻型变异 {name} 和另一个致病变异，分别在两份拷贝上",
+                  f"{gene}: the mild variant {name} and another pathogenic variant, one on each copy")
+    else:
+        title = T(f"{gene} 基因：轻型变异 {name} 和另一个致病变异，是否在同一份拷贝上未知",
+                  f"{gene}: the mild variant {name} and another pathogenic variant; whether they are on the same "
+                  "copy is unknown")
+    what, todo = _sentences(w["what"], w["meaning"]), w["todo"]
+    if case in ("with_another", "with_mild"):
+        level = min(level, 2)
+        how = (T("依据原始测序读段", "read from the raw sequencing reads") if f.get("phase_source") == "reads"
+               else T("依据变异列表自带的相位", "from the phase that the variant list (VCF) itself carries"))
+        if pattern == "two_variants_in_trans":
+            what = _sentences(what, T(f"这份数据显示两个变异分别在两份拷贝上（{how}）。",
+                                      f"These data show the two variants on different copies ({how})."))
+        elif pattern == "two_variants_in_cis":
+            what = _sentences(what, T(f"这份数据显示两个变异在同一份拷贝上（{how}），所以你只是[[carrier|携带者]]。",
+                                      f"These data show the two variants on the same copy ({how}), so you are only "
+                                      "a [[carrier|carrier]]."))
+        else:
+            what = _sentences(what, T("这份数据分不清两个变异是否在同一份拷贝上（[[phase|相位]]未知）。",
+                                      "These data cannot tell whether the two variants are on the same copy (the "
+                                      "[[phase|phase]] is unknown)."))
+            if f.get("phase_hint"):
+                where = (T("分别在两份拷贝上", "one on each copy") if f["phase_hint"] == "trans"
+                         else T("在同一份拷贝上", "on the same copy"))
+                what = _sentences(what, T(f"原始测序读段提示它们{where}，但读段在这种情况下判断错的比例有百分之几，只能当作线索。",
+                                          f"The raw sequencing reads suggest that they are {where}, but in such "
+                                          "cases the reads are wrong a few per cent of the time, so this is a hint "
+                                          "only."))
+            todo = _sentences(todo, T("检测父母，或用能读出相位的测序方法，可以分清两个变异是否在同一份拷贝上。",
+                                      "Testing the parents, or a sequencing method that can read the phase, can "
+                                      "tell whether the two variants are on the same copy."))
+    elif case == "two_copies" and (f.get("n_plp_in_gene") or 0) >= 2:
+        what = _sentences(what, T("这个基因里还有另一个被报告为致病的变异，见临床发现页。",
+                                  "There is also another variant in this gene that is reported as pathogenic; see "
+                                  "the clinical findings page."))
+    caveats = []
+    if w["in_repeat"]:
+        level = min(level, 2)
+        caveats.append(w["caveat"])
+    read = {"full_text": T("全文", "full text"), "abstract": T("摘要", "abstract")}
+    sources = _join(T(f"PMID {x['pmid']}（{read[x['read']]}）", f"PMID {x['pmid']} ({read[x['read']]})")
+                    for x in w["sources"])  # fmt: skip
+    tail = T(f"{name}：{w['frequency']}它的含义依据的文献：{sources}。",
+             f"{name}: {w['frequency']} What it means rests on: {sources}.")
+    return {"title": title, "what": what, "todo": todo, "level": level, "caveats": caveats, "tail": tail}
+
+
 def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
     gene_id = f.get("gene") or keep("未注明基因")  # the item's id, the same in both languages
     gene = f.get("gene") or T("未注明基因", "Gene not given")
@@ -822,6 +908,16 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
                          "The mode of inheritance of this gene was judged from all of the gene's records; which specific "
                          "disease this variant belongs to could not be confirmed."))
 
+    # a listed mild allele, or the other variant of its gene: worded from the list, never by the sentences above
+    listed = None
+    if f.get("mild_allele") or f.get("mild_partner"):
+        from . import mild
+
+        listed = f.get("_mild") or mild.row_wording(f)
+    if listed is not None:
+        text = _mild_text(f, listed, gene, level)
+        title, what, todo, level, caveats = text["title"], text["what"], text["todo"], text["level"], text["caveats"]
+
     gk = (T("这个变异是直接测到的，检测质量达标", "This variant was measured directly, and its call quality meets the standard")
           if trusted else T("这个变异的检测质量不足，需要复核", "The call quality of this variant is not sufficient and "
                                                                "needs to be confirmed"))
@@ -839,7 +935,9 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
                "in [[clinvar|ClinVar]], this classification gives no supporting evidence (0 [[stars|stars]])")
     variant = f"{f['chrom']}:{f['pos']} {f['ref']}>{f['alt']}"
     q = f"/variant?chrom={f['chrom']}&pos={f['pos']}&ref={f['ref']}&alt={f['alt']}"
-    freq = _freq_sentence(f)
+    freq = _freq_sentence(f) if listed is None else text["tail"]
+    if listed is not None:
+        cond = listed["condition"]
     return {
         "id": (f"finding:{gene_id}:two" if pattern in ("two_variants_phase_unknown", "two_variants_in_trans",
                                                        "two_variants_in_cis") else f"finding:{gene_id}:{variant}"),
@@ -856,6 +954,7 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
         "facts": {
             "gene": f.get("gene"), "condition": cond, "conditions": conds, "copies": copies or None,
             "sig": f.get("sig"), "stars": stars, "rsid": f.get("rsid"), "variant": variant, "pattern": pattern,
+            **({"mild_allele": listed["id"], "mild_case": listed["case"]} if listed is not None else {}),
         },
         "links": [_link(f"/findings#tier-{tier}", T("临床发现页", "Clinical findings page")),
                   *([_link(f"/gene/{f['gene']}", T(f"{f['gene']} 基因页", f"{f['gene']} gene page"))] if f.get("gene") else []),
@@ -986,6 +1085,11 @@ def _findings_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
     rows = _rows(con, "SELECT * FROM findings WHERE sample = ?", [sample]) if module["n_rows"] else []
     rows = _with_allele_numbers(con, rows)
     rows = [r for r in rows if r.get("tier")]
+    if any(r.get("mild_allele") or r.get("mild_partner") for r in rows):
+        from . import mild
+
+        for r in rows:
+            r["_mild"] = mild.row_wording(r, rows)
     rows.sort(key=lambda r: (TIER_ORDER.index(r["tier"]) if r["tier"] in TIER_ORDER else 99,
                              -(r.get("stars") or 0), r.get("gene") or "", CHROMS.index(r["chrom"])
                              if r.get("chrom") in CHROMS else 99, r.get("pos") or 0))  # fmt: skip
@@ -2407,6 +2511,8 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
             mean.append(T("另一个变异是 ClinVar 已收录的致病变异，见临床筛查的结果。",
                           "The other variant is a disease-causing variant that ClinVar lists; see the results of the "
                           "clinical screen."))
+        if "second_hit_is_mild_allele" in reasons:
+            mean.append(T(*MILD_SECOND_HIT))
     elif pattern == "dominant_or_carrier":
         title = T(f"{gene} 基因：一个{short}的罕见变异，含义取决于具体疾病",
                   f"{gene}: one rare variant that {short}; what it means depends on the disease")
@@ -2855,6 +2961,8 @@ def _sv_lead_item(r: dict[str, Any]) -> dict[str, Any]:
             mean_extra = T("那个小变异是 ClinVar 已收录的致病变异，见临床筛查的结果。",
                            "That small variant is a disease-causing variant that ClinVar lists; see the results of the "
                            "clinical screen.")
+        if "second_hit_is_mild_allele" in reasons:
+            mean_extra += T(*MILD_SECOND_HIT)
     elif pattern == "carrier":
         title = T(f"{name} 基因：一份拷贝{change}（可能是携带者）", f"{name}: one copy {change} (possibly a carrier)")
         mean = T("这种病是[[recessive|隐性遗传]]的：只有一份拷贝受影响时，你通常只是[[carrier|携带者]]，自己不受影响。",

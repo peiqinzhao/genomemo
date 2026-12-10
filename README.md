@@ -55,7 +55,7 @@ panel and the frequency sources are chosen for East Asian, especially Han Chines
 | 页面 | 内容 |
 |---|---|
 | 报告（首页） | 给没有遗传学背景的人看的概览。每条先说对你意味着什么，再说有多确定（确定 / 比较确定 / 仅是线索；无法判断的单列）。由固定规则生成，不用 AI，可以打印带给医生 |
-| 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级。另有「携带者筛查」一节：按 ACMG 推荐的 113 个基因逐个回答是不是携带者，并写明每个基因测到了多少、哪些变异类型看不到。线粒体 DNA 单独一节：那里看的是带有某个变异的拷贝占多大比例 |
+| 临床发现 | 你携带的、ClinVar 认定致病或可能致病的变异，按「值得和医生讨论 / 值得留意 / 只是携带者 / 证据有争议」分级。另有「携带者筛查」一节：按 ACMG 推荐的 113 个基因逐个回答是不是携带者，并写明每个基因测到了多少、哪些变异类型看不到。线粒体 DNA 单独一节：那里看的是带有某个变异的拷贝占多大比例。少数已知的轻型致病变异（GJB2 的 p.Val37Ile、p.Met34Thr，CFTR 的 5T）按一张有出处的清单单独解读：带一份不同于通常的携带者，带两份也不是典型疾病的基因型 |
 | 罕见变异线索 | ClinVar 没有结论、但预测会破坏蛋白的罕见变异，以及不打乱读码框、只让蛋白多出或少掉几个氨基酸的罕见插入缺失；装了 SpliceAI 时，还包括外显子边界附近、预测会改变剪接的罕见变异。也看基因编码序列开始之前的一段里、凭空多出一个「起始信号」的罕见变异（细胞可能从错误的位置开始读，在一些基因里会让正常蛋白变少）。全部只是线索，不是诊断；落在读段难以准确定位的区域（片段重复等）里的自动降一级 |
 | 用药 | 用 PharmCAT 判定用药相关基因，匹配 CPIC、DPWG、FDA 的建议。有原始读段（CRAM）时，CYP2D6 和 HLA-A、HLA-B 用专门工具从读段判定后一并交给它；数据里有线粒体时，MT-RNR1（氨基糖苷类抗生素致聋）也一并交给它 |
 | 性状 | 56 个有文献依据的位点和单倍型：酒精代谢、乳糖、咖啡因、ABO 血型（由基因推断，不能代替血型鉴定）、血脂和血糖相关位点、几种常见遗传病位点等，每条带证据等级 |
@@ -462,7 +462,7 @@ uv run pytest                              # 测试（只用合成数据）
 ```
 
 单独的步骤：`genomemo reads callable|cyp2d6|hla|smn|hba|gba1|genedel|repeats|exons|phase`、`genomemo ingest sample|gvcf|csq|csq-all|freq|alphamissense|clinvar|genes|genelists|constraint|regions|sv|sv-reference`、`genomemo screen`、
-`genomemo candidates run|sv`、`genomemo carrier run|validate`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo ancestry build|run|build-groups|groups|haplogroups`、`genomemo prs fetch|validate|build|run`。
+`genomemo candidates run|sv`、`genomemo carrier run|validate`、`genomemo mito run`、`genomemo pgx run`、`genomemo traits run|validate`、`genomemo mild validate`、`genomemo ancestry build|run|build-groups|groups|haplogroups`、`genomemo prs fetch|validate|build|run`。
 
 可以用环境变量调整：`GENOMEMO_DATA`（数据目录，比如放到外接硬盘）、`GENOMEMO_DUCKDB_MEMORY`（如 `8GB`）、`GENOMEMO_DUCKDB_THREADS`、
 `GENOMEMO_JAVA`、`GENOMEMO_JAVA_XMX`，以及外部工具的位置 `GENOMEMO_CYRIUS`、`GENOMEMO_PYPGX`、`GENOMEMO_T1K`、`GENOMEMO_SMNCOPYNUMBERCALLER`、`GENOMEMO_GAUCHIAN`、`GENOMEMO_EXPANSIONHUNTER`、`GENOMEMO_WHATSHAP`、`GENOMEMO_HAPLOGREP`、`GENOMEMO_YLEAF`，以及可选数据的位置 `GENOMEMO_GNOMAD_MT`。读段定相同时算几条染色体由 `GENOMEMO_PHASE_JOBS` 决定（每条最多约 2 GB 内存）。内存和线程数默认按机器自动取值（DuckDB 用 40% 的内存）。

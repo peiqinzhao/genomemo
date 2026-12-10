@@ -69,11 +69,11 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
 ```
 src/genomemo/     config.py db.py staging.py genotype.py rsid.py queries.py screen.py candidates.py fetch.py
                      api.py cli.py report.py tools.py mcp_server.py chat.py vcftools.py mito.py phasing.py sv_leads.py
-                     carrier.py carrier_plain.py utr5.py
+                     carrier.py carrier_plain.py utr5.py mild.py
                      ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, freq, alphamissense, splice)
                      pgx/  traits/  ancestry/  prs/  reads/ (analyses that go back to the CRAM)
 panels/              curated, sample-independent, in git: traits.yaml, plain_language.yaml, prs.yaml, repeats.yaml,
-                     carrier_screening.yaml
+                     carrier_screening.yaml, mild_alleles.yaml
 web/                 frontend (Vite + React), built to web/dist and served by `genomemo serve`
 data/raw/<sample>/   original VCF / gVCF / CRAM, read-only
 data/ref/GRCh38/     reference FASTA (bgzip + fai + gzi)
@@ -165,6 +165,8 @@ uv run genomemo prs fetch|validate|build     once: PGS Catalog scores of panels/
 uv run genomemo prs run <id>                 polygenic scores -> prs (after `genomemo ancestry run`)
 uv run genomemo pgx run <id>                 PharmCAT -> pgx_genes, pgx_drugs, pgx_positions
 uv run genomemo traits validate              check panels/traits.yaml; `traits run <id>` -> traits
+uv run genomemo mild validate                check panels/mild_alleles.yaml (fields, English text, REF against the FASTA, each
+                                             entry against ClinVar); after any edit of the list and after `ingest clinvar`
 uv run genomemo pipeline <id>                every step for one sample, in order
 uv run genomemo sql "SELECT ..." [--json]    DuckDB SQL over the lake
 uv run genomemo site chr12:111803962 G A     genotype at a variant, all samples (-s <id> for one)
@@ -261,6 +263,27 @@ Run `uv run genomemo tables` for the live list. Core tables:
     for GBA1 and CYP21A2; PMS2 and RPGR's ORF15 need a clinical test. The carrier screen reads such a row by
     where it lies (`near_identical_copy_call`, `misread_stretch_call`, or a note where the read module decides),
     not as a low-quality call. Synthetic rows only: no local sample has a P/LP call in one of these stretches.
+  - Mild alleles (since 2026-12-10; `panels/mild_alleles.yaml`, loader and wording in `mild.py`): GJB2 p.Val37Ile and
+    p.Met34Thr, and CFTR's 5T with 11, 12 or 13 TG repeats, are pathogenic, common, mild and not fully penetrant; an
+    expert panel or a professional standard says so, ClinVar's low-penetrance label does not. A row that stands for
+    one is read by its entry, not by the general rules (which called p.Val37Ile "dominant or recessive" and too common,
+    and a 5T allele a plain cystic fibrosis carrier or, twice, the disease genotype).
+    - One copy, nothing else in the gene: tier carrier. Both copies, or another P/LP variant of the gene in trans or
+      with phase unknown: tier look, never act. In cis: carrier. The other variant's row follows (`mild_partner`).
+    - Rows carry `mild_allele`, `mild_case` (one_copy | two_copies | with_another | with_mild), `mild_partner`;
+      `moi_source` is mild_allele_list; the run's `details.mild` names matched and inactive entries. An entry whose own
+      ClinVar record is no longer P/LP with a star under its gene is not applied.
+    - TG13-5T is written by DRAGEN as two insertions that ClinVar calls "conflicting" each: the two records are one
+      row that shows ClinVar's own record of the allele. The forms were checked on DRAGEN 4.2.7 only, records against
+      the reads of the same people (512 East Asian founders: the same 28 carriers either way; counts in the docstring
+      of `mild.py`): 比较确定 at most for the three CFTR entries. Another caller's spelling matches nothing, and nothing
+      is said: not a statement that the allele is absent.
+    - Wording is the list's own, with each source and how much of it was read; where two sources differ (TG11-5T) both
+      are named. Never "carrier of cystic fibrosis" for 5T alone, never the classic genotype for two copies. The report
+      (`_mild_text`), the carrier screen (reason `mild_allele`), the API (`mild` on a row) and the `clinical_findings`
+      tool all read `mild.row_wording`. A lead whose second hit is a listed allele carries `second_hit_is_mild_allele`.
+    - Nothing is added to the list from memory, and no entry is chosen by what a sample carries. No local sample has a
+      listed allele: synthetic rows only.
 - `pgx_genes`, `pgx_drugs`, `pgx_positions` (per sample): PharmCAT 3.4.0 via `genomemo pgx run <id>`.
   Raw outputs in `data/results/pharmcat/<id>/`.
   - Input rule: a PGx position missing from the VCF is never assumed reference. A `0/0` is

@@ -50,6 +50,13 @@ Rules
                 tier check makes the gene unclear; tier review (submitters disagree, 0 stars, too common) is a
                 note on the gene and changes nothing, and a review row above COMMON_RECESSIVE is not even a note
                 (a benign polymorphism with one dissenting submitter).
+  mild alleles  a row that stands for a listed mild allele (`findings.mild_allele`; panels/mild_alleles.yaml: GJB2
+                p.Val37Ile and p.Met34Thr, the 5T alleles of CFTR), or that has one as the gene's other variant
+                (`mild_partner`), is read by the level the screen gave it like any other row: one copy is carrier,
+                both copies or a pair see_findings. The gene's row carries the reason `mild_allele`, and the page
+                words it from the list: one copy of a mild variant is not the usual carrier result (the ACMG
+                standard does not report 5T on its own in carrier screening), and two are not the genotype of
+                the classic disease. No local sample carries one: synthetic rows only.
   inheritance   the list's own (AR for Tables 1-5, XL for Table 6). An AR gene: the screen's pattern decides
                 (carrier, two_variants_in_cis, over_alpha_plus_deletion -> carrier; biallelic,
                 two_variants_phase_unknown, two_variants_in_trans, over_alpha0_deletion, dominant,
@@ -536,7 +543,9 @@ def vcf_role(row: dict[str, Any], gene: Gene, sex: str | None, module_ran: bool)
     if row.get("sig") in NOT_PLP_SIGS:
         return None
     tier, pattern, zyg = row.get("tier"), row.get("pattern"), row.get("zygosity")
-    reasons: list[str] = []
+    # a listed mild allele (panels/mild_alleles.yaml), or the gene's other variant beside one: the level is the
+    # screen's, and the reason lets the page say that this is not the usual carrier or two-variant result
+    reasons: list[str] = ["mild_allele"] if row.get("mild_allele") or row.get("mild_partner") else []
     if tier == "review":
         af = row.get("af_max")
         if af is not None and af > COMMON_RECESSIVE:

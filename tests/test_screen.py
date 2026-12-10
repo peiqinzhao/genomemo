@@ -380,3 +380,162 @@ def test_a_partner_in_such_a_stretch_is_no_second_hit():
     first, second = _classify(a, 2), _classify(b, 2)
     assert (first["tier"], first["pattern"]) == ("look", "two_variants_phase_unknown")  # not a disease genotype
     assert second["tier"] == "check"
+
+
+# --- listed mild alleles (panels/mild_alleles.yaml): read by their entry, not by the general rules
+
+GJB2 = {"chrom": "chr13", "gene": "GJB2", "genes": ["GJB2"], "moi_set": ["AD", "AR"], "moi_condition": ["AD", "AR"]}
+CFTR = {"chrom": "chr7", "gene": "CFTR", "genes": ["CFTR"], "moi_set": ["AR"]}
+DISPUTED = {"sig": "conflicting", "is_plp": False, "conflicting_with_plp": True, "stars": 1, "vtype": "ins",
+            "clnsigconf": "Pathogenic(1)|Uncertain_significance(2)"}  # fmt: skip
+V37I = {**GJB2, "pos": 20189473, "ref": "C", "alt": "T", "variation_id": 17023, "stars": 3}
+M34T = {**GJB2, "pos": 20189481, "ref": "A", "alt": "G", "variation_id": 17000, "stars": 3}
+GJB2_SEVERE = {**GJB2, "pos": 20189346, "ref": "AG", "alt": "A", "variation_id": 500, "vtype": "del"}  # not on the list
+TG12 = {**CFTR, "pos": 117548630, "ref": "T", "alt": "G", "variation_id": 178713}
+TG11 = {**CFTR, "pos": 117548628, "ref": "GTT", "alt": "G", "variation_id": 242535, "vtype": "del"}
+TG13_A = {**CFTR, **DISPUTED, "pos": 117548629, "ref": "T", "alt": "TG", "variation_id": 439049}
+TG13_B = {**CFTR, **DISPUTED, "pos": 117548630, "ref": "T", "alt": "TG", "variation_id": 802357}
+TG13_OWN = {**CFTR, "pos": 117548630, "ref": "T", "alt": "GTG", "variation_id": 818605}  # ClinVar's record of TG13-5T
+CFTR_SEVERE = {**CFTR, "pos": 117559590, "ref": "ATCT", "alt": "A", "variation_id": 501, "vtype": "del"}  # not on the list
+
+
+def _screened(*carried, clinvar_only=(TG13_OWN,), phase=None):
+    """The screen's findings for a sample that carries `carried`, keyed 'pos ref>alt', and the details of the
+    mild-allele pass. The lake holds the calls and one ClinVar record per row (plus `clinvar_only`); `phase`:
+    {(pos, ref, alt): (hap, set)} as read-backed phase."""
+    import duckdb
+
+    from genomemo.screen import _findings
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE calls (sample VARCHAR, chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, zygosity VARCHAR)")
+    con.execute("""CREATE TABLE clinvar (variation_id INTEGER, rsid VARCHAR, gene VARCHAR, sig VARCHAR, is_plp BOOLEAN,
+        stars INTEGER, clnsig VARCHAR, clnsigconf VARCHAR, review_status VARCHAR, conditions VARCHAR, chrom VARCHAR,
+        pos INTEGER, ref VARCHAR, alt VARCHAR)""")
+    rows = [row(**r) for r in carried]
+    for r in rows:
+        con.execute("INSERT INTO calls VALUES ('S', ?, ?, ?, ?, ?)", [r["chrom"], r["pos"], r["ref"], r["alt"], r["zygosity"]])
+    for r in [*rows, *(row(**r) for r in clinvar_only)]:
+        con.execute("INSERT INTO clinvar VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+            r["variation_id"], r["rsid"], r["gene"], r["sig"], r["is_plp"], r["stars"], r["clnsig"], r["clnsigconf"],
+            r["review_status"], r["conditions"], r["chrom"], r["pos"], r["ref"], r["alt"]])  # fmt: skip
+    if phase:
+        con.execute("CREATE TABLE phase_summary (sample VARCHAR, status VARCHAR, chromosomes VARCHAR[])")
+        con.execute("INSERT INTO phase_summary VALUES ('S', 'ok', ?)", [sorted({r["chrom"] for r in rows})])
+        con.execute("CREATE TABLE phase (sample VARCHAR, chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, hap TINYINT, ps BIGINT)")
+        for r in rows:
+            if (r["pos"], r["ref"], r["alt"]) in phase:
+                hap, ps = phase[(r["pos"], r["ref"], r["alt"])]
+                con.execute("INSERT INTO phase VALUES ('S', ?, ?, ?, ?, ?, ?)", [r["chrom"], r["pos"], r["ref"], r["alt"], hap, ps])
+    findings, details = _findings(con, "S", rows)
+    return {f"{f['pos']} {f['ref']}>{f['alt']}": f for f in findings}, details
+
+
+def _one(*carried, **kw):
+    findings, _ = _screened(*carried, **kw)
+    assert len(findings) == 1
+    return next(iter(findings.values()))
+
+
+def test_one_copy_of_a_listed_mild_allele_is_carrier_status_whatever_its_frequency_and_the_gene_s_other_modes():
+    common = {**V37I, "af_gnomad_eas": 0.045, "af_gnomad": 0.09}  # the second: a made-up source above every cut-off
+    f = _one(common)
+    assert (f["tier"], f["pattern"], f["moi"], f["moi_source"]) == ("carrier", "carrier", "AR", "mild_allele_list")
+    assert (f["mild_allele"], f["mild_case"], f["mild_partner"], f["common"]) == ("gjb2_v37i", "one_copy", None, False)
+    assert f["reasons"][0].startswith("listed mild allele (p.Val37Ile)")
+    # the general rules, which the entry replaces: the gene's dominant conditions and the frequency
+    general = _classify(row(**common), 1)
+    assert (general["tier"], general["pattern"], general["common"]) == ("review", "dominant_or_recessive", True)
+    assert _classify(row(**{**V37I, "af_gnomad_eas": 0.045}), 1)["tier"] == "review"  # at 1%, as the gene is two-mode
+
+
+def test_both_copies_of_a_listed_mild_allele_are_worth_a_look_and_never_the_classic_genotype():
+    f = _one({**V37I, "zygosity": "hom", "gt": "1/1"})
+    assert (f["tier"], f["pattern"], f["mild_case"]) == ("look", "biallelic", "two_copies")
+    assert any("usually a mild one" in r for r in f["reasons"])
+    f = _one({**TG12, "zygosity": "hom", "gt": "1/1"})
+    assert (f["tier"], f["pattern"], f["mild_allele"]) == ("look", "biallelic", "cftr_tg12_5t")
+    assert _classify(row(**{**TG12, "zygosity": "hom"}), 1)["tier"] == "act"  # what the general rule made of it
+
+
+def test_one_copy_of_every_5t_allele_is_listed_at_the_carrier_level():
+    f = _one(TG11)
+    assert (f["tier"], f["pattern"], f["mild_allele"], f["mild_case"]) == ("carrier", "carrier", "cftr_tg11_5t", "one_copy")
+    assert _one(TG12)["tier"] == "carrier"
+    f = _one({**TG11, "zygosity": "hom", "gt": "1/1"})
+    assert (f["tier"], f["mild_case"]) == ("look", "two_copies")
+
+
+def test_an_allele_the_caller_spells_in_two_records_is_one_row_that_shows_the_allele_s_own_clinvar_record():
+    findings, details = _screened(TG13_A, TG13_B)
+    assert list(findings) == ["117548630 T>TG"] and details["merged_records"] == 1 and details["matched"] == ["cftr_tg13_5t"]
+    f = findings["117548630 T>TG"]
+    assert (f["tier"], f["pattern"], f["mild_allele"], f["mild_case"]) == ("carrier", "carrier", "cftr_tg13_5t", "one_copy")
+    assert (f["variation_id"], f["sig"], f["stars"], f["clnsigconf"]) == (818605, "P", 2, None)
+    assert any("chr7:117548629 T>TG + chr7:117548630 T>TG" in r for r in f["reasons"])
+    # ClinVar's own spelling of the allele is read the same way, with nothing to merge
+    f = _one(TG13_OWN, clinvar_only=())
+    assert (f["tier"], f["mild_allele"], f["variation_id"]) == ("carrier", "cftr_tg13_5t", 818605)
+
+
+def test_one_record_of_the_two_alone_is_not_the_allele():
+    findings, details = _screened(TG13_A)  # the repeat with twelve TG and six T: no listed allele
+    f = findings["117548629 T>TG"]
+    assert (f["tier"], f["pattern"], f["mild_allele"]) == ("review", "conflicting", None) and details["matched"] == []
+    # two copies of the first record, one of the second: one copy of the allele, and the first record stays
+    findings, details = _screened({**TG13_A, "zygosity": "hom", "gt": "1/1"}, TG13_B)
+    assert details["merged_records"] == 0
+    assert (findings["117548630 T>TG"]["tier"], findings["117548630 T>TG"]["mild_case"]) == ("carrier", "one_copy")
+    kept = findings["117548629 T>TG"]
+    assert kept["tier"] == "review" and any("part of the listed mild allele TG13-5T" in r for r in kept["reasons"])
+
+
+def test_a_listed_mild_allele_beside_another_pathogenic_variant_is_a_pair_worth_a_look_never_act():
+    findings, _ = _screened(TG12, CFTR_SEVERE)
+    mild_row, other = findings["117548630 T>G"], findings["117559590 ATCT>A"]
+    assert (mild_row["tier"], mild_row["pattern"], mild_row["mild_case"]) == ("look", "two_variants_phase_unknown", "with_another")
+    assert (other["tier"], other["pattern"]) == ("look", "two_variants_phase_unknown")
+    assert (other["mild_allele"], other["mild_partner"], other["mild_case"]) == (None, "cftr_tg12_5t", "with_another")
+    assert any("listed mild allele (TG12-5T)" in r for r in other["reasons"])
+    # a gene that also has dominant conditions: the other variant is read as one of a pair, not on its own
+    findings, _ = _screened(V37I, GJB2_SEVERE)
+    other = findings["20189346 AG>A"]
+    assert (other["tier"], other["pattern"], other["mild_partner"]) == ("look", "two_variants_phase_unknown", "gjb2_v37i")
+    assert findings["20189473 C>T"]["tier"] == "look"
+    assert _classify(row(**GJB2_SEVERE), 2)["pattern"] == "dominant_or_recessive"  # without a listed partner
+
+
+def test_in_trans_with_a_listed_mild_allele_is_not_the_classic_disease_genotype():
+    snv = {**GJB2, "pos": 20189600, "ref": "G", "alt": "A", "variation_id": 502}  # not on the list, 127 bases away
+    trans = {(20189473, "C", "T"): (0, 1), (20189600, "G", "A"): (1, 1)}
+    findings, _ = _screened(V37I, snv, phase=trans)
+    for f in findings.values():
+        assert (f["tier"], f["pattern"], f["phase"]) == ("look", "two_variants_in_trans", "in_trans")
+    # on the same copy: one affected copy
+    findings, _ = _screened(V37I, snv, phase={(20189473, "C", "T"): (1, 1), (20189600, "G", "A"): (1, 1)})
+    assert {(f["tier"], f["pattern"]) for f in findings.values()} == {("carrier", "two_variants_in_cis")}
+    # two variants that are not on the list keep their reading with a listed allele beside them
+    third = {**GJB2, "pos": 20189700, "ref": "C", "alt": "A", "variation_id": 503}
+    findings, _ = _screened(V37I, snv, third, phase={**trans, (20189700, "C", "A"): (0, 1)})
+    assert (findings["20189600 G>A"]["tier"], findings["20189700 C>A"]["tier"]) == ("act", "act")
+    assert findings["20189473 C>T"]["tier"] == "look"
+
+
+def test_two_different_listed_alleles_are_their_own_case():
+    findings, _ = _screened(V37I, M34T)
+    assert {f["mild_case"] for f in findings.values()} == {"with_mild"}
+    assert {f["tier"] for f in findings.values()} == {"look"}
+    assert {f["mild_allele"] for f in findings.values()} == {"gjb2_v37i", "gjb2_m34t"}
+
+
+def test_an_entry_clinvar_no_longer_calls_pathogenic_is_not_applied_and_is_named():
+    downgraded = {**V37I, "sig": "VUS", "is_plp": False, "conflicting_with_plp": True, "af_gnomad_eas": 0.045}
+    findings, details = _screened(downgraded)
+    f = findings["20189473 C>T"]
+    assert (f["mild_allele"], f["pattern"], f["tier"]) == (None, "conflicting", "review")
+    assert "gjb2_v37i" in details["inactive"] and details["matched"] == []
+
+
+def test_a_listed_allele_still_needs_a_sound_call():
+    f = _one({**V37I, "gq": 10})
+    assert (f["tier"], f["mild_allele"]) == ("check", "gjb2_v37i")

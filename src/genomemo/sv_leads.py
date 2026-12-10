@@ -431,6 +431,8 @@ def classify_gene(ev: dict[str, Any], g: dict[str, Any], af: float | None, other
             reasons += [f"second_hit:{_label(o)}" for o in others[:3]]
             if any(o.get("source") == "clinvar_plp" for o in others):
                 reasons.append("second_hit_is_clinvar_plp")
+            if any(o.get("mild_allele") for o in others):
+                reasons.append("second_hit_is_mild_allele")
             inside = [o for o in others if _inside(ev, o) and o.get("zygosity") in ("hom", "hemi")]
             if inside:
                 reasons.append(f"second_hit_inside_deletion:{_label(inside[0])}")

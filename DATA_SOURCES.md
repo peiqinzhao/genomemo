@@ -141,9 +141,20 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
     补充表由程序读取，没有逐格人工复核；摘要核对过 PubMed。
   - 用来对照的两项中国携带者筛查研究：Xi Y et al., Mol Genet Genomic Med 2020;8(9):e1340（PMID 32573981，补充表 S3）；
     Yang Y et al., PLoS One 2026;21(1):e0338642（PMID 41570006，S3 表）。逐基因的携带率由程序从这两张表读取，题录核对过 PubMed。
-  - 两个轻型变异的依据：Shen J et al., Genet Med 2019;21(11):2442-2452（PMID 31160754，PMC7235630）；Groman JD et al.,
-    Am J Hum Genet 2004;74(1):176-179（PMID 14685937，PMC1181905）。目前只读了摘要。
+  - 两个轻型变异的依据见下一条（已知的轻型致病变异清单）。
   - 取下来的文件和逐样本的表只留在 `data/`，仓库里只有汇总数字。
+- **已知的轻型致病变异清单**（`panels/mild_alleles.yaml`，2026-12-10；每条的出处和读了多少也写在清单里）：
+  - GJB2 的 p.Val37Ile 和 p.Met34Thr：Shen J et al., Genet Med 2019;21(11):2442-2452（PMID 31160754，PMC7235630），ClinGen
+    听力损失专家组的共识，读了全文；Wu CC et al., Genet Med 2017;19(1):6-12（PMID 27308839），只读了摘要。清单里
+    「到成年早期约 17%」这个估计出自 Chai Y et al., Clin Genet 2015;87(4):350-355（PMID 24654934），没有读原文，是按专家组的转述写的。
+  - CFTR 的 5T：Deignan JL et al., Genet Med 2020;22(8):1288-1295（PMID 32404922，PMC8268680），ACMG 的技术标准，读了全文里
+    关于 5T 和 TG 重复的段落；Nykamp K et al., Hum Mutat 2021;42(9):1165-1172（PMID 34196078，PMC9292755），548,300
+    人的测序研究，读了全文；Groman JD et al., Am J Hum Genet 2004;74(1):176-179（PMID 14685937，PMC1181905）和 Ni WH et al.,
+    Asian J Androl 2012;14(5):687-690（PMID 22842702，PMC3734982），都只读了摘要。Nykamp 一文转述的较早数据
+    （带这种组合的男性和孩子里各有多大比例出现症状）出自它引用的三项研究，其中两项没有读。
+  - ClinVar 的记录名按 variation id 逐条核对过（17023、17000、178713、818605、242535）；清单里的人群频率是 gnomAD v4.1 的。
+  - CFTR 那一段的检出记录怎么写，是在 1000 Genomes 的公开 DRAGEN 4.2.7 重分析上看的（3,202 个基因组的合并检出文件，
+    以及其中 580 人这一段的读段；来源是上表的「1000 Genomes 的 DRAGEN 重分析」）。逐人的表只留在 `data/`，仓库里只有按大洲人群汇总的人数。
 - **携带者筛查里 F8 和 RPGR 两处盲区的数字**（2026-12-10 测量；卡片上的句子在 `src/genomemo/carrier_plain.py`）：
   - F8 倒位占多大比例：Lakich D et al., Nat Genet 1993;5(3):236-241（PMID 8275087）；Feng Y et al., Haemophilia
     2021;27(1):e88-e92（PMID 33245802，PMC7898705）。模块说明里另引 Bagnall RD et al., Blood 2002;99(1):168-174（PMID 11756167）。

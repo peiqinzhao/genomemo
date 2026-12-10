@@ -1090,3 +1090,24 @@ def test_the_exon_wording_in_english_has_no_chinese_and_keeps_the_numbers():
     with use_lang("zh"):
         zh = cp.exon_limits()
     assert re.findall(r"\d+%?", zh) == re.findall(r"\d+%?", out["limits"])
+
+
+# --------------------------------------------------------------------------- listed mild alleles
+
+
+def test_one_copy_of_a_listed_mild_allele_is_carrier_with_a_reason_and_its_own_sentence():
+    r = classify(g("GJB2"), findings=[f(gene="GJB2", mild_allele="gjb2_v37i", mild_case="one_copy")])
+    assert (r["status"], r["pattern"]) == ("carrier", "carrier") and "mild_allele" in r["reasons"]
+    assert "轻型" in _note(r) and "不同于通常的携带者结果" in _note(r)
+    assert "mild_allele" not in classify(g(), findings=[f()])["reasons"]
+
+
+@pytest.mark.parametrize("over", [
+    {"pattern": "biallelic", "zygosity": "hom", "mild_allele": "gjb2_v37i", "mild_case": "two_copies"},
+    {"pattern": "two_variants_phase_unknown", "mild_partner": "gjb2_v37i", "mild_case": "with_another"},
+])  # fmt: skip
+def test_two_copies_or_a_pair_with_a_listed_mild_allele_point_to_the_findings_and_say_it_is_not_the_classic_genotype(over):
+    r = classify(g("GJB2"), findings=[f(gene="GJB2", tier="look", **over)])
+    assert r["status"] == "see_findings" and "mild_allele" in r["reasons"]
+    note = _note(r)
+    assert note.startswith("不是携带者结果") and "轻型" in note and "不是典型的致病基因型" in note

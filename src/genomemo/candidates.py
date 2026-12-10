@@ -764,10 +764,14 @@ def _screen_plp_hits(con, sample: str) -> list[dict[str, Any]]:
         return []
     cols = {r[0] for r in con.execute("DESCRIBE findings").fetchall()}
     common = "AND NOT coalesce(f.common, false)" if "common" in cols else ""
+    # a listed mild allele (panels/mild_alleles.yaml) is never "common" to the screen, so it is a possible second
+    # hit here; the lead then says that the other variant is a mild one (`second_hit_is_mild_allele`)
+    mild = "f.mild_allele" if "mild_allele" in cols else "NULL"
     return _rows(
         con,
         f"""
-        SELECT f.chrom, f.pos, f.ref, f.alt, f.gene, f.sig, f.tier, c.zygosity, c.gt, c.phased, c.ps
+        SELECT f.chrom, f.pos, f.ref, f.alt, f.gene, f.sig, f.tier, c.zygosity, c.gt, c.phased, c.ps,
+               {mild} AS mild_allele
         FROM findings f JOIN calls c ON c.sample = f.sample AND c.chrom = f.chrom AND c.pos = f.pos
                                     AND c.ref = f.ref AND c.alt = f.alt
         WHERE f.sample = $sample AND f.sig IN ('P', 'LP', 'P/LP') {common}
@@ -1007,6 +1011,8 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
             pattern = "carrier"
         if any(o.get("source") == "clinvar_plp" for o in others):
             reasons.append("second_hit_is_clinvar_plp")
+        if any(o.get("mild_allele") for o in others):
+            reasons.append("second_hit_is_mild_allele")
         limit = RARE_RECESSIVE
     elif mc == "both":
         pattern, limit = "dominant_or_carrier", RARE_DOMINANT

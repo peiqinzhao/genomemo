@@ -117,7 +117,9 @@ def test_one_deleted_copy_and_a_small_variant_in_the_same_recessive_gene_is_phas
     assert (r["tier"], r["pattern"]) == ("look", "two_hits_phase_unknown")
     assert "second_hit:chr1:900 A>G" in r["reasons"] and not any("compound" in x or "trans" in x for x in r["reasons"])
     plp = {**hit, "source": "clinvar_plp"}
-    assert "second_hit_is_clinvar_plp" in one([ev()], [gene(moi_set=["AR"])], hits=[plp])["reasons"]
+    r = one([ev()], [gene(moi_set=["AR"])], hits=[plp])
+    assert "second_hit_is_clinvar_plp" in r["reasons"] and "second_hit_is_mild_allele" not in r["reasons"]
+    assert "second_hit_is_mild_allele" in one([ev()], [gene(moi_set=["AR"])], hits=[{**plp, "mild_allele": "x"}])["reasons"]
 
 
 def test_a_small_variant_written_homozygous_inside_a_deleted_stretch_is_flagged_as_one_copy():

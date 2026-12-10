@@ -1,0 +1,194 @@
+# panels/en/mild_alleles.yaml: the English text of panels/mild_alleles.yaml.
+#
+# Same shape as the Chinese file, holding only its text fields; genomemo.i18n.localise lays it over the
+# Chinese when the reader has chosen English. Each entry of `alleles` is matched to the Chinese entry with the
+# same `id`. The Chinese is the source: the English says the same thing with the same numbers and the same
+# caution (`uv run python -m genomemo.i18n panels/mild_alleles.yaml` checks that nothing is missing).
+
+alleles:
+  - id: gjb2_v37i
+    condition: "hearing loss"
+    what: >-
+      p.Val37Ile in GJB2 is a mild pathogenic variant. In 2019 the ClinGen hearing loss expert panel concluded
+      that it causes recessive hearing loss, but one much milder than the gene's other pathogenic variants, and
+      that not everyone with the disease genotype develops hearing loss (incomplete [[penetrance|penetrance]]).
+    frequency: >-
+      It is common in East Asians: its frequency in gnomAD v4.1's East Asian group is 4.5%, so about 1 person in 11
+      carries it.
+    one_copy: >-
+      You carry one copy. One copy does not cause hearing loss; you are a [[carrier|carrier]] of this variant.
+      For children: it matters only if your partner also carries a pathogenic variant in GJB2; each child then
+      has a one-in-four chance of receiving both variants. Such a child usually has mild to moderate hearing
+      loss; some pass the hearing screening at birth and lose hearing slowly later, and some never do.
+    two_copies: >-
+      Both of your copies of GJB2 carry it. This is a genotype that causes hearing loss: in the expert panel's
+      data, people with hearing loss were about 20 times as likely to have this genotype as the general
+      population (odds ratio 20; 12 among Asians). But it is usually mild: of the 472 cases with a genotype of
+      this kind (p.Val37Ile or p.Met34Thr) that the panel collected, 84% had mild to moderate hearing loss and
+      over 96% had it in both ears; hearing declines slowly, by about 1 decibel a year. 3 Asian people with two
+      copies were confirmed to hear normally by a hearing test (the oldest was 30). There is no reliable figure
+      for the share who develop it; one estimate that the panel cites is about 17% by young adulthood.
+    with_another: >-
+      There is another variant in your GJB2 that is reported as pathogenic. If the two variants are on different
+      copies, this is a genotype that causes hearing loss, usually mild to moderate; the expert panel's data
+      suggest that this combination leads to hearing loss more often than two copies of p.Val37Ile do. If they
+      are on the same copy, you are only a carrier.
+    todo: >-
+      If you have never had a hearing test, a pure-tone audiogram is worth having; a normal result would not be
+      surprising. If you plan to have children, tell a doctor or genetic counsellor about this item. This is not
+      a clinical test; have a clinical laboratory confirm it when it matters.
+
+  - id: gjb2_m34t
+    condition: "hearing loss"
+    what: >-
+      p.Met34Thr in GJB2 is a mild pathogenic variant. In 2019 the ClinGen hearing loss expert panel concluded
+      that it causes recessive hearing loss, but usually a mild one, and that not everyone with the disease
+      genotype develops hearing loss (incomplete [[penetrance|penetrance]]).
+    frequency: >-
+      It is found mainly in European populations (its frequency over all of gnomAD v4.1 is 1.2%) and is rare in East
+      Asians.
+    one_copy: >-
+      You carry one copy. One copy does not cause hearing loss; you are a [[carrier|carrier]] of this variant.
+      For children: it matters only if your partner also carries a pathogenic variant in GJB2; each child then
+      has a one-in-four chance of receiving both variants. Such a child usually has mild to moderate hearing
+      loss, and some hear normally throughout.
+    two_copies: >-
+      Both of your copies of GJB2 carry it. This is a genotype that causes hearing loss: in the expert panel's
+      data, people with hearing loss were about 16 times as likely to have this genotype as the general
+      population (odds ratio 16; 9.8 among Europeans). But it is usually mild: of the 472 cases with a genotype
+      of this kind (p.Val37Ile or p.Met34Thr) that the panel collected, 84% had mild to moderate hearing loss and
+      over 96% had it in both ears. The panel also records 2 people with p.Met34Thr and another pathogenic
+      variant whose hearing test was normal. There is no reliable figure for the share who develop it.
+    with_another: >-
+      There is another variant in your GJB2 that is reported as pathogenic. If the two variants are on different
+      copies, this is a genotype that causes hearing loss, usually mild to moderate; the expert panel's data
+      suggest that this combination leads to hearing loss more often than two copies of p.Met34Thr do. If they
+      are on the same copy, you are only a carrier.
+    todo: >-
+      If you have never had a hearing test, a pure-tone audiogram is worth having; a normal result would not be
+      surprising. If you plan to have children, tell a doctor or genetic counsellor about this item. This is not
+      a clinical test; have a clinical laboratory confirm it when it matters.
+
+  - id: cftr_tg12_5t
+    condition: "CFTR-related disorders"
+    what: >-
+      Intron 9 of CFTR (formerly called intron 8) holds a run of T bases, 7 or 9 of them in most people. With
+      only 5 (called 5T), part of the CFTR messenger RNA is spliced wrongly and less normal protein is made; how
+      much less depends on the number of TG repeats just before it (11, 12 or 13). 5T is a mild variant, not a
+      typical cystic fibrosis variant. You carry TG12-5T, one of the two forms with the clearer effect.
+    frequency: >-
+      5T is common: the ACMG technical standard of 2020 says that about 1 person in 10 carries it. Among the 512
+      East Asian people of 1000 Genomes whose parents are not in the set, 21 carry TG12-5T, 8 carry TG13-5T and
+      nobody carries TG11-5T (counted from the public DRAGEN calls).
+    one_copy: >-
+      You carry one copy, and no pathogenic variant was found on your other copy of CFTR: this does not cause
+      disease. The ACMG technical standard does not treat 5T on its own as a carrier-screening result either (it
+      asks for it to be reported only when R117H is found). For children: it matters only if your partner carries a
+      CFTR variant that causes cystic fibrosis; each child then has a one-in-four chance of receiving both. Such a
+      child is affected far less than in typical cystic fibrosis: in earlier data quoted by a study of 548,300
+      people, about 6% were later diagnosed with cystic fibrosis, and 75%–85% of the men had congenital absence of
+      the vas deferens (infertility) or a milder CFTR-related condition; some never have symptoms.
+    two_copies: >-
+      Both of your copies of CFTR are TG12-5T. In a study of 548,300 people, nobody with two copies of TG12-5T
+      was among those tested because a CFTR-related disorder was suspected, and the authors conclude that such
+      people rarely have symptoms (78.3% of the participants were women). On the other hand, of 109 Chinese men
+      with congenital absence of the vas deferens, 72 carried 5T, 97 alleles in all, nearly always with TG12 or
+      TG13. So in a man it may be linked to infertility; it is not the genotype of typical cystic fibrosis.
+    with_another: >-
+      There is another variant in your CFTR that is reported as pathogenic. If it and TG12-5T are on different
+      copies, this is a genotype that can have an effect, though a milder one than typical cystic fibrosis and often
+      in one organ only: a man may have congenital absence of the vas deferens (infertility); there may be chronic
+      sinus or lung problems; a few people have an atypical form of cystic fibrosis; and there may be no symptoms.
+      In a study of 548,300 people this combination was more frequent among those tested because disease was
+      suspected, with an odds ratio of 29.0, against 581.7 for two typical pathogenic variants; in the earlier data
+      it quotes, 75%–85% of men with this combination had absence of the vas deferens or a milder CFTR-related
+      condition, and about 6% of children were later diagnosed with cystic fibrosis. If the two variants are on the
+      same copy, you are only a carrier. If the other variant is R117H, what it means depends on whether it and 5T
+      are on the same copy, which takes a clinical test to settle.
+    todo: >-
+      This is not a clinical test. If you are a man with fertility problems, or have repeated pancreatitis or
+      sinus or lung infections, tell a doctor about this item; confirming it takes a clinical laboratory test of
+      this stretch (the number of T bases and of TG repeats). If you plan to have children, you can also tell a
+      genetic counsellor.
+
+  - id: cftr_tg13_5t
+    condition: "CFTR-related disorders"
+    what: >-
+      Intron 9 of CFTR (formerly called intron 8) holds a run of T bases, 7 or 9 of them in most people. With
+      only 5 (called 5T), part of the CFTR messenger RNA is spliced wrongly and less normal protein is made; how
+      much less depends on the number of TG repeats just before it (11, 12 or 13). 5T is a mild variant, not a
+      typical cystic fibrosis variant. You carry TG13-5T, the form with the clearest effect of the three.
+    frequency: >-
+      5T is common: the ACMG technical standard of 2020 says that about 1 person in 10 carries it. Among the 512
+      East Asian people of 1000 Genomes whose parents are not in the set, 21 carry TG12-5T, 8 carry TG13-5T and
+      nobody carries TG11-5T (counted from the public DRAGEN calls).
+    one_copy: >-
+      You carry one copy, and no pathogenic variant was found on your other copy of CFTR: this does not cause
+      disease. The ACMG technical standard does not treat 5T on its own as a carrier-screening result either (it
+      asks for it to be reported only when R117H is found). For children: it matters only if your partner carries a
+      CFTR variant that causes cystic fibrosis; each child then has a one-in-four chance of receiving both. Such a
+      child is usually affected less than in typical cystic fibrosis, but TG13-5T has the clearest effect of the
+      three: in earlier data quoted by a study of 548,300 people, about 38% were later diagnosed with cystic
+      fibrosis, and over 95% of the men had congenital absence of the vas deferens (infertility) or a milder
+      CFTR-related condition.
+    two_copies: >-
+      Both of your copies of CFTR are TG13-5T. A study of 548,300 people held only 3 such people; they were about
+      as likely to be among those tested because a CFTR-related disorder was suspected as people with two typical
+      pathogenic variants (odds ratio 255.7 against 581.7). With so few people this is a hint only; tell a doctor
+      about this item.
+    with_another: >-
+      There is another variant in your CFTR that is reported as pathogenic. If it and TG13-5T are on different
+      copies, this is a genotype that can have an effect, usually a milder one than typical cystic fibrosis and
+      often in one organ only: most men have congenital absence of the vas deferens (infertility); there may be
+      chronic sinus or lung problems, or an atypical form of cystic fibrosis. In a study of 548,300 people this
+      combination was more frequent among those tested because disease was suspected, with an odds ratio of 78.8,
+      against 581.7 for two typical pathogenic variants; in the earlier data it quotes, over 95% of men with this
+      combination had absence of the vas deferens or a milder CFTR-related condition, and about 38% of children were
+      later diagnosed with cystic fibrosis. If the two variants are on the same copy, you are only a carrier. If the
+      other variant is R117H, what it means depends on whether it and 5T are on the same copy, which takes a
+      clinical test to settle.
+    todo: >-
+      This is not a clinical test. If you are a man with fertility problems, or have repeated pancreatitis or
+      sinus or lung infections, tell a doctor about this item; confirming it takes a clinical laboratory test of
+      this stretch (the number of T bases and of TG repeats). If you plan to have children, you can also tell a
+      genetic counsellor.
+
+  - id: cftr_tg11_5t
+    condition: "CFTR-related disorders"
+    what: >-
+      Intron 9 of CFTR (formerly called intron 8) holds a run of T bases, 7 or 9 of them in most people. With
+      only 5 (called 5T), part of the CFTR messenger RNA is spliced wrongly and less normal protein is made; how
+      much less depends on the number of TG repeats just before it (11, 12 or 13). 5T is a mild variant, not a
+      typical cystic fibrosis variant. You carry TG11-5T, the form with the least effect of the three and the
+      most common one.
+    frequency: >-
+      5T is common: the ACMG technical standard of 2020 says that about 1 person in 10 carries it. Among the 525
+      European people of 1000 Genomes whose parents are not in the set, 30 carry TG11-5T and 15 carry TG12-5T;
+      among the 512 East Asian people nobody carries TG11-5T (counted from the public DRAGEN calls).
+    one_copy: >-
+      You carry one copy, and no pathogenic variant was found on your other copy of CFTR: this does not cause
+      disease. The ACMG technical standard does not treat 5T on its own as a carrier-screening result either (it
+      asks for it to be reported only when R117H is found). For children: it matters only if your partner carries a
+      CFTR variant that causes cystic fibrosis; each child then has a one-in-four chance of receiving both. In one
+      follow-up study none of such children was diagnosed with cystic fibrosis. On absence of the vas deferens in
+      men the two sources differ: the ACMG technical standard says that this pairing rarely raises the risk, while
+      the earlier data quoted by a study of 548,300 people have 35%–55% of the men with absence of the vas deferens
+      or a milder CFTR-related condition, and about 5% of the women.
+    two_copies: >-
+      Both of your copies of CFTR are TG11-5T. In a study of 548,300 people, nobody with two copies of TG11-5T
+      was among those tested because a CFTR-related disorder was suspected, and the authors conclude that such
+      people rarely have symptoms.
+    with_another: >-
+      There is another variant in your CFTR that is reported as pathogenic. If it and TG11-5T are on different
+      copies, this is the combination with the least effect of the three 5T forms. In a study of 548,300 people its
+      odds ratio among those tested because disease was suspected was 6.9, against 581.7 for two typical pathogenic
+      variants; among those with symptoms, repeated pancreatitis and chronic sinus and lung problems were the more
+      common ones. On absence of the vas deferens in men the two sources differ: the ACMG technical standard says
+      that this combination rarely raises the risk, while the earlier data that the study quotes have 35%–55% of the
+      men with absence of the vas deferens or a milder CFTR-related condition, and about 5% of the women. If the two
+      variants are on the same copy, you are only a carrier. If the other variant is R117H, what it means depends on
+      whether it and 5T are on the same copy, which takes a clinical test to settle.
+    todo: >-
+      This is not a clinical test. If you have repeated pancreatitis or sinus or lung infections, or are a man
+      with fertility problems, tell a doctor about this item; confirming it takes a clinical laboratory test of
+      this stretch (the number of T bases and of TG repeats).

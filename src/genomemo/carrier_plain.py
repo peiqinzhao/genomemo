@@ -292,8 +292,20 @@ def gene_note(r: dict[str, Any], command: str) -> str:
             return T("从原始测序读段判断为携带者（推断，不是临床检测）。见上面的卡片。",
                      "Judged from the raw sequencing reads to be a carrier (an inference, not a clinical test). See the "
                      "card above.")  # fmt: skip
+        if "mild_allele" in reasons:
+            return T("带有一份轻型的致病变异：列在携带者一级，但它比这个基因的典型致病变异轻得多，含义不同于通常的携带者结果。见上面的卡片。",
+                     "Carries one copy of a mild pathogenic variant: listed at the carrier level, but it is much milder "
+                     "than the gene's typical pathogenic variants and does not mean what a carrier result usually "
+                     "means. See the card above.")  # fmt: skip
         return T("带有一份被 ClinVar 报告为致病的变异：携带者。见上面的卡片。",
                  "Carries one copy of a variant that ClinVar reports as pathogenic: carrier. See the card above.")
+    if status == "see_findings" and "mild_allele" in reasons:
+        return T("不是携带者结果。这里涉及一个轻型的致病变异（两份都带有它，或者它和这个基因的另一个致病变异在一起）："
+                 "这不是典型的致病基因型，可能有影响，通常较轻。解读见这一页上方的临床发现，这里不重复。",
+                 "Not a carrier result. A mild pathogenic variant is involved (both copies carry it, or it is together "
+                 "with another pathogenic variant of the gene): this is not the typical disease genotype; it can have "
+                 "an effect, usually a mild one. It is explained in the clinical findings at the top of this page; it "
+                 "is not repeated here.")  # fmt: skip
     if status == "see_findings":
         where = (T("报告的健康部分", "the health section of the report") if r.get("basis") in ("smn", "hba", "gba1", "repeats")
                  else T("这一页上方的临床发现", "the clinical findings at the top of this page"))  # fmt: skip
@@ -656,7 +668,13 @@ def cards(con, sample: str, rows: list[dict[str, Any]], command: str) -> list[di
     frows: dict[str, dict[str, Any]] = {}
     if genes and has_table(con, "findings"):
         found = _rows(con, "SELECT * FROM findings WHERE sample = $s AND gene IN (SELECT unnest($g))", {"s": sample, "g": genes})
-        for f in report._with_allele_numbers(con, found):
+        found = report._with_allele_numbers(con, found)
+        if any(f.get("mild_allele") or f.get("mild_partner") for f in found):
+            from . import mild
+
+            for f in found:  # the list's wording needs the gene's other rows (two different listed alleles)
+                f["_mild"] = mild.row_wording(f, found)
+        for f in found:
             frows[f"{f['chrom']}:{f['pos']} {f['ref']}>{f['alt']}"] = f
     module_rows: dict[str, Any] = {}
     out: list[dict[str, Any]] = []

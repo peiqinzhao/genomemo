@@ -125,7 +125,10 @@ def test_two_hets_are_never_called_compound_heterozygous_without_phase():
     assert (c["tier"], c["pattern"], c["phase"]) == ("look", "two_hits_phase_unknown", "unknown")
     assert "second_hit:chr1:2000 G>A" in c["reasons"] and c["n_hits_in_gene"] == 2
     c = classify(row(moi_set=["AR"]), [hit(source="clinvar_plp")])
-    assert "second_hit_is_clinvar_plp" in c["reasons"]
+    assert "second_hit_is_clinvar_plp" in c["reasons"] and "second_hit_is_mild_allele" not in c["reasons"]
+    # the other variant is on the list of mild alleles (panels/mild_alleles.yaml): the lead says so
+    c = classify(row(moi_set=["AR"]), [hit(source="clinvar_plp", mild_allele="gjb2_v37i")])
+    assert c["pattern"] == "two_hits_phase_unknown" and "second_hit_is_mild_allele" in c["reasons"]
 
 
 def test_phase_from_the_vcf_decides_trans_or_cis():

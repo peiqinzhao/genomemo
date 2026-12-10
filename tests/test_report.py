@@ -1165,6 +1165,15 @@ def test_two_leads_with_unknown_phase_are_not_called_compound(con):
     _sources(con, [f"candidates_{S}"])
     (item,) = build_report(con, S)["leads"]["items"]
     assert "分不清" in item["what"] and "相位" in item["what"] and "ClinVar 已收录的致病变异" in item["what"]
+    assert "轻型致病变异清单" not in item["what"]
+
+
+def test_a_lead_whose_second_hit_is_a_listed_mild_allele_says_that_this_is_not_the_typical_genotype(con):
+    _table(con, "candidates", [cand(pattern="two_hits_phase_unknown", moi="AR",
+                                    reasons=["second_hit_is_clinvar_plp", "second_hit_is_mild_allele"])])  # fmt: skip
+    _sources(con, [f"candidates_{S}"])
+    (item,) = build_report(con, S)["leads"]["items"]
+    assert "轻型致病变异清单" in item["what"] and "通常也不是典型的发病基因型" in item["what"]
 
 
 def test_leads_ran_with_nothing_to_show_says_within_assessable_range(con):
@@ -2355,3 +2364,66 @@ def test_the_exon_block_in_english_has_no_chinese(con):
     text = json.dumps([got, spots], ensure_ascii=False)
     assert not re.search(r"[一-鿿]", text)
     assert "coding exons 3-5" in text and "MLPA" in text
+
+
+# --------------------------------------------------------------------------- listed mild alleles
+
+
+def _mild(**over) -> dict:
+    """A findings row as the screen writes it for a listed mild allele (panels/mild_alleles.yaml)."""
+    base = finding(gene="GJB2", chrom="chr13", pos=20189473, ref="C", alt="T", rsid="rs72474224", variation_id=17023, stars=3,
+                   conditions="Autosomal recessive nonsyndromic hearing loss 1A", moi_source="mild_allele_list",
+                   af_gnomad=0.006, af_gnomad_eas=0.08)  # fmt: skip
+    return {**base, "mild_allele": "gjb2_v37i", "mild_case": "one_copy", "mild_partner": None, **over}
+
+
+def test_one_copy_of_a_listed_mild_allele_is_worded_from_the_list_and_not_as_an_ordinary_carrier(con):
+    _table(con, "findings", [_mild()])
+    r = build_report(con, S)
+    assert r["health"]["items"] == []
+    (item,) = r["carrier"]["items"]
+    assert item["title"] == "GJB2 基因：带一份轻型致病变异 p.Val37Ile" and item["confidence"] == "solid"
+    assert "轻型的致病变异" in item["what"] and "带一份不会引起听力损失" in item["what"]
+    assert "通常不影响你自己的健康" not in item["what"]  # the general carrier sentence is not used
+    assert "PMID 31160754（全文）" in item["sure"] and "摘要" in item["sure"]  # how much of each source was read
+    assert "纯音测听" in item["todo"] and item["facts"]["mild_allele"] == "gjb2_v37i"
+    with i18n.use_lang("en"):
+        (item,) = build_report(con, S)["carrier"]["items"]
+    assert item["title"] == "GJB2: one copy of the mild pathogenic variant p.Val37Ile"
+    assert "PMID 31160754 (full text)" in item["sure"] and not re.search("[一-鿿]", item["what"] + item["sure"] + item["todo"])
+
+
+def test_both_copies_of_a_listed_mild_allele_are_a_health_item_that_is_never_certain_and_never_the_classic_disease(con):
+    _table(con, "findings", [_mild(tier="look", pattern="biallelic", zygosity="hom", mild_case="two_copies")])
+    r = build_report(con, S)
+    assert r["carrier"]["items"] == []
+    (item,) = r["health"]["items"]
+    assert item["title"] == "GJB2 基因：两份拷贝都带有轻型致病变异 p.Val37Ile" and item["confidence"] == "fairly"
+    assert "84%" in item["what"] and "17%" in item["what"] and "确认正常" in item["what"]
+    assert "符合发病条件" not in item["what"]  # never the sentence for two copies of an ordinary pathogenic variant
+
+
+def test_a_listed_allele_inside_a_repeat_is_fairly_certain_at_most_and_says_which_caller_it_was_checked_on(con):
+    row = _mild(gene="CFTR", chrom="chr7", pos=117548630, ref="T", alt="G", rsid=None, variation_id=178713, stars=2,
+                conditions="Cystic fibrosis", mild_allele="cftr_tg12_5t")  # fmt: skip
+    _table(con, "findings", [row])
+    (item,) = build_report(con, S)["carrier"]["items"]
+    assert item["title"] == "CFTR 基因：带一份轻型致病变异 TG12-5T" and item["confidence"] == "fairly"
+    assert any("DRAGEN 4.2.7" in c for c in item["caveats"])
+    assert "ACMG" in item["what"] and "囊性纤维化的携带者" not in item["what"]
+
+
+def test_a_listed_allele_beside_another_pathogenic_variant_is_one_item_worded_from_the_list(con):
+    own = {"gene": "CFTR", "chrom": "chr7", "rsid": None, "stars": 2, "conditions": "Cystic fibrosis", "tier": "look",
+           "pattern": "two_variants_phase_unknown", "n_plp_in_gene": 2, "mild_case": "with_another"}  # fmt: skip
+    _table(con, "findings", [
+        _mild(**own, pos=117548630, ref="T", alt="TG", variation_id=818605, mild_allele="cftr_tg13_5t"),
+        _mild(**own, pos=117559590, ref="ATCT", alt="A", variation_id=7105, mild_allele=None, mild_partner="cftr_tg13_5t",
+              moi_source="condition"),
+    ])  # fmt: skip
+    r = build_report(con, S)
+    (item,) = r["health"]["items"]
+    assert item["id"] == "finding:CFTR:two" and item["confidence"] == "fairly"
+    assert item["title"] == "CFTR 基因：轻型变异 TG13-5T 和另一个致病变异，是否在同一份拷贝上未知"
+    assert "78.8" in item["what"] and "581.7" in item["what"] and "相位" in item["what"]
+    assert "符合发病条件" not in item["what"]

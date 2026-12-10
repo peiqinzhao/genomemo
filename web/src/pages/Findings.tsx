@@ -2,7 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useApi } from "../api/client";
 import { ApiError } from "../api/client";
-import type { CarrierExons, CarrierGene, CarrierResponse, Finding, FindingsResponse, MitoResponse, MitoVariant } from "../api/types";
+import type {
+  CarrierExons,
+  CarrierGene,
+  CarrierResponse,
+  Finding,
+  FindingsResponse,
+  MildWording,
+  MitoResponse,
+  MitoVariant,
+} from "../api/types";
 import { ConflictBar } from "../components/clinvar";
 import { Marked, Term } from "../components/Term";
 import { Icon } from "../components/Icon";
@@ -11,6 +20,7 @@ import {
   Collapsible,
   Empty,
   ErrorState,
+  ExtLink,
   GenotypeGlyph,
   Loading,
   MoreList,
@@ -42,6 +52,7 @@ import {
   MOI_SOURCE,
   moiLabel,
   moiList,
+  MILD_PATTERN,
   PATTERN,
   reasonText,
   sigLabel,
@@ -914,10 +925,72 @@ function FindingRow({ f }: { f: Finding }) {
   );
 }
 
+/** What the list of known mild alleles says about the variant and about this genotype (panels/mild_alleles.yaml). */
+function MildBlock({ w, beside }: { w: MildWording; beside: boolean }) {
+  // the gene's other variant: one sentence, the full text is on the listed allele's own card
+  if (beside)
+    return (
+      <div className="finding-block finding-mild">
+        <p>
+          {t(
+            <>
+              这个基因里的另一个致病变异 <strong>{w.name}</strong> 是已知的轻型致病变异。两者在一起意味着什么，见 {w.name}{" "}
+              自己的那一条；它不按“两个致病变异”的通常含义来读。
+            </>,
+            <>
+              The gene's other pathogenic variant, <strong>{w.name}</strong>, is a known mild pathogenic variant. What the two
+              mean together is explained in {w.name}'s own entry; it is not read as two pathogenic variants usually are.
+            </>,
+          )}
+        </p>
+      </div>
+    );
+  return (
+    <div className="finding-block finding-mild">
+      <div className="label">
+        <Pill tone="info">{w.label}</Pill> {w.name}
+      </div>
+      <p>
+        <Marked text={w.what} />
+      </p>
+      <p>
+        <Marked text={w.meaning} />
+      </p>
+      <p>
+        <strong>{t("下一步：", "Next step: ")}</strong>
+        <Marked text={w.todo} />
+      </p>
+      <p className="fcell-note">
+        <Marked text={w.frequency} />
+      </p>
+      {w.caveat ? <p className="fcell-note">{w.caveat}</p> : null}
+      <p className="fcell-note">
+        {t("依据的文献：", "Sources: ")}
+        {w.sources.map((s, i) => (
+          <span key={s.pmid}>
+            {i ? t("、", ", ") : ""}
+            <ExtLink href={`https://pubmed.ncbi.nlm.nih.gov/${s.pmid}/`}>PMID {s.pmid}</ExtLink>
+            {s.read === "full_text" ? t("（读了全文）", " (full text read)") : t("（只读了摘要）", " (abstract only)")}
+          </span>
+        ))}
+      </p>
+    </div>
+  );
+}
+
 function FindingCard({ f }: { f: Finding }) {
   const conds = fmt.conditions(f.conditions);
   const mois = moiList(f.moi);
-  const basis = tierBasis(String(f.tier), f.pattern);
+  // a listed mild allele is not at its level for the general reason (GJB2 also has dominant conditions)
+  const basis = f.mild_allele
+    ? f.mild_case === "one_copy"
+      ? t(
+          "带一份清单上的轻型致病变异，这个基因里没有发现其他致病变异",
+          "One copy of a listed mild pathogenic variant, and no other pathogenic variant found in the gene",
+        )
+      : null
+    : tierBasis(String(f.tier), f.pattern);
+  const patternNote = f.pattern ? ((f.mild_case ? MILD_PATTERN[f.pattern] : undefined) ?? PATTERN[f.pattern]) : undefined;
   const reasons = [...(basis ? [basis] : []), ...(f.reasons ?? []).map((r) => reasonText(r))];
   const originals = [...(basis ? [""] : []), ...(f.reasons ?? [])];
   const freqs: [string, number | null | undefined][] = [
@@ -939,6 +1012,8 @@ function FindingCard({ f }: { f: Finding }) {
         <MoreList items={conds} max={3} />
       </div>
 
+      {f.mild ? <MildBlock w={f.mild} beside={!f.mild_allele} /> : null}
+
       <div className="finding-grid">
         <div className="fcell">
           <div className="label">{t("基因型", "Genotype")}</div>
@@ -946,7 +1021,7 @@ function FindingCard({ f }: { f: Finding }) {
             <GenotypeGlyph status={f.zygosity} size={16} />
             <span>{copiesText(f.zygosity)}</span>
           </div>
-          {f.pattern && PATTERN[f.pattern] ? <p className="fcell-note">{PATTERN[f.pattern]}</p> : null}
+          {patternNote ? <p className="fcell-note">{patternNote}</p> : null}
           {f.n_plp_in_gene && f.n_plp_in_gene >= 2 ? (
             <p className="fcell-note">
               {t(
@@ -1050,7 +1125,7 @@ function FindingCard({ f }: { f: Finding }) {
           </span>
         </p>
       ) : null}
-      {f.tier === "carrier" ? (
+      {f.tier === "carrier" && !f.mild ? (
         <p className="callout callout-carrier">
           <Icon name="carrier" />
           <span>

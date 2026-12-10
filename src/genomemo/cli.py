@@ -682,8 +682,11 @@ OPTIONAL_MODULES = {"mito": "genomemo.mito", "pgx": "genomemo.pgx.cli", "traits"
                     "candidates": "genomemo.candidates",
                     # after the screen, the read callers and both kinds of leads: it reads all of them
                     "carrier": "genomemo.carrier", "ancestry": "genomemo.ancestry.cli",
-                    "prs": "genomemo.prs.cli", "reads": "genomemo.reads.cli"}
-NO_RUN_COMMAND = {"reads"}  # `reads` has named commands (callable, ...), not `run <sample>`
+                    "prs": "genomemo.prs.cli", "reads": "genomemo.reads.cli",
+                    # no step of its own: the screen reads the list; the command only checks it
+                    "mild": "genomemo.mild"}
+# `reads` has named commands (callable, ...), not `run <sample>`; `mild` only has `validate`
+NO_RUN_COMMAND = {"reads", "mild"}
 MOUNTED: list[str] = []
 
 

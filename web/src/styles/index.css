@@ -2111,6 +2111,25 @@ a.gene-sym:hover {
   gap: 4px;
 }
 
+/* what the list of known mild alleles says about a variant: reading text, set off by a rule on the left */
+.finding-mild {
+  gap: 6px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--line-strong);
+}
+
+.finding-mild p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  max-width: 78ch;
+}
+
+.finding-mild p.fcell-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 .reasons {
   margin: 0;
   padding-left: 18px;

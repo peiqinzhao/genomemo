@@ -116,6 +116,29 @@ export function tierBasis(tier: string, pattern: string | null | undefined): str
 
 // ---------------------------------------------------------------- inheritance patterns
 
+/**
+ * The pattern notes for a row that takes part in the case of a listed mild allele (panels/mild_alleles.yaml):
+ * the general notes below say "fits the conditions for disease", which is not what such a genotype means.
+ */
+export const MILD_PATTERN: Record<string, string> = {
+  carrier: t(
+    "带一份轻型的致病变异，这个基因里没有发现其他致病变异：不会因此发病。",
+    "One copy of a mild pathogenic variant, and no other pathogenic variant found in the gene: this does not cause the disease.",
+  ),
+  biallelic: t(
+    "两份拷贝都带有这个轻型变异：可能有影响，通常较轻，不是典型疾病的基因型。",
+    "Both copies carry this mild variant: it can have an effect, usually a mild one; this is not the genotype of the classic disease.",
+  ),
+  two_variants_phase_unknown: t(
+    "这个基因里有两个致病变异，其中有清单上的轻型变异；无法判断它们在同一份还是两份拷贝上（相位未知）。即使分处两份拷贝，通常也不是典型疾病的基因型。",
+    "Two pathogenic variants in this gene, a listed mild variant among them; it cannot be told whether they are on the same copy or one on each copy (phase unknown). Even one on each copy is usually not the genotype of the classic disease.",
+  ),
+  two_variants_in_trans: t(
+    "这个基因里有两个致病变异，分别在两份拷贝上，其中有清单上的轻型变异：可能有影响，通常较轻，不是典型疾病的基因型。各在哪一份拷贝上是推断出来的，需要临床确认。",
+    "Two pathogenic variants in this gene, one on each copy, a listed mild variant among them: this can have an effect, usually a mild one, and is not the genotype of the classic disease. Which copy each variant is on was inferred and needs clinical confirmation.",
+  ),
+};
+
 export const PATTERN: Record<string, string> = {
   carrier: t(
     "该基因的相关疾病为隐性遗传，通常两份拷贝都受影响才会发病；只有一份时一般是携带者。",
@@ -539,6 +562,10 @@ export function moiList(raw: string | string[] | null | undefined): string[] {
 }
 
 export const MOI_SOURCE: Record<string, string> = {
+  mild_allele_list: t(
+    "已知轻型致病变异的清单（panels/mild_alleles.yaml）：这个变异按隐性读，不按这个基因的其他遗传方式",
+    "The list of known mild pathogenic variants (panels/mild_alleles.yaml): this variant is read as recessive, not by the gene's other inheritance modes",
+  ),
   condition: t("GenCC：与此变异所对应疾病匹配的基因-疾病记录", "GenCC: the gene-disease records that match the condition of this variant"),
   gene: t(
     "GenCC：该基因的全部策展记录（未能匹配到此变异的具体疾病）",
@@ -567,6 +594,41 @@ export const ACMG_RULE: Record<string, string> = {
 /** Translate a `reasons` entry of the findings table. The English original stays available. */
 export function reasonText(r: string): string {
   let m: RegExpMatchArray | null;
+  if ((m = r.match(/^listed mild allele \((.+?)\): pathogenic, with a mild effect/)))
+    return t(
+      `清单上的轻型致病变异（${m[1]}）：致病，但影响较轻，带着这种基因型的人并不都会受影响；按清单里它自己的条目来读，不按频率规则，也不按这个基因的其他遗传方式`,
+      `A listed mild pathogenic variant (${m[1]}): pathogenic, with a mild effect that not everyone with the genotype shows; read by its own entry in the list, not by the frequency rule or the gene's other inheritance modes`,
+    );
+  if ((m = r.match(/^the caller writes this allele as (.+); the ClinVar fields shown are those of the allele's own record$/)))
+    return t(
+      `检测程序把这个等位基因写成 ${m[1]}；这里显示的 ClinVar 信息是这个等位基因自己那条记录的`,
+      `The caller writes this allele as ${m[1]}; the ClinVar fields shown here are those of the allele's own record`,
+    );
+  if ((m = r.match(/^the other P\/LP variant of the gene is a listed mild allele \((.+?)\): together they are not read as the genotype of the classic disease$/)))
+    return t(
+      `这个基因里的另一个致病变异是清单上的轻型变异（${m[1]}）：两者在一起不按典型疾病的基因型来读`,
+      `The gene's other pathogenic variant is a listed mild variant (${m[1]}): together they are not read as the genotype of the classic disease`,
+    );
+  if ((m = r.match(/^one copy of this record is part of the listed mild allele (.+?), which is read at (.+)$/)))
+    return t(
+      `这条记录的一份属于清单上的轻型变异 ${m[1]}，后者在 ${m[2]} 那一条里读`,
+      `One copy of this record is part of the listed mild variant ${m[1]}, which is read at ${m[2]}`,
+    );
+  if (r.startsWith("both copies carry it: a genotype that can have an effect, usually a mild one"))
+    return t(
+      "两份拷贝都带有它：这种基因型可能有影响，通常较轻，不是典型疾病的基因型",
+      "Both copies carry it: a genotype that can have an effect, usually a mild one, not the genotype of the classic disease",
+    );
+  if (r.startsWith("two different listed mild alleles in the gene"))
+    return t(
+      "这个基因里有两个不同的清单上的轻型变异；它们在一起意味着什么，取决于是否分处两份拷贝",
+      "Two different listed mild variants in the gene; what they mean together depends on whether they sit on different copies",
+    );
+  if (r.startsWith("together with another P/LP variant of the gene: on different copies this is a genotype that can have an effect"))
+    return t(
+      "和这个基因的另一个致病变异在一起：如果分处两份拷贝，这种基因型可能有影响，通常较轻，不是典型疾病的基因型",
+      "Together with another pathogenic variant of the gene: on different copies this is a genotype that can have an effect, usually a mild one, not the genotype of the classic disease",
+    );
   if (r.startsWith("ACMG rule needs both copies affected"))
     return t(
       "ACMG 规则要求两份拷贝都受影响；发现了两个变异，但无法确定它们是否分处两份拷贝",
@@ -1511,6 +1573,11 @@ export function leadReasonText(r: string): string {
       return t(
         "另一个变异是 ClinVar 中的致病 / 可能致病变异，见临床发现页",
         "The other variant is pathogenic / likely pathogenic in ClinVar; see the Clinical findings page",
+      );
+    case "second_hit_is_mild_allele":
+      return t(
+        "另一个变异在已知的轻型致病变异清单上：即使分处两份拷贝，通常也不是典型的发病基因型",
+        "The other variant is on the list of known mild pathogenic variants: even on different copies this is usually not the typical disease genotype",
       );
     case "filter":
       return t(`未通过变异检测的过滤（FILTER=${arg}）`, `Failed the variant caller's filters (FILTER=${arg})`);
