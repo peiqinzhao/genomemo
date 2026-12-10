@@ -130,7 +130,8 @@ splice (kind 'splice'; table `splice_pred`, `genomemo ingest splice`, SpliceAI 1
             re-weighted P/LP share of flagged indels is 35.7% against 52.5% for SNVs, but over all regions it is
             35.6% against 32.4%; in the Walker assays (in scope) indels are found less often (sensitivity 0.533,
             16 of 30) at a specificity no worse than SNVs (0.977, 4 of 174 flagged).
-  not assessed  deep intronic alleles (more than 50 bases from an exon), exonic alleles outside the coding sequence
+  not assessed  deep intronic alleles (more than 50 bases from an exon; measured and left out, see the docstring of
+            ingest/splice.py), exonic alleles outside the coding sequence
             and outside the junction regions, single-exon genes, alleles SpliceAI does not score (REF and ALT both
             longer than one base; a REF longer than 100 bases), chrM, and everything when SpliceAI or the table is
             missing (`details.splice.assessed` false). `details.splice` counts each sample's rare alleles by where

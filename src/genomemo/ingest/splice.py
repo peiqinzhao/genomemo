@@ -80,8 +80,44 @@ in the docstring of candidates.py)
     the coding sequence carry no signal in ClinVar (AUC 0.50; 124 P/LP against 600 sampled of 3,685 rare B/LB);
     deep intronic alleles separate less well (AUC 0.86 for SNVs, 304 P/LP against 600 of 8,207; 0.59 for indels, 76
     against 182), are 9,181 to 15,698 rare alleles per person in the six genomes measured (against 351 to 467 in
-    scope), would take hours per person, and their burden was not measured. clinvar_metrics.json,
-    burden_final_scope.tsv.
+    scope) and would take hours per person. clinvar_metrics.json, burden_final_scope.tsv. Their burden was measured
+    afterwards (next point).
+  * Deep intronic alleles (intron_far): measured on 2026-12-09 and left out. Files in
+    data/results/deep_intron_validation/ (NOTES.md); every number below was recounted from the per-allele scores by
+    a second script.
+    - Burden. 1,992 alleles drawn by a hash from the 48,573 rare deep-intronic alleles of disease genes that six
+      public genomes carry, each scored at windows 50, 500 and 4,999: 6 reach 0.2 at window 500 or 4,999 (0.30%, 95%
+      interval 0.14 to 0.66%), 5 at window 50, and 1 reaches 0.5. Times the 9,181 to 15,698 such alleles of one
+      genome that is 28 to 47 flagged alleles a person at 0.2 (interval 13 to 103), beside the 10 to 18 in scope,
+      and about 5 to 8 at 0.5 (interval 1 to 45; it rests on a single hit).
+    - What would be real. None of the six genomes carries a deep-intronic allele that ClinVar calls P/LP (81 of the
+      carried ones are B/LB there). By gnomAD's frequencies of ClinVar's 1,282 such P/LP records a person carries
+      0.04 of them on average (0.02 by the East Asian frequencies), and the 0.2 cut-off would flag 0.015 to 0.026
+      of those: fewer than one flag in a thousand would be a known pathogenic allele. Pathogenic alleles that
+      ClinVar does not hold cannot be counted here.
+    - Discrimination in ClinVar (every P/LP; rare B/LB sampled per stratum, 600 SNVs of 32,696, and re-weighted; raw
+      largest delta; windows 500 and 4,999 flag the same alleles). SNVs: 585 of 919 P/LP reach 0.2 (0.64) and 376
+      reach 0.5 (0.41), against 10 of the 600 rare B/LB at 0.2 (2.2% re-weighted) and 2 at 0.5; two stars and up,
+      201 of 269 against 2 of 300. More than 2,000 bases from an exon: 87 of 223 (0.39). Insertions and deletions:
+      46 of 363 (0.13). Window 50 finds 571 of the 919. An allele counts here only when it is deep intronic on every
+      disease-gene transcript it falls in; the earlier figure above (AUC 0.86) also held alleles that are in another
+      region of an overlapping gene.
+    - Those ClinVar numbers are upper bounds. Submitters use such predictors as evidence, and ClinVar's rare B/LB
+      SNVs are flagged 6 to 7 times as often as a person's own deep-intronic SNVs (2.2% against 5 of 1,453, 0.34%):
+      a share of real flags cannot be carried over from ClinVar to a person.
+    - Laboratory assays (Walker et al. 2023, PMID 37352859: the 104 deep-intronic rows of Table S3, six genes): all
+      6 abnormal splicing events and none of the 98 other rows reach 0.2, at every window. Six events only, and such
+      variants are mostly assayed because a predictor flagged them.
+    - Cost: about 0.7 s an allele with three processes at window 50, so 2 to 3 hours a genome (cost.json there).
+    - Considered and not built: a search limited to recessive genes in which the person already carries one
+      pathogenic allele or has a lead (14 to 21 genes and 12 to 28 SNVs within 2,000 bases of an exon in each of
+      four genomes). SNVs up to 2,000 bases from an exon at 0.5: 326 of 696 P/LP, none of 510 sampled rare B/LB,
+      1 of 487 sampled alleles of the six genomes. In a person without symptoms nearly every such remark would be
+      wrong (a real second allele on the other copy would mostly mean the disease), the share that is real cannot
+      be measured without RNA data, and the project takes no symptoms as input. For a question about one gene the
+      same settings can be run by hand (`run_spliceai`, window 500).
+    - Not measured: whether any flagged allele in these genomes changes splicing; callers other than DRAGEN and the
+      GIAB benchmark calls; alternative transcripts.
   * Cost (Apple M2, 8 GB): one process peaks at 0.75 GB; 1.54 to 1.68 alleles per second with three processes at
     window 50, 0.72 with two at window 4,999 (cost.json). At 351 to 467 alleles in scope per person that is about 3.5
     to 5 minutes for a first genome with three processes; alleles shared with a genome already scored are not sent

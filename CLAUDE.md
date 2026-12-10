@@ -597,6 +597,10 @@ Run `uv run genomemo tables` for the live list. Core tables:
     exon) and exon (coding bases). Never scored, never assessed: intron_far, exon_noncoding (UTRs), single_exon,
     outside_transcript. The canonical +-1, 2 stay with the loss-of-function rule. Readers filter with
     `ingest.splice.scope_sql`.
+  - Deep intronic alleles (intron_far) were measured on 2026-12-09 and stay out: scoring them would add 28 to 47
+    flagged alleles a person, of which fewer than one in a thousand is a known pathogenic allele (numbers in the
+    docstring of `ingest/splice.py`). They remain "not assessed", never "no effect". For a question about one gene
+    they can be scored by hand with the settings given there; the answer is 仅是线索 and needs an RNA test.
   - `status` scored | not_scored (`not_scored_reason`). No row and not_scored are "not assessed"; a score below 0.2 is
     "no predicted effect", never "splicing is normal": against laboratory splicing assays it found 74% of the real
     changes in scope in one collection and 38% in another, and 41% of those inside an exon away from the boundary.

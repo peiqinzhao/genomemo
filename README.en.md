@@ -217,7 +217,9 @@ uv pip install --python data/tools/spliceai/venv/bin/python spliceai==1.3.1 tens
 - **Licence**: the code of SpliceAI 1.3.1 is GPLv3 and the trained models are CC BY-NC 4.0 (personal and non-commercial
   use only). This project does not bundle it; see [DATA_SOURCES.md](DATA_SOURCES.md).
 - **What it cannot see**: variants deep inside an intron (more than 50 bases from an exon) and in the parts of an exon
-  that do not code for protein are not assessed.
+  that do not code for protein are not assessed. Deep intronic variants were measured: scoring them would add 28 to 47
+  predictions a person, of which fewer than one in a thousand is a known pathogenic variant, so they were left out
+  (numbers in [ROADMAP.md](ROADMAP.md)).
 - **A low score does not mean normal splicing**: against two public collections with laboratory results, it found 74%
   and 38% of the real splicing changes within what is assessed.
 - **Most predictions are harmless**: in six public genomes each person has 10 to 18 rare variants that reach the score.
