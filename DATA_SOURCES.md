@@ -135,6 +135,15 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
   （一个 Perl 模块）；这里的分类程序 `src/genomemo/utr5.py` 是按这些定义另写的 Python，仓库里没有插件的代码和论文的数据表。
   测试里的 16 个已发表的致病例子取自论文的补充表 1、2 和正文，坐标换算到了 GRCh38。题录核对过 PubMed；全文和补充表是在做
   测量时读的，取下来的文件只留在 `data/`。
+- **ACMG 清单里携带率一栏的来历，和「按人群频率加权」那次测量用的文献**（2026-12-10）：
+  - 清单论文表 1 到表 4 的携带率，与 Guo MH, Gregg AR, Genet Med 2019;21(9):1940-1947（PMID 30846881）补充表 2 里各人群的最大值
+    在 86 个基因上逐一相同（到小数点后六位）。那篇论文用的是 123,136 人的外显子数据库，所以这一栏不含拷贝数变化。
+    补充表由程序读取，没有逐格人工复核；摘要核对过 PubMed。
+  - 用来对照的两项中国携带者筛查研究：Xi Y et al., Mol Genet Genomic Med 2020;8(9):e1340（PMID 32573981，补充表 S3）；
+    Yang Y et al., PLoS One 2026;21(1):e0338642（PMID 41570006，S3 表）。逐基因的携带率由程序从这两张表读取，题录核对过 PubMed。
+  - 两个轻型变异的依据：Shen J et al., Genet Med 2019;21(11):2442-2452（PMID 31160754，PMC7235630）；Groman JD et al.,
+    Am J Hum Genet 2004;74(1):176-179（PMID 14685937，PMC1181905）。目前只读了摘要。
+  - 取下来的文件和逐样本的表只留在 `data/`，仓库里只有汇总数字。
 - **携带者筛查里 F8 和 RPGR 两处盲区的数字**（2026-12-10 测量；卡片上的句子在 `src/genomemo/carrier_plain.py`）：
   - F8 倒位占多大比例：Lakich D et al., Nat Genet 1993;5(3):236-241（PMID 8275087）；Feng Y et al., Haemophilia
     2021;27(1):e88-e92（PMID 33245802，PMC7898705）。模块说明里另引 Bagnall RD et al., Blood 2002;99(1):168-174（PMID 11756167）。
