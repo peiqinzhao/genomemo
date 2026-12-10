@@ -5519,6 +5519,11 @@ a.gene-sym:hover {
   vertical-align: bottom;
 }
 
+/* A one-word header (inheritance) stays on one line: in Chinese it broke one character per line. */
+.carrier-genes th.nowrap {
+  white-space: nowrap;
+}
+
 .carrier-genes th.num {
   min-width: 96px;
 }

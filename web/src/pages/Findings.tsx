@@ -357,7 +357,7 @@ function CarrierSection({ id, ready }: { id: string; ready: boolean }) {
                   <tr>
                     <th>{t("基因", "Gene")}</th>
                     <th>{t("疾病", "Disease")}</th>
-                    <th>{t("遗传方式", "Inheritance")}</th>
+                    <th className="nowrap">{t("遗传方式", "Inheritance")}</th>
                     <th>{t("结果", "Result")}</th>
                     <th
                       className="num"
@@ -432,7 +432,7 @@ function CarrierRow({ g }: { g: CarrierGene }) {
         {g.condition_zh}
         {g.paper_frequency ? <div className="muted small">{t(<>论文列出的携带率：{g.paper_frequency}</>, <>Carrier rate listed in the paper: {g.paper_frequency}</>)}</div> : null}
       </td>
-      <td>{CARRIER_INHERITANCE[g.inheritance] ?? g.inheritance}</td>
+      <td className="nowrap">{CARRIER_INHERITANCE[g.inheritance] ?? g.inheritance}</td>
       <td>
         <CarrierPill status={g.status} />
         {g.pattern && CARRIER_PATTERN[g.pattern] && g.status !== "none_found" ? (
@@ -534,7 +534,7 @@ function CarrierHiddenRow({ g }: { g: CarrierGene }) {
     <tr className="carrier-row carrier-hidden">
       <td className="mono">{g.gene}</td>
       <td>{g.condition_zh}</td>
-      <td>{CARRIER_INHERITANCE[g.inheritance] ?? g.inheritance}</td>
+      <td className="nowrap">{CARRIER_INHERITANCE[g.inheritance] ?? g.inheritance}</td>
       <td>
         <span className="pill pill-neutral">
           <Icon name="eyeOff" size={12} /> {t("已评估，默认隐藏", "Assessed, hidden by default")}
