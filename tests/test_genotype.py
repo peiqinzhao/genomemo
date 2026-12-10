@@ -352,3 +352,59 @@ def test_gene_coverage_counts_the_shared_stretch_as_not_assessable():
     assert other["cds_callable_pct"] == 100.0 and other["plp_assessable"] == 1
     nodata = gene_coverage(c, {"symbol": "GBA1", "canonical_transcript": "T1"}, "S2")  # no callable regions at all
     assert nodata["cds_callable_pct"] is None and nodata["plp_in_paralog"] == 2
+
+
+def test_the_two_callable_lookups_agree(monkeypatch):
+    """The as-of form used for panels must give what the plain join gives, also where intervals overlap, repeat,
+    share a start, nest, touch, or lie on another chromosome or in another sample."""
+    import random
+
+    from genomemo import genotype
+
+    c = duckdb.connect()
+    c.execute("CREATE TABLE calls (sample VARCHAR, chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, gt VARCHAR, "
+              "zygosity VARCHAR, dosage INTEGER, phased BOOLEAN, dp INTEGER, gq INTEGER, vaf DOUBLE, filter VARCHAR)")
+    c.execute("CREATE TABLE callable (sample VARCHAR, chrom VARCHAR, start_pos INTEGER, end_pos INTEGER)")
+    rng = random.Random(7)
+    rows = []
+    for chrom in ("chr1", "chr2"):
+        for _ in range(400):
+            start = rng.randrange(1, 20_000)
+            rows.append(("S1", chrom, start, start + rng.choice([0, 0, 1, 2, 5, 40, 300])))
+    for _ in range(300):  # many intervals that share a start and differ in their end, in no order
+        start = rng.randrange(40_000, 60_000)
+        rows += [("S1", "chr2", start, start + rng.randrange(0, 400)) for _ in range(rng.choice([2, 3, 5]))]
+    # chr5 holds only these, so its answers can be worked out by hand
+    rows += [("S1", "chr5", 100, 100), ("S1", "chr5", 100, 900), ("S1", "chr5", 100, 300),  # one start, three ends
+             ("S1", "chr5", 950, 960), ("S1", "chr5", 961, 970),  # touching: no single interval holds 958-963
+             ("S1", "chr5", 30_000, 31_000), ("S1", "chr5", 30_200, 30_300),  # nested: the inner one starts later
+             ("S1", "chr5", 30_000, 31_000),  # a repeat
+             ("S2", "chr1", 1, 50_000), ("S2", "chr5", 1, 50_000),  # another sample's intervals
+             ("S1", "chr3", 1, 50_000)]  # a chromosome no site is on
+    c.executemany("INSERT INTO callable VALUES (?, ?, ?, ?)", rows)
+    sites = [("chr5", 958, "ACGTAC", "A"), ("chr5", 30_250, "A", "G"), ("chr5", 30_290, "A" * 30, "A"),
+             ("chr5", 100, "A", "G"), ("chr5", 99, "A", "G"), ("chr5", 850, "A" * 51, "A"), ("chr5", 850, "A" * 52, "A"),
+             ("chr4", 10, "A", "G")]
+    for chrom in ("chr1", "chr2"):
+        for _ in range(1500):
+            sites.append((chrom, rng.randrange(1, 21_000), "A" * rng.choice([1, 1, 1, 2, 3, 8, 60]), "G"))
+    for _ in range(3000):
+        sites.append(("chr2", rng.randrange(40_000, 60_500), "A" * rng.choice([1, 1, 5, 40, 150]), "G"))
+    select = "SELECT * FROM (VALUES " + ", ".join(
+        f"({i}, NULL, '{ch}', {pos}, '{ref}', '{alt}')" for i, (ch, pos, ref, alt) in enumerate(sites)) + ")"
+
+    def run(threshold):
+        monkeypatch.setattr(genotype, "BULK_SITES", threshold)
+        return [(r["status"], r["in_callable"]) for r in genotype.genotype_sites_from(c, "S1", select, sex=None)]
+
+    plain, bulk = run(10**9), run(1)
+    assert plain == bulk
+    seen = {x for _, x in plain}
+    assert seen == {True, False}  # both answers occur, so the comparison is not empty
+    by_site = dict(zip(sites, bulk))
+    assert by_site[("chr5", 958, "ACGTAC", "A")] == ("unknown", False)  # spans two touching intervals
+    assert by_site[("chr5", 30_290, "A" * 30, "A")] == ("hom_ref", True)  # past the inner interval, inside the outer
+    assert by_site[("chr5", 850, "A" * 51, "A")] == ("hom_ref", True) and by_site[("chr5", 850, "A" * 52, "A")][1] is False
+    assert by_site[("chr5", 100, "A", "G")] == ("hom_ref", True) and by_site[("chr5", 30_250, "A", "G")] == ("hom_ref", True)
+    assert by_site[("chr5", 99, "A", "G")][1] is False and by_site[("chr4", 10, "A", "G")][1] is False
+

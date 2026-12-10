@@ -193,7 +193,9 @@ Run `uv run genomemo tables` for the live list. Core tables:
     `ingest sample`; `sources` details `one_copy_bp_settled_by_reads`). Without the reads they stay not callable.
     Never done where there are two copies. The pipeline runs both steps for a man with a gVCF and a CRAM.
   - Rules, error rates measured on a trio and cost are in the docstrings of `reads/callable.py` and `ingest/gvcf.py`:
-    quote the numbers from there. Its table has about 12 times as many intervals.
+    quote the numbers from there. Its table has about 12 times as many intervals, which is why a bulk look-up
+    (`genotype_sites_from` from 2,000 sites on) meets the regions by an as-of join: the plain join took 65 s for
+    the ancestry panel on such a table, the as-of join 1.2 s, with the same rows.
   - Callers: the trio test ran on one DRAGEN 4.2.7 genome. Against GIAB benchmarks, on public files of DRAGEN,
     DeepVariant (1.10.0, 0.8.0) and GATK HaplotypeCaller 3.5 (plain and reblocked), all five were read as they are,
     and a benchmark allele inside the regions that the VCF lacks (a false "reference") came at 0.26 SNVs per Mb for

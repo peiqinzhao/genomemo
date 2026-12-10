@@ -153,6 +153,46 @@ _SITES_TABLE = (
 
 _LOOK_UP = "look up"  # default for `sex`: read it from the sample registry
 
+# From this many sites on, the callable regions are looked up by an as-of join (`_callable_sql`).
+BULK_SITES = 2000
+
+
+def _callable_sql(bulk: bool) -> str:
+    """The query that says, per site with an interval over its position, whether one callable interval holds the
+    whole REF span. Two forms that give the same rows (tests/test_genotype.py holds them against each other):
+
+    - a plain join, for the few sites of a page or a command: it reads only the intervals near each site;
+    - an as-of join, for a panel: each site meets the last interval that starts at or before it, which carries the
+      furthest end of every interval starting at or before it. That end is past the site exactly when some interval
+      holds the site, and past the REF span exactly when some interval holds the whole span, so intervals that
+      overlap or repeat change nothing. The window's frame is RANGE so that intervals sharing a start all carry
+      the same end, whichever of them the join meets (with ROWS the answer would hang on the order of ties; the
+      test does not catch that difference with this DuckDB, so the frame stands on the argument).
+
+    Why two: the plain join compares every site with every interval of its chromosome. Regions read from a gVCF
+    have 9 to 12 million intervals where a BED or the reads give under a million; measured on such a table with
+    the 262,777 sites of the ancestry panel, the plain join took 65 s and the as-of join 1.2 s, with identical
+    rows (5.2 s against 0.1 s on a table of 0.75 million intervals). For 500 sites the plain join is instant and
+    the as-of join pays about a second to sort the intervals."""
+    if not bulk:
+        return """
+        SELECT s.idx, bool_or(s.pos + length(s.ref) - 1 <= r.end_pos) AS in_callable
+        FROM _sites s JOIN callable r
+          ON r.sample = $sample AND r.chrom = s.chrom AND r.start_pos <= s.pos AND r.end_pos >= s.pos
+        GROUP BY s.idx
+        """
+    return """
+        SELECT s.idx, s.pos + length(s.ref) - 1 <= r.end_max AS in_callable
+        FROM _sites s ASOF JOIN (
+          SELECT chrom, start_pos,
+                 max(end_pos) OVER (PARTITION BY chrom ORDER BY start_pos
+                                    RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS end_max
+          FROM callable
+          WHERE sample = $sample AND chrom IN (SELECT DISTINCT chrom FROM _sites)
+        ) r ON r.chrom = s.chrom AND s.pos >= r.start_pos
+        WHERE r.end_max >= s.pos
+        """
+
 
 def genotype_sites(
     con: duckdb.DuckDBPyConnection, sample: str, sites: list[Site], *, sex: str | None = _LOOK_UP
@@ -191,13 +231,9 @@ def _resolve(con: duckdb.DuckDBPyConnection, sample: str, sex: str | None = _LOO
     has_callable = con.execute(
         "SELECT count(*) > 0 FROM information_schema.tables WHERE table_name = 'callable'"
     ).fetchone()[0] and con.execute("SELECT count(*) > 0 FROM callable WHERE sample = ?", [sample]).fetchone()[0]
+    n_sites = con.execute("SELECT count(*) FROM _sites").fetchone()[0]
     callable_cte = (
-        """
-        SELECT s.idx, bool_or(s.pos + length(s.ref) - 1 <= r.end_pos) AS in_callable
-        FROM _sites s JOIN callable r
-          ON r.sample = $sample AND r.chrom = s.chrom AND r.start_pos <= s.pos AND r.end_pos >= s.pos
-        GROUP BY s.idx
-        """
+        _callable_sql(bulk=n_sites >= BULK_SITES)
         if has_callable
         else "SELECT NULL::INTEGER AS idx, NULL::BOOLEAN AS in_callable WHERE false"
     )
