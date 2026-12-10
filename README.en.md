@@ -188,7 +188,10 @@ The gVCF is read by `genomemo ingest gvcf <sample>` (run by `pipeline`; measured
 the same person and refuses a pair that does not match; another run of the same person it cannot tell apart, and
 then the positions where the two runs differ are not counted as callable. A man has one copy of chrX and chrY, and
 from the gVCF alone the callable regions there are about a sixth smaller; with a CRAM registered as well, the reads
-give that part back. Measured on public gVCFs from DRAGEN, DeepVariant and GATK, all of which are read as they are.
+give that part back. The callable regions of mitochondrial DNA also come from the reads when there is a CRAM (a
+mitochondrial result is a share of reads, and the question is whether a base at 10% or more went unreported,
+which only the read-based step answers). So with both files registered `pipeline` runs both steps, and the
+read-based one takes about 37 minutes on a 30x genome. Measured on public gVCFs from DRAGEN, DeepVariant and GATK, all of which are read as they are.
 Against GIAB's benchmark, of every 10,000 real variants the number read as "same as the reference" was about 2 for
 DRAGEN and 13 to 15 for DeepVariant and GATK, about nine in ten of them in stretches where short reads are hard to
 place. Rules and validation numbers are in [ROADMAP.md](ROADMAP.md).

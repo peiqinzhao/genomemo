@@ -81,7 +81,10 @@ Rules (change them here, with a test in tests/test_haplogroups.py)
               filtered calls and length variants in repeats, common in everyone, are not counted); at most
               MT_MAX_GAPS gaps in the callable chrM (from a CRAM a gap marks a base in the reads the VCF does not
               report: single people had 1 to 5, a 1:1 mixture of two people about 40, because a VCF caller often
-              writes nothing where two sequences disagree); the best other hit not on another branch within
+              writes nothing where two sequences disagree; the gaps are counted only when the chrM regions come
+              from the reads or their source is not recorded, `ingest.sample.callable_origin`: in regions read
+              from a gVCF a gap is a place the caller was unsure of, and one single person's DRAGEN gVCF had 40,
+              so there this check is not made); the best other hit not on another branch within
               MT_AMBIGUOUS of the quality; at least one variant (a profile identical to the rCRS fits only the
               rCRS's own branch, H2a2a1; more often the caller skipped chrM).
             shares: where several alleles share a position, each one's share is computed from the allele depths
@@ -529,6 +532,7 @@ class MtProfile:
     majority: list[str] = field(default_factory=list)  # the profile with each mixed position read by its majority
     majority_range: list[tuple[int, int]] = field(default_factory=list)
     gaps: int = 0  # holes inside the callable regions of chrM
+    gaps_tell: bool = True  # whether many gaps point to two sequences: only in regions made from the reads
 
 
 def allele_span(pos: int, ref: str, alt: str, refseq: str) -> tuple[int, int]:
@@ -820,7 +824,7 @@ def assess_maternal(prof: MtProfile, hits: list[dict[str, Any]], tree: PhyloTree
         else:
             reasons.append(f"mixed position(s) {mixed_txt} (heteroplasmy, or two sequences): read by their majority "
                            f"base they give {alt or 'no haplogroup'} instead of {hg}")  # fmt: skip
-    if prof.gaps > MT_MAX_GAPS:
+    if prof.gaps_tell and prof.gaps > MT_MAX_GAPS:
         reasons.append(f"{prof.gaps} gaps in the callable part of chrM (from a CRAM: places where the reads show a "
                        "base the VCF does not report): possibly DNA of two people, or chrM not fully "
                        "called")  # fmt: skip
@@ -1320,6 +1324,9 @@ def call_maternal(con, sample_id: str, out_dir: Path) -> dict[str, Any]:
     row.update(tool_version=haplogrep_version(jar), tree=tree_meta.label)
     tree = load_phylotree(tree_meta.folder)
     prof = mt_profile(calls, intervals, chrm_sequence(), read_rules(tree_meta.folder / "rules.csv"))
+    from ..ingest.sample import callable_origin
+
+    prof.gaps_tell = callable_origin(con, sample_id, "chrM") in (None, "reads")
     out_dir.mkdir(parents=True, exist_ok=True)
     hsd = out_dir / "mt_profile.hsd"
     text = hsd_line(sample_id, prof)

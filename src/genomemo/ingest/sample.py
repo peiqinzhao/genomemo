@@ -179,8 +179,18 @@ def callable_sources(sample: Sample) -> list[tuple[Path, str, list[str] | None]]
 
       1. the BED named in samples.toml (it came with the VCF);
       2. the one `genomemo ingest gvcf` read from the sample's gVCF, when a gVCF is registered;
-      3. the one `genomemo reads callable` computed from the reads: alone, or beside a gVCF for the
-         chromosomes that gVCF has no record on (some pipelines leave chrM out of it).
+      3. the one `genomemo reads callable` computed from the reads: alone, or beside a gVCF for chrM and for
+         the chromosomes that gVCF has no record on (some pipelines leave chrM out of it).
+
+    chrM comes from the reads whenever their regions hold any of it, whatever the gVCF holds. A chrM result is a
+    share of reads, and the read-based step asks the question the `mito` module asks: is there a base at 10% of
+    the reads or more that the VCF does not report? A gVCF answers another one. Measured on the one public
+    genome that has both (DRAGEN 4.2.7): its mitochondrial caller wrote 40 short reference blocks (72 bases)
+    with the filter weak_evidence. 33 had under a tenth of non-reference reads by the caller's own count, 4 lay
+    beside an insertion or deletion that the VCF itself calls (the non-reference reads are that call), and the
+    last 3 showed under 2% of other bases in a pileup at base quality 20. Read as "not callable" they took a
+    position that defines the maternal haplogroup out and left 40 gaps on chrM, against 2 from the reads, and
+    both chrM modules count many gaps as the sign of two people's DNA (see `callable_origin`).
 
     Beside a gVCF the reads have a second use, which `ingest_callable` adds: where the person has one copy
     they settle the blocks that fail on their lowest depth alone (`gvcf.refine_with_reads`).
@@ -189,7 +199,7 @@ def callable_sources(sample: Sample) -> list[tuple[Path, str, list[str] | None]]
     the better source was named, and the reader should know it was not used.
     """
     if sample.callable_bed is not None:
-        return [(sample.callable_bed, "bed given in samples.toml", None)]
+        return [(sample.callable_bed, BED_ORIGIN, None)]
     from ..reads.callable import built_bed as reads_bed
 
     out: list[tuple[Path, str, list[str] | None]] = []
@@ -203,14 +213,67 @@ def callable_sources(sample: Sample) -> list[tuple[Path, str, list[str] | None]]
                 f"samples.toml names a gVCF for {sample.id}, but its callable regions have not been read from it yet: "
                 f"run `genomemo ingest gvcf {sample.id}` first (`genomemo pipeline {sample.id}` does)."
             )
-        out.append((gvcf.built_bed(sample.id), gvcf.ORIGIN, have))
-        missing = [c for c in CHROMS if c not in have]
+        mito_from_reads = (
+            "chrM" in have
+            and reads_bed(sample.id).exists()
+            and bool(gvcf._bed_rows(reads_bed(sample.id), {"chrM"}).get("chrM"))
+        )
+        take = [c for c in have if not (c == "chrM" and mito_from_reads)]
+        out.append((gvcf.built_bed(sample.id), gvcf.ORIGIN, take))
+        missing = [c for c in CHROMS if c not in take]
         if not missing:
             return out
     if reads_bed(sample.id).exists():
-        origin = READS_ORIGIN if missing is None else f"{READS_ORIGIN}, for the chromosomes the gVCF has no record on"
+        origin = (READS_ORIGIN if missing is None
+                  else f"{READS_ORIGIN}, for chrM and the chromosomes the gVCF has no record on")  # fmt: skip
         out.append((reads_bed(sample.id), origin, missing))
     return out
+
+
+BED_ORIGIN = "bed given in samples.toml"
+
+
+def _origin_code(origin: str) -> str:
+    """The short name `callable_origin` returns for one of the origins above."""
+    from . import gvcf
+
+    if origin == BED_ORIGIN:
+        return "bed"
+    if origin == gvcf.REFINED_ORIGIN:
+        return "gvcf+reads"
+    if origin == gvcf.ORIGIN:
+        return "gvcf"
+    return "reads" if origin.startswith(READS_ORIGIN) else "other"
+
+
+def callable_origin(con, sample_id: str, chrom: str) -> str | None:
+    """Where the callable regions of one chromosome came from at the sample's last `ingest sample`:
+    "bed" | "gvcf" | "gvcf+reads" (a gVCF, with the reads settling one-copy blocks) | "reads"; None when it is
+    not recorded (no `sources` view, no row for the sample, or no region on that chromosome).
+
+    Why a module asks: what a hole in the regions means depends on the source. From the reads it is a base in the
+    reads that the VCF does not report; from a gVCF it is a place the caller was unsure of; in a BED someone
+    supplied it is unknown. The two chrM modules count holes as a sign of mixed DNA, which holds for the first
+    meaning only."""
+    import json
+
+    from ..queries import has_table
+
+    if not has_table(con, "sources"):
+        return None
+    row = con.execute("SELECT details FROM sources WHERE name = ?", [f"sample_{sample_id}"]).fetchone()
+    if row is None or row[0] is None:
+        return None
+    details = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+    recorded = (details or {}).get("callable") or {}
+    by_chrom = recorded.get("origin_by_chrom")
+    if by_chrom is not None:
+        return by_chrom.get(chrom)
+    # an ingest made before the origin was recorded per chromosome: one source for every chromosome is still clear
+    source = recorded.get("source")
+    if source == READS_ORIGIN:
+        return "reads"
+    return "bed" if source == BED_ORIGIN else None
 
 
 def ingest_callable(sample: Sample) -> dict | None:
@@ -261,14 +324,20 @@ def ingest_callable(sample: Sample) -> dict | None:
     n, bp = con.execute(
         f"SELECT count(*), sum(end_pos - start_pos + 1) FROM read_parquet('{out}')"
     ).fetchone()
+    present = {r[0] for r in con.execute(f"SELECT DISTINCT chrom FROM read_parquet('{out}')").fetchall()}
     con.close()
+    origin_by_chrom: dict[str, str] = {}
+    for _, origin, chroms in found:
+        for c in chroms or CHROMS:
+            if c in present:
+                origin_by_chrom.setdefault(c, _origin_code(origin))
     staging.publish(out_dir)
     if refined is not None:
         refined.unlink(missing_ok=True)
     origins = [origin for _, origin, _ in found]
     if added:  # the settled chromosomes say where the rest comes from as well
         origins = [o for o in origins if o != gvcf.ORIGIN]
-    stats = {"n_intervals": n, "callable_bp": bp, "source": "; ".join(origins)}
+    stats = {"n_intervals": n, "callable_bp": bp, "source": "; ".join(origins), "origin_by_chrom": origin_by_chrom}
     if added:
         stats["one_copy_bp_settled_by_reads"] = added
     return stats

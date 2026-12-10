@@ -61,6 +61,10 @@ Rules (change them here, with a test in tests/test_mito.py)
                                    of a NUMT or a systematic error, though real hotspots (e.g. 16093) carry it too.
                  mixture_suspected more than MAX_CLEAN_HETEROPLASMY (5) clean heteroplasmies, or more than
                                    haplogroups.MT_MAX_GAPS (10) gaps in the callable chrM: two people's DNA.
+                                   The gaps count only when the chrM regions come from the reads or their source
+                                   is not recorded (`ingest.sample.callable_origin`): a gap is then a base in the
+                                   reads that the VCF does not report. In regions read from a gVCF it is a place
+                                   the caller was unsure of (one single person's DRAGEN gVCF had 40).
                  outside_callable  the position is outside the sample's callable regions on chrM.
                no flag: status heteroplasmy. Without a CRAM the read checks are not run (`read_checked` false):
                strand bias and nuclear copies are then not assessed, and the report should word the row as a hint.
@@ -833,7 +837,11 @@ def analyse(con, sample_id: str, *, reads: Path | str | None = None, mt_rnr1_jso
     clean = sum(status_of(flags[c.key]) == "heteroplasmy" for c in hetero)
     gaps = max(0, len(_merge(intervals)) - 1) if intervals else None
     summary["callable_gaps"] = gaps
-    mixture = clean > MAX_CLEAN_HETEROPLASMY or (gaps or 0) > MT_MAX_GAPS
+    from .ingest.sample import callable_origin
+
+    # Many gaps mean two sequences only in regions made from the reads (see `callable_origin`).
+    gaps_tell = callable_origin(con, sample_id, "chrM") in (None, "reads")
+    mixture = clean > MAX_CLEAN_HETEROPLASMY or (gaps_tell and (gaps or 0) > MT_MAX_GAPS)
     if mixture:
         summary["mixture_suspected"] = True
         summary["reasons"].append(

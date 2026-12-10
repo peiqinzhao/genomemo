@@ -112,7 +112,8 @@ uv run genomemo fetch [name] [--update]      download one public source (catalog
 uv run genomemo ingest gvcf <id>             callable regions read from the sample's gVCF (`gvcf` in samples.toml; before
                                              `ingest sample`; refuses a gVCF that is not the VCF's own run)
 uv run genomemo reads callable <id>          callable regions from the sample's CRAM (when no BED or gVCF came with the VCF;
-                                             with a gVCF, still run for a man: the reads settle chrX and chrY)
+                                             with a gVCF, still run: chrM comes from the reads, and they settle a man's
+                                             chrX and chrY)
 uv run genomemo reads cyp2d6 <id>            CYP2D6 with copy number and hybrids, from the CRAM (Cyrius) -> cyp2d6
 uv run genomemo reads hla <id>               HLA class I and II, from the CRAM (T1K) -> hla_types; run both before `pgx run`
 uv run genomemo reads smn <id>               SMN1 / SMN2 copy number, from the CRAM (SMNCopyNumberCaller) -> smn
@@ -191,7 +192,20 @@ Run `uv run genomemo tables` for the live list. Core tables:
   - One copy (a man's chrX outside the PARs, chrY): a block's lowest depth throws out about a sixth of chrX, so the
     blocks that fail on that alone are settled base by base by the read-based regions when both exist (done by
     `ingest sample`; `sources` details `one_copy_bp_settled_by_reads`). Without the reads they stay not callable.
-    Never done where there are two copies. The pipeline runs both steps for a man with a gVCF and a CRAM.
+    Never done where there are two copies.
+  - chrM comes from the reads whenever they were measured there, beside a gVCF too (`ingest.sample.callable_sources`):
+    a chrM result is a share of reads, and only the read-based step asks whether a base at 10% of the reads or more
+    went unreported. One DRAGEN gVCF left 40 gaps on chrM against 2 from the reads (its `weak_evidence` blocks; none
+    hid such a base: the docstring has the count). The two chrM modules read many gaps as a sign of two people's
+    DNA only where the regions come from the reads (`ingest.sample.callable_origin`; the `sources` row
+    `sample_<id>` records `callable.origin_by_chrom`: bed | gvcf | gvcf+reads | reads). With a gVCF and no CRAM the
+    gaps stay not callable and that check is not made.
+  - The pipeline runs both steps whenever a gVCF and a CRAM are registered (the read-based one takes 37 minutes on
+    a 30x genome).
+  - The gVCF route is the stricter one, and it shows: DRAGEN writes GQ 0 on scattered single bases where every read
+    shows the reference, and a defining position of a pharmacogene on such a base is `unknown`, so the gene is
+    `incomplete` or `ambiguous` (the docstring of `ingest/gvcf.py` has the before and after of one whole pipeline).
+    The rule is not relaxed: the lower error rate of this route comes from those same blocks.
   - Rules, error rates measured on a trio and cost are in the docstrings of `reads/callable.py` and `ingest/gvcf.py`:
     quote the numbers from there. Its table has about 12 times as many intervals, which is why a bulk look-up
     (`genotype_sites_from` from 2,000 sites on) meets the regions by an as-of join: the plain join took 65 s for
@@ -419,7 +433,9 @@ Run `uv run genomemo tables` for the live list. Core tables:
     after the read checks, 仅是线索 from a VCF alone.
   - Heteroplasmy: `status` heteroplasmy | uncertain | likely_artefact with `flags[]`. The read checks (strand,
     reads from nuclear copies of mtDNA) need the CRAM; `read_checked` says whether they ran. A mixed position
-    with no disease record is information, not a health finding. `mixture_suspected` turns every row into a hint.
+    with no disease record is information, not a health finding. `mixture_suspected` turns every row into a hint
+    (more than 5 clean mixed positions, or more than 10 gaps in chrM regions that were made from the reads; the
+    maternal haplogroup uses the same gap rule, and neither counts gaps in regions read from a gVCF).
   - gnomAD v3.1's chrM file is optional (`genomemo fetch gnomad_mt`, `GENOMEMO_GNOMAD_MT`): without it the
     "too common" rules are not applied. MITOMAP is not used.
   - Rules and validation (3,202 public genomes, mother-child pairs, two aligners, PharmCAT end to end) are in

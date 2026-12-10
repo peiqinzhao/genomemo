@@ -576,9 +576,11 @@ def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
 
 def _callable_steps(sample) -> list[tuple[str, list[str]]]:
     """How the sample's callable regions are made, when no BED came with the VCF: from its gVCF when one is
-    registered, else from its reads. The reads also serve beside a gVCF: for chromosomes that gVCF holds no
-    record on (which its index tells), and, where the person has one copy, to settle the blocks that fail on
-    their lowest depth alone (a man's chrX and chrY; see `ingest/gvcf.py`)."""
+    registered, else from its reads. Beside a gVCF the reads are still read whenever there is a CRAM: chrM
+    comes from them (a chrM result is a share of reads, which a gVCF's blocks do not answer; see
+    `ingest.sample.callable_sources`), so does a chromosome the gVCF holds no record on, and where the person
+    has one copy they settle the blocks that fail on their lowest depth alone (a man's chrX and chrY; see
+    `ingest/gvcf.py`)."""
     if sample.callable_bed is not None:
         return []
     from .reads.callable import built_bed as reads_bed
@@ -586,18 +588,10 @@ def _callable_steps(sample) -> list[tuple[str, list[str]]]:
     steps: list[tuple[str, list[str]]] = []
     from_reads = sample.cram is not None and "reads" in MOUNTED
     if sample.gvcf is not None:
-        from .config import CHROMS
         from .ingest import gvcf
 
         if gvcf.built_chroms(sample.id) is None:
             steps.append(("callable regions from the gVCF", ["ingest", "gvcf", sample.id]))
-        have = gvcf.built_chroms(sample.id)
-        if have is None and sample.gvcf.exists() and gvcf.index_of(sample.gvcf) is not None:
-            have = list(gvcf.contigs_with_records(str(sample.gvcf)))  # before the first run: what the index says
-        sex = (sample.sex or "").lower()
-        person = [c for c in CHROMS if not (c == "chrY" and sex == "female")]
-        gap = have is not None and any(c not in have for c in person)
-        from_reads = from_reads and (gap or sex == "male")
     if from_reads and not reads_bed(sample.id).exists():
         steps.append(("callable regions from the reads", ["reads", "callable", sample.id]))
     return steps

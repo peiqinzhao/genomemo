@@ -524,8 +524,12 @@ def test_many_gaps_in_the_callable_chrm_suggest_two_sequences(tree):
     assert prof.gaps == h.MT_MAX_GAPS + 1
     row = h.assess_maternal(prof, [hit("R", 0.97, ["100A"])], tree)
     assert row["status"] == "low_confidence" and "gaps" in row["reasons"][0]
+    # regions that do not come from the reads (a gVCF: a gap is a place the caller was unsure of): not a sign
+    prof.gaps_tell = False
+    row = h.assess_maternal(prof, [hit("R", 0.97, ["100A"])], tree)
+    assert row["status"] == "called" and not row["reasons"]
     prof = h.mt_profile([call(100, "A", "G", 1.0)], h.subtract(FULL, holes[:3]), REFSEQ)
-    assert prof.gaps == 3
+    assert prof.gaps == 3 and prof.gaps_tell
 
 
 def test_a_few_split_marker_positions_are_background():

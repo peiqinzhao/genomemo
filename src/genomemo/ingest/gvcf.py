@@ -54,7 +54,8 @@ Rules (change them here, with a test in tests/test_ingest_gvcf.py)
 
 What it does not do: this step reads no reads. A chromosome the gVCF has no record on (some pipelines
 leave out chrM) is left without regions; `genomemo ingest sample` then takes that chromosome from
-`genomemo reads callable` when that was run. The file must be bgzip-compressed; an index is built under
+`genomemo reads callable` when that was run. It takes chrM from there in any case, whatever this step wrote
+for it (why is measured below and in `ingest.sample.callable_sources`). The file must be bgzip-compressed; an index is built under
 data/tmp when none lies beside it. An index written by htsjdk (the .tbi GATK ships beside its gVCF) holds no
 record counts: the chromosomes with records are then found by one region query each.
 
@@ -101,8 +102,35 @@ false "reference". Autosomes:
     not sure of.
   * Same run: see the rule above. Two runs gave the same BED.
 Not measured by this test: any caller but DRAGEN 4.2.7, any other depth, a woman's genome (chrX with two
-copies goes by the autosomal rules, which were measured), chrM beyond the totals (16.5 kb callable either
-way).
+copies goes by the autosomal rules, which were measured).
+
+The whole pipeline on these regions and on the read-based ones (same genome, 2026-12-09; every result table
+compared row by row):
+  * Time: the steps took what they take on the read-based table (ancestry 40 s, polygenic scores about 3
+    minutes, everything after the read steps and this one 6 minutes; peak memory 1.8 GB).
+  * Unchanged: the rows of the clinical screen, the carrier statuses, the traits, the statuses of the polygenic
+    scores, the structural-variant leads and every read-based module. One lead moved from check to carrier: a
+    90-base deletion whose span these regions hold whole (it is the caller's own passing record) and the
+    read-based ones had a one-base hole in.
+  * Stricter, and visibly so: of PharmCAT's 1,226 positions, 4 (in three genes) lie on bases that DRAGEN gives
+    GQ 0 (FILTER LowGQ), although every read over them (23 to 35, all at a mapping quality of 20 or more) shows
+    the reference base, bar one read at one of them. They are `unknown` on this route, so two of those genes
+    come out `incomplete` and one `ambiguous`, where the read-based regions had every gene called. Such bases
+    come one to a few at a time between passing ones, through whole stretches; they are much
+    of why this route has 12 times the intervals. The rule stays as it is: the lower error rate above comes from
+    leaving out what the caller itself is unsure of, and how many errors would come back with these bases was
+    not measured.
+  * chrM: these regions had 40 gaps there (79 bases; the read-based ones 2 gaps, 3 bases). The gaps are the
+    `weak_evidence` reference blocks of DRAGEN's mitochondrial caller (40 blocks, 72 bases) and its filtered
+    variant records. Of the blocks, 33 had under a tenth of non-reference reads by the caller's own count, 4 lay
+    beside an insertion or deletion that the VCF calls (the non-reference reads are that call), and 3 showed
+    under 2% of other bases in a pileup at base quality 20: none hides a base at 10% of the reads, which is what
+    the chrM modules need to know. With these regions a position that the maternal haplogroup's definition
+    needs cannot be read, and 40 gaps are above the limit of the rule that reads many gaps as two people's DNA,
+    which lowers MT-RNR1 and the maternal line to low_confidence. Hence two rules. `ingest sample` takes chrM from the read-based regions whenever
+    they hold any of it, and the chrM modules count gaps only in regions made from the reads
+    (`ingest.sample.callable_origin`). With both, the chrM results are the read-based ones again. A gVCF with
+    no CRAM keeps its gaps (a position there is unknown), and the mixture check by gaps is not made.
 
 Other callers, measured by a different test (2026-12-09), which cannot be set beside the one above: the
 alleles of a GIAB v4.2.1 benchmark (chr1-22) that lie inside its benchmark regions and inside these regions

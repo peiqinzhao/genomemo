@@ -374,6 +374,31 @@ def test_snv_inside_a_length_tract_is_flagged_and_gnomad_low_level_flag_needs_a_
     assert mito.vcf_flags(hot, REFSEQ, {hot.key: {"common_low_heteroplasmy": True}}) == []
 
 
+def test_many_gaps_mean_two_peoples_dna_only_in_regions_made_from_the_reads(monkeypatch):
+    """From the reads a gap is a base the VCF does not report, and many of them are how a mixture looks. In
+    regions read from a gVCF a gap is a place the caller was unsure of: a single person had 40."""
+    import json
+
+    monkeypatch.setattr(mito, "gnomad_path", lambda: None)
+    con = _lake()
+    con.execute("INSERT INTO calls VALUES ('S6', 'chrM', 9000, 'A', 'G', '0/1', 'het', 1, False, 6000, NULL, 0.5, "
+                "'PASS', 3000, 3000, True)")  # fmt: skip
+    holes = list(range(2000, 2000 + 20 * (mito.MT_MAX_GAPS + 1), 20))  # single bases left out of the regions
+    con.executemany("INSERT INTO callable VALUES ('S6', 'chrM', ?, ?)",
+                    [(a + 1, b - 1) for a, b in zip([0, *holes], [*holes, 16570])])  # fmt: skip
+
+    def run():
+        summ, out = mito.analyse(con, "S6", mt_rnr1_json=PHENO, refseq=REFSEQ)
+        return summ["callable_gaps"], summ["mixture_suspected"], {r["status"] for r in out}, summ["mt_rnr1_status"]
+
+    assert run() == (mito.MT_MAX_GAPS + 1, True, {"uncertain"}, "low_confidence")  # where they came from is not recorded
+    con.execute("CREATE TABLE sources (name VARCHAR, details JSON)")
+    con.execute("INSERT INTO sources VALUES ('sample_S6', ?)", [json.dumps({"callable": {"origin_by_chrom": {"chrM": "reads"}}})])
+    assert run() == (mito.MT_MAX_GAPS + 1, True, {"uncertain"}, "low_confidence")
+    con.execute("UPDATE sources SET details = ?", [json.dumps({"callable": {"origin_by_chrom": {"chrM": "gvcf"}}})])
+    assert run() == (mito.MT_MAX_GAPS + 1, False, {"heteroplasmy"}, "called")  # the gaps are still counted, not acted on
+
+
 def test_many_clean_mixed_positions_mean_two_peoples_dna(monkeypatch):
     monkeypatch.setattr(mito, "gnomad_path", lambda: None)
     con = _lake()

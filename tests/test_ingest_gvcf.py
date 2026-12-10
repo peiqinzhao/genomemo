@@ -607,6 +607,60 @@ def test_the_reads_fill_in_the_chromosomes_a_gvcf_lacks(beds):
     assert rows == [("chr1", 1, 10), ("chr2", 6, 9), ("chrM", 1, 16569)]
 
 
+def test_chrm_comes_from_the_reads_beside_a_gvcf(beds):
+    """A chrM result is a share of reads: the read-based regions answer whether a base at 10% or more went
+    unreported, a gVCF's blocks do not. Every other chromosome stays with the gVCF."""
+    tmp_path, gvcf_built, reads_built = beds
+    gvcf_built(config.CHROMS, [("chr1", 0, 10), ("chrM", 0, 100), ("chrM", 120, 16569)])
+    sample = _plain_sample(tmp_path, gvcf=tmp_path / "s.g.vcf.gz")
+    assert ingest_sample.ingest_callable(sample)["origin_by_chrom"] == {"chr1": "gvcf", "chrM": "gvcf"}  # no reads
+    reads_built([("chr1", 0, 99)])  # reads that were not measured on chrM leave it with the gVCF
+    assert [c for _, _, c in ingest_sample.callable_sources(sample)] == [config.CHROMS]
+    reads_built([("chr1", 0, 99), ("chrM", 0, 16569)])
+    found = ingest_sample.callable_sources(sample)
+    assert [c for _, _, c in found] == [[c for c in config.CHROMS if c != "chrM"], ["chrM"]]
+    stats = ingest_sample.ingest_callable(sample)
+    assert stats["origin_by_chrom"] == {"chr1": "gvcf", "chrM": "reads"}
+    assert "chrM" in stats["source"] and g.ORIGIN in stats["source"]
+    import duckdb
+
+    rows = duckdb.connect().execute(
+        f"SELECT chrom, start_pos, end_pos FROM read_parquet('{tmp_path}/lake/callable/sample=S1/callable.parquet')").fetchall()
+    assert rows == [("chr1", 1, 10), ("chrM", 1, 16569)]  # chr1 of the reads is not taken, chrM of the gVCF neither
+
+
+def test_where_a_chromosomes_regions_came_from_is_recorded_and_read_back(beds):
+    import duckdb
+
+    tmp_path, gvcf_built, reads_built = beds
+    gvcf_built(config.CHROMS, [("chr1", 0, 10), ("chrX", 0, 100), ("chrX", 300, 400), ("chrM", 0, 50)])
+    _write_bed(g.depth_only_bed("S1"), [("chrX", 100, 300)])
+    reads_built([("chr1", 0, 99), ("chrX", 50, 250), ("chrM", 0, 16569)])
+    stats = ingest_sample.ingest_callable(_plain_sample(tmp_path, gvcf=tmp_path / "s.g.vcf.gz"))
+    assert stats["origin_by_chrom"] == {"chr1": "gvcf", "chrX": "gvcf+reads", "chrM": "reads"}
+
+    con = duckdb.connect()
+    assert ingest_sample.callable_origin(con, "S1", "chrM") is None  # no `sources` at all
+    con.execute("CREATE TABLE sources (name VARCHAR, details JSON)")
+    assert ingest_sample.callable_origin(con, "S1", "chrM") is None  # no row for the sample
+    con.execute("INSERT INTO sources VALUES ('sample_S1', ?)", [json.dumps({"callable": stats})])
+    assert [ingest_sample.callable_origin(con, "S1", c) for c in ("chr1", "chrX", "chrM", "chr2")] == [
+        "gvcf", "gvcf+reads", "reads", None]  # fmt: skip
+    # an ingest made before the origin was recorded: one source for every chromosome is still clear, a mix is not
+    for name, source, want in (("sample_OLD1", ingest_sample.READS_ORIGIN, "reads"),
+                               ("sample_OLD2", ingest_sample.BED_ORIGIN, "bed"),
+                               ("sample_OLD3", g.ORIGIN, None),
+                               ("sample_OLD4", None, None)):  # fmt: skip
+        con.execute("INSERT INTO sources VALUES (?, ?)", [name, json.dumps({"callable": {"source": source}})])
+        assert ingest_sample.callable_origin(con, name.removeprefix("sample_"), "chrM") == want
+    con.execute("INSERT INTO sources VALUES ('sample_NONE', ?)", [json.dumps({"label": "no regions"})])
+    assert ingest_sample.callable_origin(con, "NONE", "chrM") is None
+    # a BED that came with the VCF
+    given = _write_bed(tmp_path / "given.bed.gz", [("chr1", 0, 10), ("chrM", 0, 16569)])
+    stats = ingest_sample.ingest_callable(_plain_sample(tmp_path, callable_bed=given))
+    assert stats["origin_by_chrom"] == {"chr1": "bed", "chrM": "bed"}
+
+
 # --- the pipeline -------------------------------------------------------------------------------
 
 
@@ -618,17 +672,18 @@ def test_the_pipeline_reads_the_gvcf_before_the_sample(beds, monkeypatch):
     def steps(**kw) -> list[str]:
         return [" ".join(args) for _, args in cli._callable_steps(_plain_sample(tmp_path, **kw))]
 
-    # a woman: the gVCF answers alone once it covers her chromosomes
-    assert steps(gvcf=gvcf_file, cram=cram, sex="female") == ["ingest gvcf S1"]
-    gvcf_built([c for c in config.CHROMS if c != "chrY"], [("chr1", 0, 10)])  # nothing on chrY is no gap for her
-    assert steps(gvcf=gvcf_file, cram=cram, sex="female") == []
-    gvcf_built([c for c in config.CHROMS if c not in ("chrY", "chrM")], [("chr1", 0, 10)])
-    assert steps(gvcf=gvcf_file, cram=cram, sex="female") == ["reads callable S1"]  # the reads fill in chrM
-    assert steps(gvcf=gvcf_file, sex="female") == []  # no reads to fill it in with
-    # a man: the reads also settle the one-copy blocks of chrX and chrY, so they are read whenever he has a CRAM
+    # beside a gVCF the reads are read whenever there is a CRAM, for a woman as for a man: chrM comes from
+    # them, and a man's chrX and chrY are settled by them
+    for sex in ("female", "male"):
+        assert steps(gvcf=gvcf_file, cram=cram, sex=sex) == ["ingest gvcf S1", "reads callable S1"]
+        assert steps(gvcf=gvcf_file, sex=sex) == ["ingest gvcf S1"]  # no reads: the gVCF answers alone
     gvcf_built(config.CHROMS, [("chr1", 0, 10)])
-    assert steps(gvcf=gvcf_file, cram=cram) == ["reads callable S1"]
-    assert steps(gvcf=gvcf_file) == []
+    for sex in ("female", "male"):
+        assert steps(gvcf=gvcf_file, cram=cram, sex=sex) == ["reads callable S1"]
+        assert steps(gvcf=gvcf_file, sex=sex) == []
+    monkeypatch.setattr(cli, "MOUNTED", [])  # the reads commands are not installed: nothing to run them with
+    assert steps(gvcf=gvcf_file, cram=cram) == []
+    monkeypatch.setattr(cli, "MOUNTED", ["reads"])
     reads_built([("chr1", 0, 5)])
     assert steps(gvcf=gvcf_file, cram=cram) == []
     # no gVCF: as before
