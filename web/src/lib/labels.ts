@@ -346,6 +346,11 @@ export function noteText(note: string): string {
     );
   if (note.startsWith("call on chrY in a female sample"))
     return t("女性样本在 Y 染色体上出现了检出：多半是检测假象", "A call on the Y chromosome in a female sample: most likely an artefact");
+  if (note.startsWith("no record, and this sample has no copy of this chromosome"))
+    return t(
+      "没有记录；这个样本登记为女性，没有 Y 染色体，这里无从判断",
+      "No record. The sample is registered as female and has no Y chromosome, so there is nothing to judge here",
+    );
   return note;
 }
 

@@ -268,7 +268,8 @@ HLA 分型第一次运行时会下载 IPD-IMGT/HLA 的等位基因库，并按�
 （只发送公开序列的校验和，不发送任何读段；`GENOMEMO_OFFLINE=1` 时跳过这些序列）。
 
 想先看效果，可以用一份公开的、带 CRAM 的基因组：`uv run genomemo fetch dragen_hg00465`（1000 Genomes 的一位南方汉族男性，
-Illumina 公开的 DRAGEN 重分析，约 15 GB），然后照上面的方式登记 `vcf` 和 `cram`。
+Illumina 公开的 DRAGEN 重分析，约 15 GB），然后照上面的方式登记 `vcf` 和 `cram`。同一套数据里一位女性的基因组是
+`dragen_hg00464`（约 20 GB，带 gVCF；登记时写 `sex = "female"`，并加上 `gvcf`）。
 
 ### 祖源：更广的参考人群（可选）
 

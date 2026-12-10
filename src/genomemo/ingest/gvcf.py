@@ -102,8 +102,16 @@ false "reference". Autosomes:
     2026-12-09), 105,305 are callable (read-based 105,603): the gVCF route is the stricter one, and what it
     drops are mostly blocks the caller itself was not sure of.
   * Same run: see the rule above. Two runs gave the same BED.
-Not measured by this test: any caller but DRAGEN 4.2.7, any other depth, a woman's genome (chrX with two
-copies goes by the autosomal rules, which were measured).
+A woman's genome (his mother's own files, same caller, 2026-12-10): chrX with two copies goes by the autosomal
+rules, and her son's one X tests them. Of the 93,206 alleles he carries on chrX outside the pseudo-autosomal
+regions with a confident call (78,120 SNVs, 15,086 indels), she has no record on a callable site, a false
+"reference", at 3 (1 SNV, 2 indels); 90 are unknown and 52 show another allele at the site. 94.5% of her chrX
+outside those regions is callable (his, with the reads settling the depth-only blocks: 94.6%). The other
+direction, her homozygous alleles in him, gave the 10 of the one-copy rule above again. Her file reads chrX at
+0.91 and chrY at 0.09 of the autosomal depth; registered as a man's it was refused by the chrX rule, and nothing
+was written. No chrY region is written for a woman: her VCF holds 3,459 records there, every one with the
+caller's own PloidyConflict filter. One mother and son.
+Not measured by this test: any caller but DRAGEN 4.2.7, any other depth.
 
 The whole pipeline on these regions and on the read-based ones (same genome, 2026-12-09; every result table
 compared row by row):

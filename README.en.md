@@ -329,7 +329,8 @@ CRAM's reference from EBI by their checksums (only the checksums of public seque
 
 To see it work first, use a public genome that comes with a CRAM: `uv run genomemo fetch dragen_hg00465` (a Southern
 Han Chinese man from 1000 Genomes, Illumina's public DRAGEN re-analysis, about 15 GB), then register `vcf` and `cram`
-as above.
+as above. A woman's genome from the same data set is `dragen_hg00464` (about 20 GB, with a gVCF; register it with
+`sex = "female"` and add `gvcf`).
 
 ### Ancestry: a wider set of reference groups (optional)
 

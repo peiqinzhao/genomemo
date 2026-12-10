@@ -45,7 +45,10 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
 - Copies follow the registered sex (`config.expected_copies`): a man has one copy of chrX outside
   the pseudo-autosomal regions and one of chrY. There the depth floor is 5 reads instead of 10,
   reference shows as one allele, and a heterozygous call is flagged as a likely artefact (real
-  VCFs hold over a thousand of them). Every genotype result carries `copies`; the clinical
+  VCFs hold over a thousand of them). A woman has no chrY (`copies` 0): a call there is flagged as a likely
+  artefact (one DRAGEN VCF of a woman holds 3,459, each with the caller's own PloidyConflict filter), and a
+  missing record is `unknown`, never `hom_ref`, whatever a regions file lists there (a provider's BED does not
+  know the sex). Every genotype result carries `copies`; the clinical
   screen, the rare-variant leads and the PharmCAT input follow the same rule.
 - The alpha-globin cluster follows the same one-copy rules where the reads show a deletion on one chromosome
   (`hba` row `called`; see the `hba` table below): a homozygous call there is one copy of the variant.
@@ -115,7 +118,8 @@ uv run genomemo samples                      uv run genomemo tables [view]
 uv run genomemo setup [--ancestry]           fresh clone: fetch every public source, build the shared tables
 uv run genomemo fetch [name] [--update]      download one public source (catalog in fetch.py: reference, clinvar,
                                              pharmcat, gnomad, gnomad_mt, wbbc, ...; `giab_hg005` is a public test genome,
-                                             `dragen_hg00465` one with reads, chrX, chrY and chrM, 15 GB)
+                                             `dragen_hg00465` one with reads, chrX, chrY and chrM, 15 GB;
+                                             `dragen_hg00464` a woman's, with her gVCF, 20 GB)
 uv run genomemo ingest gvcf <id>             callable regions read from the sample's gVCF (`gvcf` in samples.toml; before
                                              `ingest sample`; refuses a gVCF that is not the VCF's own run)
 uv run genomemo reads callable <id>          callable regions from the sample's CRAM (when no BED or gVCF came with the VCF;
@@ -1273,6 +1277,13 @@ stand-in: Illumina's public DRAGEN re-analysis with a 30x CRAM and a VCF that ha
 read-based steps, the one-copy rules and the mitochondrial rule were developed and checked on it; his
 parents and the gVCF are public too and gave the error rates quoted in `reads/callable.py`. Like every
 sample, his genotypes, star alleles, HLA types and haplogroups stay under `data/`: none in code, tests or docs.
+
+HG00464 (his mother in the 1000 Genomes pedigree; `genomemo fetch dragen_hg00464`, 20 GB with her gVCF) is the
+same kind of delivery for a woman. The whole pipeline was run on her files once (2026-12-10, 2 hours 10 minutes
+with every read step): chrX with two copies in every module, no chrY, the women-only scores, and her son's one X
+as a test of her reference readings on chrX (numbers in the docstring of `ingest/gvcf.py`). No local sample
+carries a P/LP allele in an X-linked list gene, so a woman's X-linked carrier reading still rests on synthetic
+rows. Her results stay under `data/` like everyone's.
 
 ## Working style
 

@@ -151,6 +151,20 @@ def test_calls_that_contradict_the_sex_are_flagged(sexcon):
     assert y["copies"] == 0 and "call on chrY in a female sample (possible artefact)" in y["notes"]
 
 
+def test_a_missing_record_on_chry_in_a_woman_is_never_reference(sexcon):
+    """A regions file can list chrY for everyone (a provider's BED does not know the sex). Where a woman has no
+    record there, there is no chromosome to read: unknown with the reason, never "same as the reference"."""
+    sexcon.execute("INSERT INTO callable VALUES ('S1', 'chrY', 4000000, 4001000)")
+    inside = at(sexcon, "chrY", 4_000_500, "A", "G", "female")
+    assert (inside["status"], inside["copies"], inside["confident"]) == ("unknown", 0, False)
+    assert inside["notes"] == ["no record, and this sample has no copy of this chromosome (registered as female)"]
+    outside = at(sexcon, "chrY", 9_000_000, "A", "G", "female")
+    assert (outside["status"], outside["notes"]) == ("unknown", inside["notes"])
+    # A man reads the same callable position as his one copy of the reference.
+    male = at(sexcon, "chrY", 4_000_500, "A", "G", "male")
+    assert (male["status"], male["genotype"], male["copies"], male["confident"]) == ("hom_ref", "A", 1, True)
+
+
 def test_reference_on_one_copy_is_shown_as_one_allele(sexcon):
     male = at(sexcon, "chrX", 5_000_500, "A", "T", "male")
     assert (male["status"], male["genotype"], male["copies"], male["confident"]) == ("hom_ref", "A", 1, True)

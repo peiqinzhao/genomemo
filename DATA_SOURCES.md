@@ -28,7 +28,7 @@
 | GRCh38 参考序列 (NCBI) | 标准化、校验 | NCBI 不限制；请求注明 NLM | `genomemo fetch reference` |
 | GIAB 基因组分层文件 v3.6（NIST） | 短读长难以准确定位的区域：片段重复、在基因组别处有近似相同序列的片段。用来给落在这些区域里的罕见变异线索降级。另取一个文件：串联重复和单碱基重复的区段，用来给落在其中、不打乱读码框的插入缺失降级 | NIST 的作品在美国不受版权保护，可自由使用和再分发，改动后需注明；请求注明来源并引用 | `genomemo fetch giab_strat`（36 MB，核对过发布方的 MD5） |
 | GIAB v4.2.1 (HG005/6/7) | 仅用于测试 | "There are no restrictions on the use of this data." | `genomemo fetch giab_hg005`（另两个样本手动下载） |
-| 1000 Genomes 的 DRAGEN 重分析（Illumina，AWS 开放数据） | 仅用于测试：一份带 CRAM、X、Y 和线粒体的公开基因组 | 1000 Genomes 数据本身无 embargo；这份重分析的登记页许可一栏写的是 "TBD"（见下面的说明） | `genomemo fetch dragen_hg00465`（约 15 GB） |
+| 1000 Genomes 的 DRAGEN 重分析（Illumina，AWS 开放数据） | 仅用于测试：带 CRAM、X、Y 和线粒体的公开基因组（一位男性，和一位女性） | 1000 Genomes 数据本身无 embargo；这份重分析的登记页许可一栏写的是 "TBD"（见下面的说明） | `genomemo fetch dragen_hg00465`（约 15 GB）；一位女性的同类数据是 `dragen_hg00464`（约 20 GB，带 gVCF） |
 | IPD-IMGT/HLA 3.66.0 | HLA 分型用的等位基因序列 | CC BY-ND：可以使用和原样分发，要求引用；**改动后的数据不得分发**（见下面的说明） | 第一次运行 `genomemo reads hla` 时下载，核对 MD5 |
 | EBI 的 CRAM 参考序列库 | 读取 CRAM 里比对到 HLA 等附加序列上的读段（只发送序列的校验和） | 公开的参考序列 | HLA 分型时按需取回，缓存在 `data/ref/cram_cache/` |
 | PhyloTree 17 Forensic Update 1.3（随 Haplogrep 3 安装） | 线粒体谱系树：母系单倍群 | 树的发布包是 MIT | 安装 Haplogrep 3 时用它的 `trees` 命令从 GitHub 下载一次 |

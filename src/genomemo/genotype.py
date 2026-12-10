@@ -427,6 +427,10 @@ def _resolve(
         elif r["in_callable"] and deleted is not None and copies == 0:
             status, dosage = "unknown", None
             notes.append("no record, and there is nothing to genotype")
+        elif copies == 0 and deleted is None:
+            # chrY in a woman: there is no chromosome to read, whatever a regions file says about the position
+            status, dosage = "unknown", None
+            notes.append("no record, and this sample has no copy of this chromosome (registered as female)")
         elif r["in_callable"]:
             status, dosage = "hom_ref", 0
         else:

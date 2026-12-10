@@ -153,6 +153,20 @@ CATALOG: dict[str, Source] = {
             root="raw/HG00465",
         ),
         Source(
+            # The same kind of delivery for a woman (two copies of chrX, no chrY), with her gVCF: his mother in the
+            # 1000 Genomes pedigree. The whole pipeline was run on these files once (ROADMAP.md). About 20.5 GB.
+            # Register it in data/samples.toml with `vcf`, `gvcf`, `cram` and `sex = "female"`.
+            "dragen_hg00464", "DRAGEN 4.2.7",
+            "Test sample with reads: 1000 Genomes HG00464 (Southern Han Chinese woman), 30x CRAM, VCF and gVCF",
+            "1000 Genomes data: no embargo; the re-analysis itself states no licence (DATA_SOURCES.md)",
+            {f"HG00464.final.{ext}": f"{DRAGEN_1KG}/HG00464/HG00464.final.{ext}"
+             for ext in ("hard-filtered.vcf.gz", "hard-filtered.vcf.gz.tbi", "hard-filtered.vcf.gz.md5sum",
+                         "hard-filtered.gvcf.gz", "hard-filtered.gvcf.gz.tbi",
+                         "cram", "cram.crai", "cram.md5sum",
+                         "sv.vcf.gz", "sv.vcf.gz.tbi", "cnv.vcf.gz", "cnv.vcf.gz.tbi")},
+            root="raw/HG00464",
+        ),
+        Source(
             "ensembl", "116", "Ensembl gene models (GFF3) for bcftools csq", "Apache 2.0 / EMBL-EBI terms",
             {"Homo_sapiens.GRCh38.116.chr.gff3.gz":
              "https://ftp.ebi.ac.uk/ensemblorg/pub/release-116/gff3/homo_sapiens/Homo_sapiens.GRCh38.116.chr.gff3.gz"},
