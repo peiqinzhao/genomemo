@@ -156,6 +156,76 @@ def test_the_guard_looks_only_at_rows_it_could_change():
     assert not any("moi_guard" in r for r in rows)
 
 
+def _condition_modes(gencc, *ids, gene="G"):
+    """The modes the screen reads for a ClinVar record of `gene` that names the MONDO ids `ids`, from GenCC rows
+    given as (gene, mode, classification, MONDO id); None when no row is read."""
+    import duckdb
+
+    from genomemo.screen import MOI_CONDITION_SQL
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE gene_disease (gene VARCHAR, moi VARCHAR, classification VARCHAR, disease_id VARCHAR)")
+    con.executemany("INSERT INTO gene_disease VALUES (?, ?, ?, ?)", [(g, m, c, f"MONDO:{d}") for g, m, c, d in gencc])
+    con.execute("CREATE TABLE v AS SELECT ? AS gene, ? AS disease_ids",
+                [gene, "|".join(f"MONDO:MONDO:{i},MedGen:C{i}" for i in ids)])
+    return con.execute(f"SELECT {MOI_CONDITION_SQL.format(a='v')} FROM v").fetchone()[0]
+
+
+GROUP_AD = ("G", "AD", "Supportive", "0000005")  # a disease group's mode, given to each of the group's genes
+
+
+def test_a_supportive_row_cannot_tell_a_gene_curated_as_recessive_that_one_copy_has_an_effect():
+    gencc = [("G", "AR", "Definitive", "0000001"), GROUP_AD]
+    assert _condition_modes(gencc, "0000005") is None  # nothing read: the gene's own modes follow, and they are recessive
+    assert _condition_modes(gencc, "0000001", "0000005") == ["AR"]
+    assert _condition_modes([("G", "AR", "Definitive", "0000001"), ("G", "SD", "Supportive", "0000005")], "0000005") is None
+    # end to end: one copy in such a gene is carrier status, read from the gene
+    assert tier(moi_set=["AR"], moi_condition=_condition_modes(gencc, "0000005")) == ("carrier", "carrier")
+
+
+def test_a_recessive_supportive_row_for_another_disease_is_read_as_it_is():
+    """It claims nothing more than the curated rows do, and the disease can be a second, recessive one of the gene:
+    leaving it out would read the record by the gene's dominant disease."""
+    gencc = [("G", "AD", "Strong", "0000002"), ("G", "AR", "Supportive", "0000005")]
+    assert _condition_modes(gencc, "0000005") == ["AR"]
+    assert _condition_modes(gencc, "0000002", "0000005") == ["AD", "AR"]
+    assert _condition_modes([("G", "XL", "Definitive", "0000001"), ("G", "AR", "Supportive", "0000005")], "0000005") == ["AR"]
+
+
+def test_a_supportive_row_is_read_with_a_kind_of_inheritance_the_curated_rows_give_the_gene():
+    gencc = [("G", "AR", "Definitive", "0000001"), ("G", "AD", "Moderate", "0000002"), GROUP_AD]
+    assert _condition_modes(gencc, "0000005") == ["AD"]
+    assert _condition_modes(gencc, "0000001", "0000005") == ["AD", "AR"]
+    # dominant and semidominant are one kind: in both, one copy has an effect
+    assert _condition_modes([("G", "AR", "Definitive", "0000001"), ("G", "SD", "Strong", "0000002"), GROUP_AD], "0000005") == ["AD"]
+    # X-linked is a kind of its own
+    assert _condition_modes([("G", "XL", "Definitive", "0000001"), GROUP_AD], "0000005") is None
+    assert _condition_modes([("G", "XL", "Definitive", "0000001"), ("G", "XL", "Supportive", "0000005")], "0000005") == ["XL"]
+
+
+def test_a_supportive_row_is_read_in_a_gene_without_a_curated_row():
+    assert _condition_modes([GROUP_AD], "0000005") == ["AD"]
+    # a Limited row is no curated row: it gives no mode and does not silence the Supportive one
+    assert _condition_modes([GROUP_AD, ("G", "AR", "Limited", "0000001")], "0000005") == ["AD"]
+    assert _condition_modes([("G", "AR", "Limited", "0000001")], "0000001") is None
+    # another gene's curated rows say nothing about this gene
+    assert _condition_modes([GROUP_AD, ("H", "AR", "Definitive", "0000001")], "0000005") == ["AD"]
+    assert _condition_modes([GROUP_AD, ("H", "AR", "Definitive", "0000005")], "0000005") == ["AD"]
+
+
+def test_where_curated_rows_name_the_disease_a_supportive_row_that_contradicts_them_is_not_read():
+    # the gene has a dominant disease too, but for this disease the curated rows say recessive
+    gencc = [("G", "AR", "Definitive", "0000001"), ("G", "AD", "Strong", "0000002"), ("G", "AD", "Supportive", "0000001")]
+    assert _condition_modes(gencc, "0000001") == ["AR"]
+    assert _condition_modes(gencc, "0000001", "0000002") == ["AD", "AR"]
+    # one that says the same about one copy is read: nothing is lowered where the sources agree
+    agree = [("G", "SD", "Strong", "0000001"), ("G", "AD", "Supportive", "0000001")]
+    assert _condition_modes(agree, "0000001") == ["AD", "SD"]
+    assert tier(moi_set=["SD"], moi_condition=_condition_modes(agree, "0000001")) == ("act", "dominant")
+    # curated rows that differ among themselves are all read, and the Supportive row beside the one it agrees with
+    assert _condition_modes([*gencc, ("G", "SD", "Moderate", "0000001")], "0000001") == ["AD", "AR", "SD"]
+
+
 def test_common_allele_goes_to_review():
     assert tier(moi_set=["AD"], af_gnomad=0.05)[0] == "review"
 

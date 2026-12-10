@@ -79,22 +79,80 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                count them (`expert_panel`); without the table every mode is read as before, and the details say so.
                Measured (2026-12-10; ERepo export of that date, ClinVar 2026-11-29; one made-up heterozygous carrier
                of each ClinVar P/LP record with a statement, sound call, only P/LP variant of its gene; counted by
-               two scripts written apart, tables in data/results/panel_moi_build): 5,623 such records, 108 on chrM
-               left out; of 5,515, the mode was read for 5,494 (AR 2,456, AD 1,988, XL 574, SD 476) and not for 21
-               (11 another gene's statement, 4 several modes, 3 MT or other, 2 listed mild alleles, 1 recessive
-               against the gene). 1,464 patterns change: 647 records in 26 genes to carrier (RPE65 137, ITGB3 78,
-               CAPN3 76, ABCA4 49 first; GJB2 20, among them c.235delC), 417 in 26 genes to dominant (ATM 91, FBN1
-               82, SERPINC1 37, RYR1 36 first), 399 to semidominant (LDLR 203, GCK 171, FOXN1 23, 2 more) and 1 to
-               dominant_or_recessive. Levels: 628 look to carrier, 327 look to act (GCK 99, ATM 89 first), 6 act to
-               carrier (DNAH5 3, ABCA4, CYP1B1 and VWF 1 each: records whose own conditions read dominant, of
-               alleles a panel states AR) and 1 act to look (an LZTR1 loss of function whose record names dominant
-               conditions only: the loss-of-function bar). That bar sets 9 panel-stated AR alleles aside (LZTR1 8,
-               SCN1B 1); the score sets none aside, because no allele that is read as panel-stated AR lies in a
-               gene with score 3. In the 630 genes with both modes, 631 records are stated AR (499 read
-               dominant_or_recessive before, 130 carrier, 2 dominant; now 622 carrier, 9 dominant_or_recessive) and
-               1,082 AD, SD or XL (now 810 dominant, 272 semidominant). Not measured: whether one copy of a
+               two scripts written apart, tables in data/results/panel_moi_build; recounted by one of them after the
+               rule for GenCC's Supportive rows, below, and these are the numbers after it): 5,623 such records,
+               108 on chrM left out; of 5,515, the mode was read for 5,494 (AR 2,456, AD 1,988, XL 574, SD 476) and
+               not for 21 (11 another gene's statement, 4 several modes, 3 MT or other, 2 listed mild alleles, 1
+               recessive against the gene). 1,298 patterns change: 481 records in 20 genes to carrier (RPE65 137,
+               ITGB3 78, CAPN3 76, GUCY2D 35 first; GJB2 20, among them c.235delC), 417 in 26 genes to dominant
+               (ATM 91, FBN1 82, SERPINC1 37, RYR1 36 first), 399 to semidominant (LDLR 203, GCK 171, FOXN1 23, 2
+               more) and 1 to dominant_or_recessive. Levels: 468 look to carrier, 327 look to act (GCK 99, ATM 89
+               first), 1 act to carrier (VWF: a record whose own conditions read dominant, of an allele a panel
+               states AR) and 1 act to look (an LZTR1 loss of function whose record names dominant conditions
+               only: the loss-of-function bar). That bar sets 9 panel-stated AR alleles aside (LZTR1 8, SCN1B 1);
+               the score sets none aside, because no allele that is read as panel-stated AR lies in a gene with
+               score 3. In the 630 genes with both modes, 631 records are stated AR (488 read
+               dominant_or_recessive before, 141 carrier, 2 dominant; now 622 carrier, 9 dominant_or_recessive) and
+               1,082 AD, SD or XL (now 810 dominant, 272 semidominant). (While every Supportive row was still read,
+               1,464 patterns changed, 647 of them to carrier, and 6 readings went from act to carrier: the
+               panels were then also correcting what that rule now reads correctly without them.) Not measured:
+               whether one copy of a
                panel-stated AR allele that is no loss of function can matter in a gene where other alleles are
                dominant; the statement is taken at its word there.
+               GenCC rows (`MOI_CONDITION_SQL`): a record's conditions are read from the rows classified
+               Definitive, Strong or Moderate (the curated rows), and from a row classified Supportive unless it
+               contradicts them. Every Supportive row is Orphanet's (6,538 of 6,538 in the export of 2026-12, and
+               Orphanet submits nothing else), and it carries the mode of a disease into each gene listed under
+               it. Held against the curated rows that other submitters give the same gene, Orphanet's dominant
+               rows are of a kind none of them has in 555 of 3,061 cases (18%), the other submitters' dominant
+               rows in 114 of 7,303 (1.6%). A kind is what a mode says about one copy: AD and SD are one kind
+               (one copy has an effect), AR, XL and MT each their own. A Supportive row is read
+               - for a disease that curated rows name for the gene: only when it is of a kind they give that
+                 disease, whichever way it differs;
+               - for any other disease: when it says that one copy has an effect, only if the curated rows give
+                 the gene that kind; any other row as it is. A recessive row claims nothing more than the
+                 curated rows do, and the disease can be a second, recessive one of the gene;
+               - in a gene without a curated row: as it is.
+               Of the 6,478 with a mode, 597 are not read (91 against the curated rows of their own disease, 72
+               of them saying that one copy has an effect; 506 saying so in one of 432 genes whose curated rows
+               do not, 436 of them in 378 genes curated as recessive only), 331 lie in genes without a curated
+               row and 5,550 are read beside curated rows.
+               Until 2026-12-10 every Supportive row was read, and one copy of a recessive allele read
+               "dominant or recessive", or "dominant" at tier act, because its record names a disease that
+               Orphanet lists as dominant (MUTYH: four curated rows give familial adenomatous polyposis 2 as
+               recessive, the Supportive row as dominant; the ACMG rule for the gene asks for both copies).
+               Measured as above, on every P/LP record with a star outside chrM (338,590; the whole screen,
+               the panels' statements included; tables in data/results/supportive_rows; two neighbouring
+               rules were counted by two scripts written apart, which agree, this one by one of them): 5,156
+               readings change in 166 genes. 4,982 in 154 genes go to carrier (DNAH5 782, DNAH11 480, MUTYH
+               320, CEP290 244, EVC 209 first; 2,440 with two stars or more): 2,978 from
+               dominant_or_recessive at look, 1,673 from dominant at look, 329 from dominant at act (48 genes;
+               DNAH5 90, ABCA4 50, DNAH11 33 first) and 2 from review. 147 in 12 genes go from
+               dominant_or_recessive to dominant, where the curated rows of the record's own disease say
+               dominant or X-linked and the Supportive row said recessive (CSNK2B 67, PHKA1 40, PSMB8 14
+               first; 53 of them from look to act). 27 go from carrier to dominant_or_recessive (COG4 16,
+               GDAP1 9, PSMB8 2: the guard below, whose evidence is read the same way). No reading leaves
+               tier act except for carrier, and none of the 4,982 lies in a gene ClinGen scores as
+               haploinsufficient.
+               Truth the rule did not see, the mode an expert panel states (5,494 records, read here without
+               the statement): of 2,456 stated AR, 1,800 read carrier before and 1,966 after, 14 read dominant
+               before (DNAH5 10 of them) and 2 after (LZTR1, VWF); of 3,038 stated AD, SD or XL none reads
+               carrier before or after, and 503 are left open before and after.
+               Three other rules were measured and not taken. Reading no Supportive row at all loses 3,261
+               dominant readings to "dominant or recessive" (BRCA2 1,261, BRCA1 633, COL1A2 371, FBN1 260
+               first; 288 fall from act to look): for many dominant diseases the one row that matches a
+               record's condition is Orphanet's. Comparing exact modes instead of kinds lowers 16 readings
+               from act to look where Orphanet says dominant and a curated row semidominant (MC4R, GDF5, MME).
+               Holding a recessive Supportive row for another disease to the gene's curated kinds as well
+               reads 136 more records as dominant (LDLR 70, OFD1 47 first), and with them an allele recorded
+               under a recessive disease of a gene whose one curated disease is dominant (ATRIP: carrier
+               before, dominant at act with it).
+               Not measured: whether one copy matters in a gene curated as recessive only. 4,733 of the 4,982
+               lie in 149 such genes; the guard below does not look at them, expert panels have classified
+               alleles of 6 of them (276 alleles, all as recessive), ClinGen has scored 48 (47 as "associated
+               with an autosomal recessive phenotype", none as haploinsufficient), and nothing else in the lake
+               could show it. The other 249 (SPG7 162, GNE 62, GP1BB 22, 3 more) rest on the curated rows of
+               the record's own disease.
                A record's conditions name what its submitters looked at, not everything the allele does:
                conditions that GenCC does not hold for the gene are ignored, so "recessive" read this way
                can be wrong. In a gene that also has a dominant condition, one copy is therefore not read
@@ -106,17 +164,19 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                none, a change of length that shifts the frame) or this project's HIGH impact. The guard
                only lifts a carrier reading: both copies, and two variants in trans or of unknown phase,
                keep theirs; a listed mild allele is read by its entry. Measured on all of ClinVar
-               (2026-12-10; 630 genes with both modes, 105,359 P/LP records): 15,097 records read as
-               recessive from their conditions, of which 1,410 are loss-of-function alleles of a gene
-               with score 3 (ATM above all: its truncating alleles raise the risk of breast cancer in
-               carriers, PMID 33471991, abstract read). Rule (b) alone, which does not read the scores,
-               sets all 1,410 aside; the two together send 8,221 of the 15,097 back to "dominant or
-               recessive" (1,519 by the score, 5,269 and 1,433 by a record of the same kind, loss of
-               function and not), and 6,876 in 180 genes stay recessive. Against the mode of inheritance
-               that ClinGen's expert panels state for their own classifications (Evidence Repository,
-               export of 2026-12-10; 299 of these records): the old reading was right 298 times and
-               called one dominant allele recessive (in KCNQ1, an ACMG gene, so tier act either way);
-               the guard sets that one aside, and with it 168 of the 298 that were right, which is
+               (2026-12-10; 630 genes with both modes, 105,359 P/LP records; the panels' statements not
+               used; the numbers are those on the reading of GenCC's rows above, by the screen's own code
+               and by plain SQL, which agree; while every Supportive row was read they were 15,097, 1,410,
+               8,221 and 6,876): 15,526 records read as recessive from their conditions, of which 1,413
+               are loss-of-function alleles of a gene with score 3 (ATM above all: its truncating alleles
+               raise the risk of breast cancer in carriers, PMID 33471991, abstract read). Rule (b) alone,
+               which does not read the scores, sets all 1,413 aside; the two together send 8,405 of the
+               15,526 back to "dominant or recessive" (1,526 by the score, 5,347 and 1,532 by a record of
+               the same kind, loss of function and not), and 7,121 in 182 genes stay recessive. Against the
+               mode of inheritance that ClinGen's expert panels state for their own classifications
+               (Evidence Repository, export of 2026-12-10; 311 of these records): the reading was right 310
+               times and called one dominant allele recessive (in KCNQ1, an ACMG gene, so tier act either
+               way); the guard sets that one aside, and with it 169 of the 310 that were right, which is
                its price. Not measured: genes where one broken copy causes a dominant condition that
                ClinGen has not scored and ClinVar barely records (ClinGen scores 172 of the 630 genes,
                57 of them at 3). The other direction is closed only where an expert panel states the
@@ -236,11 +296,27 @@ DOMINANT_MAX_AF = 1e-4
 MIN_AN_EAS = 2000
 RECESSIVE = {"AR"}
 DOMINANT_LIKE = {"AD", "SD", "XL", "MT"}
-# The modes GenCC gives for the conditions of ClinVar record `{a}` that it holds for the record's gene.
-MOI_CONDITION_SQL = """(SELECT list_sort(list(DISTINCT d.moi)) FROM gene_disease d
-                WHERE d.gene = {a}.gene AND d.moi IS NOT NULL
-                  AND d.classification IN ('Definitive', 'Strong', 'Moderate', 'Supportive')
-                  AND list_contains(regexp_extract_all(coalesce({a}.disease_ids, ''), 'MONDO:(MONDO:[0-9]+)', 1),
+# GenCC's rows with a mode, each with the kinds of inheritance that the curated rows (Definitive, Strong, Moderate)
+# give the same gene: for the row's own disease (`kinds_here`) and over all the gene's diseases (`kinds_gene`). A
+# kind is what a mode says about one copy: AD and SD are one kind (one copy has an effect), AR, XL and MT their own.
+GENCC_ROWS_SQL = """(SELECT gene, disease_id, moi, curated, kind,
+                       coalesce(list(kind) FILTER (WHERE curated) OVER (PARTITION BY gene, disease_id), []) AS kinds_here,
+                       coalesce(list(kind) FILTER (WHERE curated) OVER (PARTITION BY gene), []) AS kinds_gene
+                FROM (SELECT gene, disease_id, moi, classification <> 'Supportive' AS curated,
+                             CASE moi WHEN 'SD' THEN 'AD' ELSE moi END AS kind
+                      FROM gene_disease WHERE moi IS NOT NULL
+                        AND classification IN ('Definitive', 'Strong', 'Moderate', 'Supportive')))"""
+# The modes GenCC gives for the conditions of ClinVar record `{a}` that it holds for the record's gene. A row
+# classified Supportive is not read where it contradicts the curated rows (the docstring's "inheritance" has why
+# and the numbers): for a disease that curated rows name for the gene it must be of a kind they give that disease;
+# for any other disease, one that says one copy has an effect (AD, SD) must find that kind among the gene's curated
+# rows, and any other is read as it is; in a gene without a curated row every one is read.
+MOI_CONDITION_SQL = f"""(SELECT list_sort(list(DISTINCT d.moi)) FROM {GENCC_ROWS_SQL} d
+                WHERE d.gene = {{a}}.gene
+                  AND (d.curated OR len(d.kinds_gene) = 0
+                       OR (len(d.kinds_here) > 0 AND list_contains(d.kinds_here, d.kind))
+                       OR (len(d.kinds_here) = 0 AND (d.kind <> 'AD' OR list_contains(d.kinds_gene, 'AD'))))
+                  AND list_contains(regexp_extract_all(coalesce({{a}}.disease_ids, ''), 'MONDO:(MONDO:[0-9]+)', 1),
                                     d.disease_id))"""
 # ClinVar record `{a}` is a loss of function: by ClinVar's own consequence, or, where it gives none, by a change
 # of length that shifts the reading frame.

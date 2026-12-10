@@ -266,6 +266,24 @@ Run `uv run genomemo tables` for the live list. Core tables:
   check | weak; `pattern`, `moi`, `moi_source`, `reasons[]` say why. Rules live in the docstring
   of `screen.py`; change them there, with a test in `tests/test_screen.py`. chrM is left out: its
   disease variants are in `mito_variants`.
+  - Which GenCC rows give a record's mode (since 2026-12-10; `screen.MOI_CONDITION_SQL`): the rows classified
+    Definitive, Strong or Moderate (the curated rows), and a row classified Supportive unless it contradicts them.
+    Every Supportive row is Orphanet's, and it carries a disease's mode into each gene listed under it. Such a row
+    is read for a disease that curated rows name for the gene only when it is of a kind they give that disease (AD
+    and SD are one kind: one copy has an effect; AR, XL and MT each their own); for another disease, one that says
+    one copy has an effect only when the curated rows give the gene that kind, and any other as it is (a recessive
+    row claims nothing more than the curated rows); and as it is in a gene without a curated row.
+    - Before, every Supportive row was read, and one copy of a recessive allele could read "dominant or recessive",
+      or "dominant" at tier act, because its record names a disease Orphanet lists as dominant (MUTYH, DNAH5, ABCA4).
+      Measured on a made-up carrier of every ClinVar P/LP record with a star: 4,982 readings in 154 genes go to
+      carrier, 329 of them from act; 147 go from dominant_or_recessive to dominant (the curated rows of the same
+      disease say so); no reading leaves act except for carrier; no record that an expert panel states as
+      dominant reads carrier, before or after.
+    - Not measured: whether one copy matters in a gene curated as recessive only (4,733 of the 4,982; the guard
+      below does not look at such genes). Numbers, the check against the panels' stated modes and the three rules
+      measured and not taken are in the docstring of `screen.py`: quote them from there. On the four local samples
+      no row changes its level or pattern (in two of them one row's `moi` cell changes): synthetic rows, and a
+      made-up carrier of public records.
   - One copy in a gene with a dominant and a recessive disease (since 2026-12-10): the mode is GenCC's for the
     conditions the ClinVar record names, and conditions GenCC does not hold for the gene are ignored, so a record can
     read "recessive" while one copy is not harmless. One copy is therefore not read as carrier status only
@@ -275,8 +293,8 @@ Run `uv run genomemo tables` for the live list. Core tables:
     (dominant_lof_records, dominant_other_records). It only lifts a carrier reading; both copies and pairs keep
     theirs; a listed mild allele is read by its entry. The run's `details.recessive_guard` counts the rows checked
     and guarded, and says whether the scores were in the lake.
-    - Measured on all of ClinVar: of 15,097 records read as recessive this way in the 630 genes with both modes,
-      1,410 are loss-of-function alleles of a score-3 gene (ATM above all); the guard sends 8,221 back to "dominant
+    - Measured on all of ClinVar: of 15,526 records read as recessive this way in the 630 genes with both modes,
+      1,413 are loss-of-function alleles of a score-3 gene (ATM above all); the guard sends 8,405 back to "dominant
       or recessive". Numbers, the check against the expert panels' stated modes and its price are in the docstring
       of `screen.py`: quote them from there. No local sample has such a row: synthetic rows, and a made-up carrier
       of public records on the real lake.
@@ -295,8 +313,8 @@ Run `uv run genomemo tables` for the live list. Core tables:
     - a stated AR in a gene curated with dominant-like modes only is not read, and the row says so.
     - a stated SD keeps pattern semidominant and takes the level rules of a dominant one (act needs two stars, no
       low-penetrance flag and a rare allele); a gene that is semidominant by its curation alone stays at look.
-    - GJB2 c.235delC now reads carrier. Measured on every ClinVar record with a statement (5,515): 647 readings go
-      to carrier, 417 to dominant, 399 to semidominant; 6 go from act to carrier and 1 from act to look. Numbers by
+    - GJB2 c.235delC now reads carrier. Measured on every ClinVar record with a statement (5,515): 481 readings go
+      to carrier, 417 to dominant, 399 to semidominant; 1 goes from act to carrier and 1 from act to look. Numbers by
       gene and by level are in the docstring of `screen.py`: quote them from there. The run's
       `details.expert_panel` says whether the table was there and counts the rows; without the table every mode
       is read as before. No local sample has such a row: synthetic rows, and a made-up carrier of public records.

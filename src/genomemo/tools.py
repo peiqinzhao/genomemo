@@ -191,7 +191,9 @@ TABLE_NOTES = {
             "an_eas < 2000 is noisy.",
     "alphamissense": "AlphaMissense score/class of carried or ClinVar missense SNVs. Supporting evidence only.",
     "acmg_sf": "ACMG secondary-findings genes v3.3 with the reporting rule.",
-    "gene_disease": "GenCC gene-disease assertions.",
+    "gene_disease": ("GenCC gene-disease assertions. Rows classified Supportive are all Orphanet's and carry a disease's "
+                     "usual mode into every gene listed under it: the screen does not read one that contradicts a "
+                     "Definitive, Strong or Moderate row, so do not read a mode from a Supportive row alone."),
     "gene_moi": "Inheritance modes per gene from Definitive/Strong/Moderate GenCC assertions.",
     "panel_moi": "ClinGen expert panels' P/LP variant classifications (Evidence Repository): variation_id (ClinVar), "
                  "gene, disease, mondo_id, moi AR|AD|XL|SD|MT|other with moi_text in ERepo's words, assertion, "

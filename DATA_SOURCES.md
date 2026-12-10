@@ -162,6 +162,8 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
     HPRC 第 2 版和 HGSVC3 的组装序列（590 条单倍型这一段的序列；使用条款见下面 CYP21A2 一条）、1000 Genomes 的 DRAGEN 4.2.7
     重分析（281 人这一段的读段和变异记录）、纽约基因组中心的 BWA-MEM 比对（50 人）、1000 Genomes 的外显子组测序比对
     （IGSR 的 GRCh38 版，17 人）。逐人的表只留在 `data/`，模块说明里只有汇总数字。
+- **GenCC 里 Supportive 一级的记录**（2026-12-10；规则和数字在 `src/genomemo/screen.py` 的说明里）：GenCC 2026-12 的导出文件里，这一级的 6,538 条记录全部由 Orphanet 提交，Orphanet 也没有提交别的级别。临床筛查只在它们不和 Definitive、Strong、Moderate 三级的记录矛盾时才读。
+  规则只读已有的表；测量用的逐条结果留在 `data/results/supportive_rows/`，仓库里只有汇总数字。
 - **「带一份不读成只是携带者」的规则**（2026-12-10；规则和数字在 `src/genomemo/screen.py` 的说明里）：规则本身只读已有的表（ClinVar、GenCC、ClinGen 的剂量评分）。
   - 测量时另外读了两份公开文件，只在本机读取、不进仓库：ClinGen Evidence Repository 的导出文件（2026-12-10 下载，
     34 MB；专家组对每个变异写明的遗传方式，当时用来对照，现在是筛查读取的数据源，见上一条）和 ClinVar 的
