@@ -322,3 +322,61 @@ def test_the_acmg_both_copies_rule_follows_the_phase():
     assert (cis["acmg_rule_met"], cis["tier"]) == (False, "carrier")
     unknown = _classify(row(**acmg), 2)
     assert unknown["acmg_rule_met"] is True and any("phase is not determined" in r for r in unknown["reasons"])
+
+
+# --------------------------------------------------------------------------- where short reads cannot be relied on
+
+GBA1_EXON10 = {"chrom": "chr1", "pos": 155_235_000, "gene": "GBA1", "genes": ["GBA1"]}
+PMS2_EXON12 = {"chrom": "chr7", "pos": 5_980_000, "gene": "PMS2", "genes": ["PMS2"]}
+ORF15_MIDDLE = {"chrom": "chrX", "pos": 38_286_000, "gene": "RPGR", "genes": ["RPGR"], "moi_set": ["XL"]}
+
+
+def test_a_sound_call_next_to_a_near_identical_copy_is_not_relied_on():
+    f = _classify(row(**GBA1_EXON10), 1)
+    assert (f["tier"], f["pattern"], f["trusted_call"]) == ("check", "carrier", False)
+    assert f["reasons"][0].startswith("call where GBA1 is nearly identical to GBAP1")
+    outside = _classify(row(**{**GBA1_EXON10, "pos": 155_230_000}), 1)  # the same gene, outside the stretch
+    assert (outside["tier"], outside["trusted_call"]) == ("carrier", True)
+    assert not any("nearly identical" in r for r in outside["reasons"])
+
+
+def test_a_call_in_such_a_stretch_of_an_acmg_gene_does_not_reach_the_top_level():
+    acmg = {"in_acmg_sf": True, "acmg_rules": ["any"], "moi_set": ["AD"]}
+    f = _classify(row(**PMS2_EXON12, **acmg), 1)
+    assert (f["tier"], f["acmg_rule_met"], f["trusted_call"]) == ("check", True, False)
+    assert "PMS2CL" in f["reasons"][0]
+    between = _classify(row(**{**PMS2_EXON12, "pos": 5_990_000}, **acmg), 1)  # between the two PMS2 stretches
+    assert (between["tier"], between["trusted_call"]) == ("act", True)
+
+
+def test_a_call_in_the_middle_of_orf15_is_not_relied_on_either():
+    man = {"zygosity": "hemi", "gt": "1", "copies": 1}
+    f = _classify(row(**ORF15_MIDDLE, **man), 1)
+    assert f["tier"] == "check" and f["trusted_call"] is False
+    assert "exon ORF15 of RPGR" in f["reasons"][0] and "another sequence than the person has" in f["reasons"][0]
+    edge = _classify(row(**{**ORF15_MIDDLE, "pos": 38_287_100}, **man), 1)  # the same exon, outside its middle
+    assert (edge["tier"], edge["trusted_call"]) == ("act", True)
+
+
+def test_where_a_call_lies_never_lifts_it_and_the_other_levels_keep_their_place():
+    common = _classify(row(**GBA1_EXON10, af_gnomad=0.2), 1)  # too common: still a review row, and it says where it lies
+    assert common["tier"] == "review" and common["trusted_call"] is False
+    assert any("nearly identical" in r for r in common["reasons"])
+    low = _classify(row(**GBA1_EXON10, gq=5), 1)  # a low-quality call is set aside for its quality first
+    assert low["tier"] == "check" and low["reasons"][0].startswith("call quality")
+    assert any("nearly identical" in r for r in low["reasons"])
+    risk = _classify(row(**GBA1_EXON10, sig="risk", is_plp=False), 1)
+    assert risk["tier"] == "info" and any("nearly identical" in r for r in risk["reasons"])
+
+
+def test_a_partner_in_such_a_stretch_is_no_second_hit():
+    from genomemo.screen import _phase_pairs
+
+    # two heterozygous alleles 200 bases apart that the reads put on different copies; the second lies in the stretch
+    con = _read_phase({(155_234_500, "A", "G"): (0, 155_234_500), (155_234_700, "C", "T"): (1, 155_234_500)})
+    a = row(pos=155_234_500, phased=False, ps=None)
+    b = row(pos=155_234_700, ref="C", alt="T", phased=False, ps=None)
+    _phase_pairs(con, "S", [a, b])
+    first, second = _classify(a, 2), _classify(b, 2)
+    assert (first["tier"], first["pattern"]) == ("look", "two_variants_phase_unknown")  # not a disease genotype
+    assert second["tier"] == "check"

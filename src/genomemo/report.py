@@ -1032,9 +1032,9 @@ def _findings_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
                        f"{plural(counts['review'], 'entry', 'entries')} with disputed evidence or too common in the "
                        "population"))
     if counts["check"]:
-        parts.append(T(f"{counts['check']} 条检测质量不足、需要复核才能解读的条目",
-                       f"{plural(counts['check'], 'entry', 'entries')} whose call quality is not sufficient and needs "
-                       "to be confirmed before it can be read"))
+        parts.append(T(f"{counts['check']} 条检测质量不足、或落在短读长读不准的区段里、需要复核才能解读的条目",
+                       f"{plural(counts['check'], 'entry', 'entries')} whose call quality is not sufficient, or that "
+                       "lie in a stretch short reads cannot be relied on, and need to be confirmed before they can be read"))
     if counts["weak"]:
         parts.append(T(f"{counts['weak']} 条证据薄弱（0 [[stars|星]]）的条目",
                        f"{plural(counts['weak'], 'entry', 'entries')} with weak evidence (0 [[stars|stars]])"))

@@ -77,7 +77,8 @@ TIER_MEANING = {
     "carrier": "one P/LP copy in a recessive gene: carrier status, relevant for family planning",
     "info": "risk-factor, protective or drug-response entry with at least one star",
     "review": "conflicting classifications, 0-star P/LP, or a 'pathogenic' allele that is common",
-    "check": "the call itself is low quality; confirm before reading anything into it",
+    "check": ("the call itself is low quality, or lies where short reads cannot be relied on (reasons[] say which); "
+              "confirm before reading anything into it"),
     "weak": "risk/protective/drug-response entry with 0 stars (old single-study association)",
 }  # fmt: skip
 
@@ -1073,7 +1074,8 @@ FINDING_KEYS = ["tier", "pattern", "gene", "chrom", "pos", "ref", "alt", "rsid",
     carries, sorted into tiers with the reasons. Tiers: act (worth taking to a clinician), look
     (plausible, weaker), carrier (one P/LP copy in a recessive gene), info (risk/protective/drug
     response, >= 1 star), review (conflicting, 0-star P/LP, common 'pathogenic'), check (call is
-    low quality), weak (0-star associations; left out unless tier='weak' is asked for).
+    low quality, or lies where short reads cannot be relied on: next to a near-identical copy in GBA1, PMS2,
+    CYP21A2, or in the middle of RPGR's exon ORF15), weak (0-star associations; left out unless tier='weak' is asked for).
     Returns counts per tier, the meaning of each tier, and the rows (quality, ClinVar stars and
     conditions, inheritance, frequencies, reasons[]).
     This screens only ClinVar-noted small variants at callable positions. An empty tier is not a

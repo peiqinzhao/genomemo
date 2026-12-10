@@ -723,6 +723,20 @@ function RulesBox({ version }: { version: string | null }) {
         <li>
           {t(
             <>
+              <strong>读不准的区段：</strong>GBA1、PMS2、CYP21A2 与假基因几乎相同的区段，以及 RPGR 的 ORF15 外显子中段，短读长测序
+              可能把读段放错位置或读错序列。落在这些区段里的检出即使质量达标，也归入“检测质量待确认”，并写明原因。
+            </>,
+            <>
+              <strong>Stretches that cannot be relied on:</strong> where GBA1, PMS2 and CYP21A2 are nearly identical to a
+              pseudogene, and in the middle of RPGR's exon ORF15, short-read sequencing can place reads wrongly or misread the
+              sequence. A call in these stretches goes to "Call quality to be confirmed" even when its quality meets the
+              standard, with the reason.
+            </>,
+          )}
+        </li>
+        <li>
+          {t(
+            <>
               <strong>遗传方式：</strong>优先采用 GenCC 中与该变异所对应疾病匹配的记录，否则用该基因的全部策展记录。
             </>,
             <>

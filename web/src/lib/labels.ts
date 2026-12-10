@@ -77,8 +77,8 @@ export const TIERS: TierInfo[] = [
     label: t("检测质量待确认", "Call quality to be confirmed"),
     short: t("质量待确认", "Quality to be confirmed"),
     intro: t(
-      "这些检测本身的质量不够（未通过过滤、GQ 或测序深度偏低、或位于可评估区域外），复核之前不要据此解读。",
-      "The quality of these calls themselves is not good enough (they failed the filters, have a low GQ or sequencing depth, or lie outside the callable regions). Do not interpret them before they are confirmed.",
+      "这些检测本身的质量不够（未通过过滤、GQ 或测序深度偏低、或位于可评估区域外），或者落在短读长读不准的区段里（与假基因几乎相同的一段、RPGR 的 ORF15 外显子中段）。复核之前不要据此解读。",
+      "The quality of these calls themselves is not good enough (they failed the filters, have a low GQ or sequencing depth, or lie outside the callable regions), or they lie in a stretch that short reads cannot be relied on (one nearly identical to a pseudogene, or the middle of RPGR's exon ORF15). Do not interpret them before they are confirmed.",
     ),
     collapsed: true,
   },
@@ -597,6 +597,16 @@ export function reasonText(r: string): string {
     return t(
       `可能只有一份而不是两份：读段提示有 ${m[1]} 这种缺失，但把握不足`,
       `May be one copy rather than two: the reads hint at a ${m[1]} deletion, but not with enough confidence`,
+    );
+  if ((m = r.match(/^call where (\S+) is nearly identical to (\S+): a read from one copy can be placed on the other, so the VCF alone does not settle it$/)))
+    return t(
+      `这个检出落在 ${m[1]} 与 ${m[2]} 几乎相同的一段：一份拷贝的读段可能被放到另一份上，只凭变异列表定不下来`,
+      `This call lies where ${m[1]} is nearly identical to ${m[2]}: a read from one copy can be placed on the other, so the variant list alone does not settle it`,
+    );
+  if ((m = r.match(/^call in the repetitive middle of exon ORF15 of (\S+), where short-read calls often give another sequence than the person has$/)))
+    return t(
+      `这个检出落在 ${m[1]} 的 ORF15 外显子中段（很长的重复序列）：短读长测序在这一段给出的序列经常和本人实际的不一样`,
+      `This call lies in the repetitive middle of exon ORF15 of ${m[1]}, where short-read sequencing often gives another sequence than the person really has`,
     );
   if ((m = r.match(/^call quality: FILTER=(.*), GQ=(.*), DP=(.*), in_callable=(.*)$/)))
     return t(

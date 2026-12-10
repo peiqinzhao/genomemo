@@ -48,7 +48,7 @@ not any user's genome.*
   whole-gene deletions of CYP2A6 and three other genes, or repeat expansions such as Huntington's disease and
   fragile X. Nothing found in these places does not mean nothing is wrong: in the stretches of GBA1, PMS2 and
   CYP21A2 that are almost identical to a pseudogene, and in that stretch of RPGR, a missing record is always read as
-  "cannot tell". Even with the
+  "cannot tell", and a pathogenic variant read there goes to "Call quality to be confirmed" first. Even with the
   reads, CYP21A2 gives only a copy number and leads to carrier status. See the [roadmap](ROADMAP.md) (in Chinese).
 - **Risk is a statement about a population, not a prediction about you.** Carrying a variant, or sitting at some
   percentile, mostly does not mean you will get the disease.

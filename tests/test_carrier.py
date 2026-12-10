@@ -240,6 +240,15 @@ def test_gba1_takes_its_status_from_the_reads_and_a_vcf_call_in_exons_9_to_11_ne
     in_paralog = f(gene="GBA1", chrom="chr1", pos=155_235_000)
     assert classify(gba, module="gba1", findings=[in_paralog])["status"] == "unclear"
     assert classify(gba, module="gba1", row=_gba1(), findings=[in_paralog])["evidence"][0]["role"] == "note"
+    # the screen now sets such a call aside (tier check): the reading is the same, and it is not "low quality"
+    set_aside = f(gene="GBA1", chrom="chr1", pos=155_235_000, tier="check")
+    alone = classify(gba, module="gba1", findings=[set_aside])
+    assert (alone["status"], alone["pattern"]) == ("unclear", "near_identical_copy_call")
+    with_reads = classify(gba, module="gba1", row=_gba1(), findings=[set_aside])
+    assert with_reads["status"] == "none_found" and with_reads["evidence"][0]["role"] == "note"
+    # a call set aside outside the stretch is set aside for its quality
+    poor = classify(gba, module="gba1", row=_gba1(), findings=[f(gene="GBA1", chrom="chr1", pos=155_238_000, tier="check")])
+    assert (poor["status"], poor["pattern"]) == ("unclear", "low_quality_call")
     elsewhere = f(gene="GBA1", chrom="chr1", pos=155_238_000)
     assert classify(gba, module="gba1", row=_gba1(), findings=[elsewhere])["status"] == "carrier"
 
@@ -374,11 +383,13 @@ def test_cyp21a2_is_read_by_its_module_and_a_vcf_call_there_stays_unclear():
     assert (r["status"], r["pattern"]) == ("not_assessable", "module_not_run")
     assert "near_identical_copy" in r["not_seen"] and "cyp21a2_limits" not in r["not_seen"]
     assert "genomemo reads cyp21a2" in _note(r)
-    # a VCF call in the gene may rest on the pseudogene's reads: unclear whether or not the module ran
-    vcf = f(gene="CYP21A2", chrom="chr6", pos=32_039_000)
-    for row in (None, _cyp21()):
-        call = classify(cyp, module="cyp21a2", row=row, findings=[vcf])
-        assert (call["status"], call["pattern"]) == ("unclear", "near_identical_copy_call")
+    # a VCF call in the gene may rest on the pseudogene's reads: unclear whether or not the module ran, and
+    # whether the row is as an older screen wrote it (tier carrier) or as the screen now sets it aside (tier check)
+    for tier in ("carrier", "check"):
+        vcf = f(gene="CYP21A2", chrom="chr6", pos=32_039_000, tier=tier)
+        for row in (None, _cyp21()):
+            call = classify(cyp, module="cyp21a2", row=row, findings=[vcf])
+            assert (call["status"], call["pattern"]) == ("unclear", "near_identical_copy_call")
 
 
 def test_cyp21a2_nothing_seen_is_never_more_than_fairly_certain_and_says_what_it_cannot_see():
@@ -457,6 +468,8 @@ def test_a_call_in_the_middle_of_orf15_is_unclear_and_the_rest_of_the_exon_reads
     outside = classify(rpgr, findings=[f(gene="RPGR", chrom="chrX", pos=38_287_200)])  # ORF15, beside the stretch
     assert (outside["status"], outside["pattern"]) == ("carrier", "x_linked_carrier")
     assert "专门检测 ORF15" in _note(inside) and "不一样" in _note(inside)
+    set_aside = classify(rpgr, findings=[f(gene="RPGR", chrom="chrX", pos=38_286_000, tier="check")])  # as the screen writes it
+    assert (set_aside["status"], set_aside["pattern"]) == ("unclear", "misread_stretch_call")
 
 
 def test_coverage_never_counts_the_middle_of_orf15_as_callable():

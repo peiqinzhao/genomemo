@@ -254,6 +254,13 @@ Run `uv run genomemo tables` for the live list. Core tables:
   check | weak; `pattern`, `moi`, `moi_source`, `reasons[]` say why. Rules live in the docstring
   of `screen.py`; change them there, with a test in `tests/test_screen.py`. chrM is left out: its
   disease variants are in `mito_variants`.
+  - Placement (since 2026-12-10): a call inside `genotype.PARALOG_REGIONS` or `genotype.MISREAD_REGIONS` can pass
+    every quality rule and still not be the person's sequence. One that would land at act, look or carrier is tier
+    check with a reason that names the stretch; in another tier it keeps the tier and carries the reason;
+    `trusted_call` is false either way, and it never counts as the second hit of a pair. The read modules answer
+    for GBA1 and CYP21A2; PMS2 and RPGR's ORF15 need a clinical test. The carrier screen reads such a row by
+    where it lies (`near_identical_copy_call`, `misread_stretch_call`, or a note where the read module decides),
+    not as a low-quality call. Synthetic rows only: no local sample has a P/LP call in one of these stretches.
 - `pgx_genes`, `pgx_drugs`, `pgx_positions` (per sample): PharmCAT 3.4.0 via `genomemo pgx run <id>`.
   Raw outputs in `data/results/pharmcat/<id>/`.
   - Input rule: a PGx position missing from the VCF is never assumed reference. A `0/0` is
@@ -683,7 +690,7 @@ Run `uv run genomemo tables` for the live list. Core tables:
       therefore 仅是线索 whatever the coverage (reason `main_cause_not_seen`), and the note says so.
     - RPGR: the middle of exon ORF15 never counts as callable (`MISREAD_REGIONS`), which leaves at most 63% of the
       coding bases, so `none_found` is coverage_level partial and 仅是线索. A P/LP call inside the stretch is
-      `unclear`, pattern `misread_stretch_call`. The `findings` screen is unchanged: there such a call reads as before.
+      `unclear`, pattern `misread_stretch_call`. The clinical screen sets the same call aside (tier check, next rule).
     - Confirmation: long-range PCR, inverse PCR or long reads for the F8 inversions; a dedicated ORF15 test for RPGR.
       Numbers and sources are in the docstring of `carrier.py`: quote them from there.
   - FMR1 is `sensitive` once `repeats` ran: hidden on the page until the reader chooses, outside every count, withheld

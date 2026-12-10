@@ -542,9 +542,14 @@ def vcf_role(row: dict[str, Any], gene: Gene, sex: str | None, module_ran: bool)
         if af is not None and af > COMMON_RECESSIVE:
             return None
         return "note", "review", ["review_row"]
-    if tier == "check":
+    # The screen sets a call aside (tier check) for its quality, or for where it lies (screen.py, "placement"). In a
+    # stretch with a near-identical copy or one that short reads misread, the rules at the end word it, whatever
+    # the call's quality: there the read module answers, or the call is unclear for that reason.
+    placed = paralog_region(row["chrom"], row["pos"], len(row["ref"])) or misread_region(
+        row["chrom"], row["pos"], len(row["ref"]))  # fmt: skip
+    if tier == "check" and not placed:
         return "unclear", "low_quality_call", ["low_quality_call"]
-    if tier not in ("act", "look", "carrier"):
+    if tier not in ("act", "look", "carrier", "check"):
         return None
     if gene.inheritance == "XL":
         if sex not in ("male", "female"):

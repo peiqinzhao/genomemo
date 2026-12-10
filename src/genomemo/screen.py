@@ -7,6 +7,16 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                P or LP, and risk-factor / protective / drug-response entries.
   quality      trusted when FILTER is PASS, GQ >= 30, DP >= 10 and the site is not outside the
                callable regions. Untrusted calls stay listed but drop to tier 'check'.
+  placement    a call can pass every quality rule and still not be the person's sequence where short reads
+               cannot be relied on to place or to read it: the stretches of a gene that are nearly identical
+               to another copy (`genotype.PARALOG_REGIONS`: GBA1 exons 9-11, PMS2 exons 9 and 11-15, all of
+               CYP21A2) and the repetitive middle of RPGR's exon ORF15 (`genotype.MISREAD_REGIONS`). A call
+               there that would land at act, look or carrier drops to tier 'check' with the reason; in any
+               other tier it keeps the tier and carries the reason. `trusted_call` is false either way, and
+               such a call never counts as the second hit of a pair. The read modules answer for GBA1 and
+               CYP21A2 (tables `gba1`, `cyp21a2`); PMS2 and ORF15 need a clinical test. Not measured on a
+               carrier: no local sample has a P/LP call in one of these stretches (ClinVar holds 1,183 P/LP
+               records there), so the rule was checked on synthetic rows only.
   copies       where the sample has one copy (a man's chrX outside the pseudo-autosomal regions,
                and chrY) the depth floor is 5 reads, and a heterozygous call there is untrusted:
                two alleles cannot both be real on one copy. A call on chrY in a woman is untrusted.
@@ -55,7 +65,8 @@ tier
   weak      the same kinds of entry with 0 stars (old single-study associations); kept for
             completeness, hidden by default
   review    conflicting classifications, 0-star P/LP, common "pathogenic" alleles
-  check     the call itself is low quality; confirm before reading anything into it
+  check     the call itself is low quality, or lies where short reads cannot be relied on (placement);
+            confirm before reading anything into it
 """
 
 from __future__ import annotations
@@ -67,7 +78,14 @@ import pyarrow.parquet as pq
 
 from . import db, phasing, staging
 from .config import LAKE, expected_copies, sample_sex
-from .genotype import alpha_globin_arrangements, alpha_globin_copies, copy_conflict, depth_floor
+from .genotype import (
+    alpha_globin_arrangements,
+    alpha_globin_copies,
+    copy_conflict,
+    depth_floor,
+    misread_region,
+    paralog_region,
+)
 from .queries import _rows, has_table
 
 MIN_GQ = 30
@@ -248,6 +266,13 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         tier = "look"
         reasons.append("no curated inheritance mode for this gene")
 
+    doubt = placement_doubt(row)
+    if doubt and tier in ("act", "look", "carrier"):
+        tier = "check"
+        reasons.insert(0, doubt)
+    elif doubt:
+        reasons.append(doubt)
+
     if pattern in ("two_variants_in_trans", "two_variants_in_cis"):
         how = "the reads" if row.get("phase_source") == "reads" else "the VCF's phased genotypes"
         where = ("on different copies of a recessive gene" if pattern == "two_variants_in_trans"
@@ -278,7 +303,7 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         "af_gnomad_eas": row["af_gnomad_eas"],
         "af_wbbc": row["af_wbbc"],
         "common": common,
-        "trusted_call": trusted,
+        "trusted_call": trusted and doubt is None,
         "n_plp_in_gene": n_plp_in_gene,
         "phase": phase,
         "phase_hint": hinted,
@@ -311,6 +336,20 @@ def _trusted(row: dict[str, Any]) -> bool:
     )
 
 
+def placement_doubt(row: dict[str, Any]) -> str | None:
+    """Why a call cannot be relied on for where it lies, whatever its quality (rule: module docstring,
+    "placement"), or None."""
+    ref_len = len(row["ref"])
+    near = paralog_region(row["chrom"], row["pos"], ref_len)
+    if near:
+        return (f"call where {near[0]} is nearly identical to {near[1]}: a read from one copy can be placed on the "
+                "other, so the VCF alone does not settle it")
+    odd = misread_region(row["chrom"], row["pos"], ref_len)
+    if odd:
+        return f"call in {odd[1]} of {odd[0]}, where short-read calls often give another sequence than the person has"
+    return None
+
+
 def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
     """For each heterozygous P/LP allele that shares its gene with another one, say whether the two are on
     different copies (rule: module docstring, "phase"). Sets `phase` in_trans | in_cis | unknown, with
@@ -330,7 +369,8 @@ def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
             rel = [phasing.relation(r, o) for o in partners]
             # a partner counts as the second hit only when it would itself stand: a sound call of an allele
             # that is neither unreviewed nor too common for a recessive disease
-            solid = [o.get("stars", 0) and _trusted(o) and not ((_af(o) or 0) > COMMON_AF_RECESSIVE) for o in partners]
+            solid = [o.get("stars", 0) and _trusted(o) and placement_doubt(o) is None
+                     and not ((_af(o) or 0) > COMMON_AF_RECESSIVE) for o in partners]  # fmt: skip
             trans = [o for o, how, ok in zip(partners, rel, solid) if how == "trans" and ok]
             if trans:
                 chosen, r["phase"] = trans[0], "in_trans"
