@@ -317,6 +317,13 @@ function GenotypeCard({ g }: { g: SiteGenotype }) {
         </ul>
       ) : null}
 
+      {g.tract ? (
+        <p className="callout callout-neutral">
+          <Icon name="alert" size={14} />
+          <span>{g.tract.text}</span>
+        </p>
+      ) : null}
+
       <dl className="kv kv-inline">
         <div className="kv-row">
           <dt>{t("可评估区域", "Callable regions")}</dt>

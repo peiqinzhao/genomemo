@@ -20,6 +20,10 @@ Rules
     when no copy is left or a carrier variant sits in the same gene; weak events and duplications are a note
     (`exon_note`; DMD has a sentence of its own). The page's short list of reported events (`exons`) leaves the
     sensitive rows out, like the counts.
+  - CFTR's row carries `tract_note`: whether its 5T tract was also counted in the reads (`cftr_tract`): no listed
+    5T seen, a listed 5T read (worded in the clinical findings), no result (5T read from the VCF only, never "no
+    5T"), or not run (the command). A 5T row whose two readings differ makes CFTR unclear (`tract_routes_differ`):
+    neither reading is relied on.
   - No residual-risk number: "nothing found" lowers the chance and does not remove it, said in words. The paper's
     own carrier frequencies are passed on as the paper's (Tables 1-4: highest gnomAD population; Table 5: the
     population it names), never as this person's chance.
@@ -341,6 +345,12 @@ def gene_note(r: dict[str, Any], command: str) -> str:
             return T("原始测序读段里没有看到完好的拷贝。如果属实，可能与你本人的健康有关；这种结果的可靠程度没有被检验过，只能算线索。见上面的卡片。",
                      "The raw sequencing reads show no intact copy. If real, this may matter for your own health; how "
                      "reliable this result is has not been tested, so it is only a hint. See the card above.")  # fmt: skip
+        if pattern == "tract_routes_differ":
+            return T("变异列表（VCF）里读到一个清单上的 5T 等位基因，从原始测序读段直接数这段重复却得到不同的结果：两者都不采信，"
+                     "既不能说带有它，也不能说没有。需要临床实验室专门检测这一段。",
+                     "The variant list (VCF) shows a listed 5T allele, but counting the repeat directly in the raw "
+                     "sequencing reads gives a different result: neither is relied on, so it can be read neither as "
+                     "carrying it nor as not. A clinical laboratory test of this stretch is needed.")  # fmt: skip
         if pattern == "low_quality_call":
             return T("读到一个被报告为致病的变异，但检测质量不足，可能是测序假象：既不能说是携带者，也不能说没有。",
                      "A variant reported as pathogenic was read, but the quality of the call is too low and it may be a "
@@ -745,6 +755,32 @@ def _module_row(con, sample: str, table: str, ref: str) -> dict[str, Any] | None
 # --------------------------------------------------------------------------- the whole view
 
 
+def tract_note(r: dict[str, Any], sample: str) -> str | None:
+    """CFTR's row: whether its 5T tract was also counted in the reads (`cftr_tract`; carrier.py, "5T tract"). None
+    for every other gene."""
+    state = next((e["pattern"] for e in r.get("evidence") or [] if e["source"] == "cftr_tract"), None)
+    if state is None:
+        return None
+    return T(*{
+        "tract_none_listed": (("内含子 9 的 TG/T 重复另外从原始测序读段直接数过：没有看到清单上的 5T 等位基因"
+                               "（推断，不是临床检测；分不清等位基因各在哪一条染色体上）。"),
+                              ("The TG/T repeat in intron 9 was also counted directly in the raw sequencing reads: no "
+                               "listed 5T allele was seen (an inference, not a clinical test; which chromosome each "
+                               "allele is on cannot be told).")),
+        "tract_listed": ("内含子 9 的 TG/T 重复另外从原始测序读段直接数过，读到清单上的 5T 等位基因；它的含义见临床发现里的那一条。",
+                         ("The TG/T repeat in intron 9 was also counted directly in the raw sequencing reads, and a "
+                          "listed 5T allele was read; what it means is in its entry of the clinical findings.")),
+        "tract_no_call": ("试过从原始测序读段直接数内含子 9 的 TG/T 重复，没有得到可靠的结果：5T 只按变异列表读，不等于“没有 5T”。",
+                          ("Counting the TG/T repeat in intron 9 directly in the raw sequencing reads was tried and gave "
+                           "no reliable result: 5T is read from the variant list only, which does not mean \"no 5T\".")),
+        "tract_not_run": ((f"内含子 9 的 TG/T 重复只按变异列表读过，清单只认得一种检测程序的写法；可以从原始测序读段直接数"
+                           f"（uv run genomemo reads cftr-tract {sample}，需要 CRAM）。"),
+                          ("The TG/T repeat in intron 9 was read from the variant list only, and the list knows the "
+                           "spelling of one caller only; it can be counted directly in the raw sequencing reads (uv run "
+                           f"genomemo reads cftr-tract {sample}, needs the CRAM).")),
+    }.get(state, ("", ""))) or None
+
+
 def gene_rows(rows: list[dict[str, Any]], command: str, paper: dict[str, Any]) -> list[dict[str, Any]]:
     sample = command.rsplit(" ", 1)[-1]
     out = []
@@ -774,7 +810,7 @@ def gene_rows(rows: list[dict[str, Any]], command: str, paper: dict[str, Any]) -
             "paper_frequency": _paper_frequency(paper.get(r["gene"])),
             "link": _where(r),
             "exon_status": r.get("exon_status"), "exons_read": r.get("exons_read"), "exons_total": r.get("exons_total"),
-            "exon_line": exon_line(r, sample), "exon_note": exon_note(r),
+            "exon_line": exon_line(r, sample), "exon_note": exon_note(r), "tract_note": tract_note(r, sample),
         })  # fmt: skip
     return out
 
@@ -875,6 +911,7 @@ def compose(con, sample: str, rows: list[dict[str, Any]], run: dict[str, Any]) -
     inputs = run.get("inputs_present") or {}
     missing = [f"uv run {c} {sample}" for m, c in (("smn", "genomemo reads smn"), ("hba", "genomemo reads hba"),
                                                     ("gba1", "genomemo reads gba1"), ("cyp21a2", "genomemo reads cyp21a2"),
+                                                    ("cftr_tract", "genomemo reads cftr-tract"),
                                                     ("repeats", "genomemo reads repeats"),
                                                     ("exon_copies", "genomemo reads exons"))
                if not inputs.get(m)]  # fmt: skip

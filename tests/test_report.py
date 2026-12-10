@@ -2427,3 +2427,115 @@ def test_a_listed_allele_beside_another_pathogenic_variant_is_one_item_worded_fr
     assert item["title"] == "CFTR 基因：轻型变异 TG13-5T 和另一个致病变异，是否在同一份拷贝上未知"
     assert "78.8" in item["what"] and "581.7" in item["what"] and "相位" in item["what"]
     assert "符合发病条件" not in item["what"]
+
+
+# --------------------------------------------------------------------------- CFTR's 5T tract counted in the reads
+
+TG12_ROW = {"gene": "CFTR", "chrom": "chr7", "pos": 117548630, "ref": "T", "alt": "G", "rsid": None, "variation_id": 178713,
+            "stars": 2, "conditions": "Cystic fibrosis", "mild_allele": "cftr_tg12_5t"}  # fmt: skip
+
+
+def _tract_row(status="called", alleles=("TG11-T7", "TG12-T7"), listed=(), reasons=(), unlisted_short_t=False) -> dict:
+    return {"sample": S, "status": status, "reasons": list(reasons), "alleles": list(alleles) if status == "called" else [],
+            "listed": list(listed), "unlisted_short_t": unlisted_short_t if status == "called" else None,
+            "n_fragments": 20 if status == "called" else 3}  # fmt: skip
+
+
+def _tract_table(con, row: dict) -> None:
+    con.execute("""CREATE TABLE cftr_tract (sample VARCHAR, status VARCHAR, reasons VARCHAR[], alleles VARCHAR[],
+                   listed STRUCT(entry VARCHAR, allele VARCHAR, copies INTEGER)[], unlisted_short_t BOOLEAN,
+                   n_fragments INTEGER)""")
+    con.execute("INSERT INTO cftr_tract VALUES (?, ?, ?, ?, ?, ?, ?)", [row[k] for k in (
+        "sample", "status", "reasons", "alleles", "listed", "unlisted_short_t", "n_fragments")])
+
+
+def test_no_listed_5t_in_the_reads_is_one_checked_line_that_counts_nothing(con):
+    _screened(con)
+    before = build_report(con, S, {"has_cram": True})
+    _tract_table(con, _tract_row())
+    r = build_report(con, S, {"has_cram": True})
+    (check,) = r["carrier"]["checks"]
+    assert (check["id"], check["state"], check["confidence"]) == ("reads:cftr_tract", "clear", "fairly")
+    assert "没有看到清单上的 5T" in check["title"] and "TG11-T7/TG12-T7" in check["what"]
+    assert "分不清两个等位基因各在哪一条染色体上" in check["what"] and "不是临床检测" in check["sure"]
+    assert "不是携带者" not in check["title"] + check["what"] and "不在清单上" not in check["what"]
+    assert r["summary"]["counts"] == before["summary"]["counts"]
+    assert not any("cftr-tract" in s["text"] for s in r["next_steps"] + r["blind_spots"])
+    with i18n.use_lang("en"):
+        (check,) = build_report(con, S, {"has_cram": True})["carrier"]["checks"]
+    assert "no listed 5T allele seen in the reads" in check["title"]
+    assert not re.search("[一-鿿]", check["title"] + check["what"] + check["sure"] + check["todo"])
+
+
+def test_a_short_t_tract_outside_the_list_is_said_to_be_seen_and_not_interpreted(con):
+    _screened(con)
+    _tract_table(con, _tract_row(alleles=("TG10-T5", "TG11-T7"), unlisted_short_t=True))
+    (check,) = build_report(con, S)["carrier"]["checks"]
+    assert check["state"] == "clear" and "不在清单上" in check["what"] and "这里不解读" in check["what"]
+
+
+def test_a_count_in_the_reads_without_a_result_is_cannot_tell_in_plain_words(con):
+    _screened(con)
+    before = build_report(con, S)
+    _tract_table(con, _tract_row(status="no_call", reasons=["few_fragments"]))
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert (check["state"], check["confidence"]) == ("unknown", "unknown")
+    assert "读段太少" in check["what"] and "不是“没有 5T”" in check["what"]
+    assert r["summary"]["counts"]["unknown"] == before["summary"]["counts"]["unknown"] + 1
+
+
+def test_a_listed_5t_in_the_reads_is_carried_by_the_finding_s_own_item(con):
+    _screened(con)
+    _table(con, "findings", [_mild(**TG12_ROW, mild_evidence="reads", tract_fragments=22, tract_allele_fragments=11,
+                                   gq=None, filter=None)])  # fmt: skip
+    _tract_table(con, _tract_row(alleles=("TG11-T7", "TG12-T5"),
+                                 listed=[{"entry": "cftr_tg12_5t", "allele": "TG12-T5", "copies": 1}]))
+    r = build_report(con, S, {"has_cram": True})
+    assert r["carrier"].get("checks") in (None, [])  # no second item
+    (item,) = r["carrier"]["items"]
+    assert item["confidence"] == "fairly"  # never more, whatever the evidence
+    assert "22 个片段里有 11 个带它" in item["sure"] and "变异列表（VCF）里没有它的记录" in item["sure"]
+    assert any("152 人得到结果" in c for c in item["caveats"]) and not any("DRAGEN 4.2.7" in c for c in item["caveats"])
+    assert "确认" not in item["sure"].split("。")[0] and "证实" not in item["sure"]
+
+
+def test_two_routes_that_agree_are_a_second_reading_never_a_confirmation(con):
+    _screened(con)
+    _table(con, "findings", [_mild(**TG12_ROW, mild_evidence="vcf+reads", tract_fragments=20, tract_allele_fragments=9)])
+    _tract_table(con, _tract_row(alleles=("TG11-T7", "TG12-T5"),
+                                 listed=[{"entry": "cftr_tg12_5t", "allele": "TG12-T5", "copies": 1}]))
+    (item,) = build_report(con, S)["carrier"]["items"]
+    assert item["confidence"] == "fairly" and "不是独立的第二次检测" in item["sure"]
+    assert any("DRAGEN 4.2.7" in c and "152 人得到结果" in c for c in item["caveats"])
+    with i18n.use_lang("en"):
+        (item,) = build_report(con, S)["carrier"]["items"]
+    assert "not a second, independent test" in item["sure"] and "confirmed" not in item["sure"]
+
+
+def test_two_routes_that_differ_are_cannot_tell(con):
+    _screened(con)
+    _table(con, "findings", [_mild(**TG12_ROW, tier="check", trusted_call=False, mild_evidence="differ",
+                                   tract_fragments=20, tract_allele_fragments=0)])  # fmt: skip
+    _tract_table(con, _tract_row(alleles=("TG11-T7", "TG11-T7")))
+    r = build_report(con, S)
+    assert r["carrier"]["items"] == []
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "unknown" and "两者都不采信" in check["what"] and "TG11-T7/TG11-T7" in check["what"]
+
+
+def test_a_listed_5t_the_screen_has_not_read_yet_asks_for_the_screen_again(con):
+    _screened(con)
+    _tract_table(con, _tract_row(alleles=("TG11-T7", "TG12-T5"),
+                                 listed=[{"entry": "cftr_tg12_5t", "allele": "TG12-T5", "copies": 1}]))
+    (check,) = build_report(con, S)["carrier"]["checks"]
+    assert check["state"] == "unknown" and "genomemo screen" in check["what"]
+
+
+def test_the_5t_count_not_run_is_named_only_where_there_are_reads(con):
+    _screened(con)
+    r = build_report(con, S, {"has_cram": True})
+    spot = next(b for b in r["blind_spots"] if "5T" in b["title"])
+    assert f"genomemo reads cftr-tract {S}" in spot["text"] and "DRAGEN 4.2.7" in spot["text"]
+    assert any("cftr-tract" in s["text"] for s in r["next_steps"])
+    assert not any("5T" in b["title"] for b in build_report(con, S)["blind_spots"])

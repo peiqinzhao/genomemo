@@ -345,10 +345,15 @@ def sql(
 
 def _report_sites(sites: list[Site], sample: str | None, as_json: bool, extra: dict[str, Any] | None = None) -> None:
     con = db.connect()
+    from .reads.cftr_tract import site_note
+
     results = []
     for sid in _samples(sample):
         for r in genotype_sites(con, sid, sites):
             results.append({"sample": sid, **r})
+            note = site_note(con, sid, r["chrom"], r["pos"], r["ref"])
+            if note:
+                results[-1]["tract"] = note
     clinvar = []
     for s in sites:
         try:
@@ -364,6 +369,9 @@ def _report_sites(sites: list[Site], sample: str | None, as_json: bool, extra: d
         return
     cols = ["sample", "chrom", "pos", "ref", "alt", "status", "genotype", "confident", "gt", "dp", "gq", "vaf", "notes"]
     _print_rows(cols, [tuple("; ".join(r[c]) if c == "notes" else r[c] for c in cols) for r in results], False)
+    for r in results:  # CFTR's 5T tract: the genotype above reads the VCF only (reads/cftr_tract.py)
+        if r.get("tract"):
+            console.print(f"[yellow]{r['sample']}: {r['tract']['text']}[/yellow]")
     if clinvar:
         console.print("[bold]ClinVar at these alleles[/bold]")
         _print_rows(["chrom", "pos", "ref", "alt", "gene", "sig", "stars", "conditions", "rsid"], clinvar, False)
@@ -544,13 +552,25 @@ def _haplogroup_step(sample_id: str) -> list[tuple[str, list[str]]]:
 
 def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
     """The callers that read the CRAM: for a pharmacogene (CYP2D6, HLA; they run before PharmCAT, which
-    takes their result), for carrier status (SMN1 copy number, alpha-thalassaemia deletions, GBA1, CYP21A2), for the
-    whole-gene deletions (CYP2A6, GSTM1, GSTT1, UGT2B17), for repeat expansions, for phase (which variants
+    takes their result), for carrier status (SMN1 copy number, alpha-thalassaemia deletions, GBA1, CYP21A2), for CFTR's
+    5T tract (counted in the reads, before `screen`, which reads it beside the VCF), for the whole-gene deletions (CYP2A6, GSTM1, GSTT1, UGT2B17), for repeat expansions, for phase (which variants
     share a copy; the longest step, about an hour) and, last, for exon deletions and duplications of the carrier genes
     (before `carrier run`, which reads them). One whose tool is not installed is skipped with a line saying so: its
     result then stays "not called", never negative."""
     from .config import LAKE
-    from .reads import cyp2d6, cyp21a2, exoncnv, gba1, genedel, hba, hla, phase, repeats, smn
+    from .reads import (
+        cftr_tract,
+        cyp2d6,
+        cyp21a2,
+        exoncnv,
+        gba1,
+        genedel,
+        hba,
+        hla,
+        phase,
+        repeats,
+        smn,
+    )
     from .vcftools import require
 
     steps = []
@@ -562,6 +582,8 @@ def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
                                         ("GBA1 from the reads", "gba1", gba1.find_tool, gba1.TABLE),
                                         ("CYP21A2 from the reads", "cyp21a2", lambda: require("samtools"),
                                          cyp21a2.TABLE),
+                                        ("CFTR 5T tract from the reads", "cftr-tract", lambda: require("samtools"),
+                                         cftr_tract.TABLE),
                                         ("whole-gene deletions from the reads", "genedel",
                                          lambda: require("samtools"), genedel.TABLE),
                                         ("repeat expansions from the reads", "repeats", repeats.find_tool, repeats.TABLE),

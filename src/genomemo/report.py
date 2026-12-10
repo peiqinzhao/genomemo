@@ -165,6 +165,13 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                比较确定 at most and says that the reading was checked on one caller. The "how sure" line names
                the list's frequency sentence and the papers it rests on, each with how much of it was read.
                No local sample carries a listed allele: synthetic rows only.
+               A 5T row says where its allele was read (`findings.mild_evidence`, `mild.evidence_wording`): from the
+               VCF only (the reads were not counted), from the VCF and the count in the reads (the same allele and
+               copies, n of m fragments: a second reading of the same reads, never "confirmed"), or from the reads
+               alone (n of m fragments, no VCF record in a form of the list, so the site look-up may show reference);
+               the caveat then gives the count's validation instead of, or after, the one-caller sentence. Still
+               比较确定 at most. A row whose two readings differ is tier check, so no item: the 5T check of the reads
+               (next block) says 无法判断.
 
   reads        carrier checks made from the reads (`smn`: SMN1 copy number; `hba`: alpha-thalassaemia
                deletions; `gba1`: Gaucher-disease variants that the pseudogene GBAP1 hides; one row per
@@ -193,6 +200,14 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                chromosome with a triplication on the other); extra genes alone are not a finding; no
                gene at all is never believed and reads 无法判断. A sample with no row says nothing here
                and stays in the blind spots.
+               CFTR's 5T tract counted in the reads (`cftr_tract`, `_cftr_tract_check`; item `reads:cftr_tract`) is a
+               check of this section, never an item of its own: called with no listed 5T allele, one line listed as
+               checked (比较确定 at most, not counted) with what it does not rule out; a shorter T tract outside the
+               list is said to be seen and not interpreted. Called with a listed 5T allele: no second item, the
+               finding's own item carries it (above). The two routes differ, or the reads count a listed allele that
+               the screen holds no row for (it ran before the count, or the entry is not applied): 无法判断, counted.
+               no_call: 无法判断 with the reason in plain words (usually too few reads across the repeat), counted.
+               Not run while the sample has a CRAM: the blind spots and next steps name the command.
 
   carrier list the stored result of `genomemo carrier run` (table `carrier_screen`, one row per gene of the ACMG
                Tier 3 list) adds one line to the carrier section (`carrier.screen`): genes per status with a link
@@ -645,6 +660,8 @@ def _mild_text(f: dict[str, Any], w: dict[str, Any], gene: str, level: int) -> d
     if case in ("with_another", "with_mild"):
         level = min(level, 2)
         how = (T("依据原始测序读段", "read from the raw sequencing reads") if f.get("phase_source") == "reads"
+               else T("它们是同一段重复的两种版本", "they are two versions of the same repeat")
+               if f.get("phase_source") == "same_repeat"
                else T("依据变异列表自带的相位", "from the phase that the variant list (VCF) itself carries"))
         if pattern == "two_variants_in_trans":
             what = _sentences(what, T(f"这份数据显示两个变异分别在两份拷贝上（{how}）。",
@@ -681,6 +698,23 @@ def _mild_text(f: dict[str, Any], w: dict[str, Any], gene: str, level: int) -> d
     tail = T(f"{name}：{w['frequency']}它的含义依据的文献：{sources}。",
              f"{name}: {w['frequency']} What it means rests on: {sources}.")
     return {"title": title, "what": what, "todo": todo, "level": level, "caveats": caveats, "tail": tail}
+
+
+def _tract_genotype_text(f: dict[str, Any], gk: str) -> str:
+    """How the genotype of a listed 5T row is known, by where its allele was read (`findings.mild_evidence`;
+    docstring, "mild alleles"); other rows keep `gk`."""
+    how, n, m = f.get("mild_evidence"), f.get("tract_allele_fragments"), f.get("tract_fragments")
+    if how == "reads":
+        return T(f"这个变异是从原始测序读段里直接数出来的（这段重复上 {m} 个片段里有 {n} 个带它），变异列表（VCF）里没有它的记录",
+                 f"This variant was counted directly in the raw sequencing reads ({n} of {m} fragments over the repeat "
+                 "carry it); the variant list (VCF) holds no record of it")
+    if how == "vcf+reads":
+        return T(f"{gk}；从原始测序读段直接数这段重复，结果相同（{m} 个片段里有 {n} 个带它），但那是同一批读段的第二种读法，不是独立的第二次检测",
+                 f"{gk}; counting the repeat directly in the raw sequencing reads gives the same result ({n} of {m} "
+                 "fragments carry it), but that is a second reading of the same reads, not a second, independent test")
+    if how == "vcf":
+        return T(f"{gk}；这段重复没有另外从原始测序读段直接数过", f"{gk}; the repeat was not also counted directly in the raw sequencing reads")
+    return gk
 
 
 def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
@@ -921,6 +955,7 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
     gk = (T("这个变异是直接测到的，检测质量达标", "This variant was measured directly, and its call quality meets the standard")
           if trusted else T("这个变异的检测质量不足，需要复核", "The call quality of this variant is not sufficient and "
                                                                "needs to be confirmed"))
+    gk = _tract_genotype_text(f, gk) if listed is not None and f.get("mild_allele") else gk
     if stars >= 3:
         ev = T(f"[[clinvar|ClinVar]] 中由专家组审核认定它{sig}（{stars} [[stars|星]]）",
                f"in [[clinvar|ClinVar]], an expert panel reviewed it and found it {sig} ({stars} [[stars|stars]])")
@@ -1957,6 +1992,101 @@ def _cyp21a2_check(row: dict[str, Any]) -> dict[str, Any]:
                       f"advised. {confirm}")}  # fmt: skip
 
 
+TRACT_VALIDATED = (("这个方法的规则先在 126 个公开样本上定好，再在另外 155 个有完整组装结果可以对照的公开样本上检验："
+                    "152 人得到结果，其中 145 人两个等位基因都和组装一致；带清单上 5T 的 9 人全部读出，"
+                    "143 名不带的人没有一个被读成 5T。"),
+                   ("The method's rule was fixed on 126 public samples and then checked on another 155 public samples "
+                    "with complete assemblies to compare against: 152 got a result, and in 145 of them both alleles "
+                    "matched the assembly; all 9 people with a listed 5T were read as such, and none of the 143 "
+                    "without one was read as 5T."))
+TRACT_LIMITS = (("它看不到这段重复以外的 CFTR 变异（那些由变异列表负责），分不清两个等位基因各在哪一条染色体上，"
+                 "也看不到比读段还长或两侧序列改变了的这段重复。"),
+                ("It cannot see CFTR variants outside this repeat (the variant list covers those), cannot tell which "
+                 "chromosome each allele is on, and cannot see a version of the repeat longer than a read or with "
+                 "changed flanking sequence."))
+TRACT_TITLE = ("CFTR 内含子 9 的 5T 重复（从原始测序读段直接数）",
+               "The 5T repeat in CFTR intron 9 (counted directly in the raw sequencing reads)")
+
+
+def _tract_findings(con, sample: str) -> list[dict[str, Any]]:
+    """The sample's `findings` rows of the listed 5T alleles (`mild_evidence` set); [] for a screen made before it."""
+    if not has_table(con, "findings"):
+        return []
+    cols = {r[0] for r in con.execute("DESCRIBE findings").fetchall()}
+    if "mild_evidence" not in cols:
+        return []
+    return _rows(con, "SELECT mild_allele, mild_evidence, tier FROM findings WHERE sample = ? AND mild_evidence IS NOT NULL",
+                 [sample])  # fmt: skip
+
+
+def _cftr_tract_check(row: dict[str, Any], findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One `cftr_tract` row as a check of the carrier section (docstring, "reads"); [] when a finding's own item
+    carries what it says. `findings`: the sample's 5T rows (`_tract_findings`). `state`: clear | unknown."""
+    status, alleles = row.get("status"), list(row.get("alleles") or [])
+    not_clinical = T(*READS_NOT_CLINICAL)
+    method = T(f"这是从原始测序读段里直接数 TG 和 T 的个数得到的，{not_clinical}。",
+               f"This comes from counting the TGs and Ts directly in the raw sequencing reads; {not_clinical}.")
+    item: dict[str, Any] = {
+        "id": "reads:cftr_tract", "kind": "reads_carrier", "section": "carrier", "sensitive": False, "caveats": [],
+        "links": [_link("/findings#carrier", T("临床发现页的携带者筛查", "Carrier screening on the Clinical findings page"))],
+        "facts": {"gene": "CFTR", "status": status, "alleles": alleles, "n_fragments": row.get("n_fragments")},
+        "title": T(*TRACT_TITLE),
+    }  # fmt: skip
+    unknown = {"state": "unknown", "confidence": "unknown",
+               "todo": T("需要知道时（例如有生育计划，或伴侣带有 CFTR 的致病变异），请临床实验室专门检测这一段（TG 和 T 的个数）。",
+                         "When you need to know (for example when planning children, or when your partner carries a "
+                         "disease-causing CFTR variant), ask a clinical laboratory to test this stretch (the numbers "
+                         "of TGs and Ts).")}  # fmt: skip
+    if status != "called":
+        from .reads.cftr_tract import NO_CALL_WORDS
+
+        why = _join([T(*NO_CALL_WORDS[r]) for r in row.get("reasons") or [] if r in NO_CALL_WORDS]
+                    or [T("没有得到可靠的结果", "no reliable result was obtained")], "；", "; ")
+        return [{**item, **unknown,
+                 "what": T(f"从原始测序读段数这段重复没有得到结果：{why}。这不是“没有 5T”，只能算不知道；临床发现里的 5T 只按变异列表读。",
+                           f"Counting this repeat in the raw sequencing reads gave no result: {why}. This is not \"no "
+                           "5T\": it can only count as not known; the clinical findings read 5T from the variant list "
+                           "(VCF) only."),
+                 "sure": T("试过从原始测序读段直接数，没有得到可靠的结果。",
+                           "Counting it directly in the raw sequencing reads was tried and gave no reliable result.")}]
+    pair = "/".join(alleles) + T("（每个等位基因写成“TG 的个数-T 的个数”）",
+                                 " (each allele written as its number of TGs, then of Ts)")
+    routes = {f.get("mild_evidence") for f in findings}
+    if "differ" in routes:
+        return [{**item, **unknown,
+                 "what": T(f"从原始测序读段数这段重复得到 {pair}，和变异列表（VCF）里读到的 5T 不一样。两者都不采信：无法判断。"
+                           "临床发现里那一条放在“检测质量待确认”一级。",
+                           f"Counting this repeat in the raw sequencing reads gives {pair}, which differs from the 5T "
+                           "read in the variant list (VCF). Neither is relied on: cannot tell. That entry of the "
+                           "clinical findings sits at the \"Call quality to be confirmed\" level."),
+                 "sure": method}]
+    listed = list(row.get("listed") or [])
+    if listed:
+        shown = {f.get("mild_allele") for f in findings if f.get("mild_evidence") in ("reads", "vcf+reads")}
+        if all(x["entry"] in shown for x in listed):
+            return []  # the finding's own item says it, with where it was read
+        return [{**item, **unknown,
+                 "what": T(f"从原始测序读段数这段重复得到 {pair}，里面有清单上的 5T 等位基因，但临床筛查里没有对应的一条："
+                           "临床筛查是在这一步之前运行的，或者清单上这一条目前不适用。重新运行 genomemo screen 再看。",
+                           f"Counting this repeat in the raw sequencing reads gives {pair}, which includes a listed 5T "
+                           "allele, but the clinical screen has no entry for it: the screen ran before this step, or "
+                           "the list's entry does not apply at present. Run genomemo screen again, then look."),
+                 "sure": method}]
+    short = T("另外看到一个 T 只有 5 个或更少、但不在清单上的等位基因：它没有经过专家组或标准的解读，这里不解读。",
+              "An allele with 5 or fewer Ts that is not on the list was also seen: no expert panel or standard has "
+              "read it, so it is not interpreted here.") if row.get("unlisted_short_t") else ""
+    return [{**item, "state": "clear", "confidence": _group(2),
+             "title": T("CFTR 内含子 9 的 5T 重复：读段里没有看到清单上的 5T 等位基因",
+                        "The 5T repeat in CFTR intron 9: no listed 5T allele seen in the reads"),
+             "what": _sentences(T(f"从原始测序读段直接数这段重复，得到 {pair}，里面没有清单上的 5T 等位基因（TG11、TG12 或 TG13 接 5 个 T）。",
+                                  f"Counting this repeat directly in the raw sequencing reads gives {pair}, with no "
+                                  "listed 5T allele (TG11, TG12 or TG13 followed by 5 Ts)."), T(*TRACT_LIMITS), short),
+             "sure": _sentences(method, T(*TRACT_VALIDATED)),
+             "todo": T("如果伴侣带有 CFTR 的致病变异，或者家族里有相关的病，仍然建议做临床检测。",
+                       "If your partner carries a disease-causing CFTR variant, or someone in your family has a related "
+                       "condition, a clinical test is still advised.")}]
+
+
 # (lake table, name, row -> item or items)
 READS_CHECKS = (("smn", "SMN1", _smn_check), ("hba", "HBA", _hba_check), ("gba1", "GBA1", _gba1_checks),
                 ("cyp21a2", "CYP21A2", _cyp21a2_check))
@@ -1975,6 +2105,9 @@ def _reads_checks(con, sample: str) -> list[dict[str, Any]]:
         if row is not None:
             made = make(row)
             out += [{**item, "check": name} for item in (made if isinstance(made, list) else [made])]
+    tract = _reads_row(con, "cftr_tract", sample)  # read beside the clinical screen's 5T rows
+    if tract is not None:
+        out += [{**item, "check": "CFTR_TRACT"} for item in _cftr_tract_check(tract, _tract_findings(con, sample))]
     return out
 
 
@@ -4903,7 +5036,8 @@ def _phase_spot(phase: str, sample: str) -> dict[str, str]:
 def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset(),
                  mito: str = "not_run", sample: str = "<sample>", phase: str = "not_run",
                  repeats: int = 0, sv: str = "no_files", splice: bool = False,
-                 inframe: bool = False, exons: str = "no_cram", uorf: bool = False) -> list[dict[str, str]]:
+                 inframe: bool = False, exons: str = "no_cram", uorf: bool = False,
+                 cftr_tract: str = "no_cram") -> list[dict[str, str]]:
     """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1, HBA, GBA1,
     GENE_COPIES for the four whole-gene deletions). `mito`: the
     mitochondrial module's state for it (not_run | ok | no_data | no_callable | no_chrm_calls). `phase`: the
@@ -4912,7 +5046,8 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
     not_run | ok). `splice`: whether the leads read SpliceAI predictions (table `splice_pred`) for this sample.
     `inframe`: whether the leads ran with the in-frame rule (kind inframe) for this sample. `exons`: exon-level copy
     number of the carrier genes (`exon_copies`): ok | not_run (the sample has reads) | no_cram. `uorf`: whether the
-    leads read the 5' UTR class (kind uorf) for this sample."""
+    leads read the 5' UTR class (kind uorf) for this sample. `cftr_tract`: CFTR's 5T tract counted in the reads
+    (`cftr_tract`): ok | not_run (the sample has reads) | no_cram."""
     if mito == "ok":
         mito_spot = {"kind": "method", "title": T("[[mito|线粒体 DNA]] 的低比例变异和大片段缺失",
                                                   "Low-level variants and large deletions in [[mito|mitochondrial DNA]]"),
@@ -5075,6 +5210,15 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                       "section): the copy number is fairly reliable, and carrier status can only be given as a hint."
                       if "CYP21A2" in from_reads else ""))},
         _phase_spot(phase, sample),
+        *([{"kind": "sample", "title": T("CFTR 的 5T 重复只按变异列表读过", "CFTR's 5T repeat was read from the variant list only"),
+            "text": T("CFTR 内含子 9 的 TG/T 重复，检测程序可以写成不同的记录；清单只认得一种检测程序（DRAGEN 4.2.7）的写法，"
+                      "别的写法什么也匹配不上，那不等于“没有 5T”。从原始测序读段直接数这段重复，不受写法影响："
+                      f"`genomemo reads cftr-tract {sample}`，再运行 `genomemo screen -s {sample}`。",
+                      "A caller can write the TG/T repeat in CFTR intron 9 as different records; the list knows the "
+                      "spelling of one caller only (DRAGEN 4.2.7), and another spelling matches nothing, which does not "
+                      "mean \"no 5T\". Counting the repeat directly in the raw sequencing reads does not depend on the "
+                      f"spelling: `genomemo reads cftr-tract {sample}`, then `genomemo screen -s {sample}`.")}]
+          if cftr_tract == "not_run" else []),
         mito_spot,
         {"kind": "method", "title": T("还没有被报道过的变异", "Variants never reported before"),
          "text": T("临床筛查只解读 [[clinvar|ClinVar]] 已经收录的变异。从未被报道过的新变异，即使可能有害，这里也不会列出。",
@@ -5178,6 +5322,7 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
         ("HBA" in checked, ("α-地中海贫血的缺失", "α-thalassaemia deletions")),
         ("GBA1" in checked, ("GBA1（戈谢病）", "GBA1 (Gaucher disease)")),
         ("CYP21A2" in checked, ("CYP21A2（先天性肾上腺皮质增生症）", "CYP21A2 (congenital adrenal hyperplasia)")),
+        ("CFTR_TRACT" in checked, ("CFTR 的 5T 重复（genomemo reads cftr-tract）", "CFTR's 5T repeat (genomemo reads cftr-tract)")),
         ("GENE_COPIES" in checked, ("CYP2A6 等四个基因的整基因缺失", "whole-gene deletions of CYP2A6 and the three other genes")),
         ("PHASE" in checked, ("相距很近的两个变异是否在同一份拷贝上", "whether two variants close together are on the same copy")),
         ("REPEATS" in checked, ("亨廷顿病、脆性 X 综合征等重复序列扩增",
@@ -5235,6 +5380,7 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
     fparts["carrier"]["screen"] = _carrier_screen_line(con, sample, fparts["carrier"].get("items"))
     checks = _reads_checks(con, sample)
     _add_reads_checks(fparts, checks)
+    tract_ran = _reads_row(con, "cftr_tract", sample) is not None
     mito_state, mito_entries = _mito_part(con, sample)
     _add_mito_checks(fparts, mito_entries)
     drugs = _pgx_part(con, sample, modules["pgx"], pl, data_chroms)
@@ -5306,9 +5452,11 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
             mito=mito_state, sample=sample, phase=phase_state, repeats=repeats.get("n_loci") or 0, sv=sv_state,
             splice=bool(leads.get("splice")), inframe=bool(leads.get("inframe")),
             exons="ok" if exons is not None else ("not_run" if info.get("has_cram") else "no_cram"),
-            uorf=bool(leads.get("uorf"))),
+            uorf=bool(leads.get("uorf")),
+            cftr_tract="ok" if tract_ran else ("not_run" if info.get("has_cram") else "no_cram")),
         "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample,
                                   frozenset([*(c["check"] for c in checks),
+                                             *(["CFTR_TRACT"] if tract_ran else []),
                                              *(["GENE_COPIES"] if gene_copies["status"] == "ok" else []),
                                              *(["PHASE"] if phase_state in ("ok", "partial") else []),
                                              *(["REPEATS"] if repeats["status"] == "ok" else []),

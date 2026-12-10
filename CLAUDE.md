@@ -82,7 +82,7 @@ data/lake/<table>/   Parquet, the source of truth; each directory is a DuckDB vi
 data/lake/_meta/     one JSON per dataset: version, source, row count (view: `sources`)
 data/lake/_<name>/   files a module needs that are not a table (a folder starting with `_` is no view);
                      `_staging/` is where the next version of a table is written before it is swapped in
-data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions from the reads and `callable_gvcf` from a gVCF, CYP2D6, HLA, SMN, HBA, GBA1, CYP21A2, genedel, repeats, exoncnv, phase, haplogroups, mito)
+data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions from the reads and `callable_gvcf` from a gVCF, CYP2D6, HLA, SMN, HBA, GBA1, CYP21A2, the CFTR tract, genedel, repeats, exoncnv, phase, haplogroups, mito)
 data/tools/<name>/   outside tools the user installed (Cyrius, PyPGx, T1K, SMNCopyNumberCaller, Gauchian, ExpansionHunter, WhatsHap, Haplogrep 3, Yleaf): never bundled or committed
 data/samples.toml    sample registry (`vcf`, `sex`, and at least one of `callable_bed`, `gvcf`, `cram`; optional `sv_vcf`, `cnv_vcf`)
 data/notebook/       one Markdown file per question answered (see below)
@@ -128,6 +128,8 @@ uv run genomemo reads hba <id>               alpha-thalassaemia deletions in HBA
 uv run genomemo reads gba1 <id>              GBA1 variants that the pseudogene GBAP1 hides, from the CRAM (Gauchian) -> gba1
 uv run genomemo reads cyp21a2 <id>           CYP21A2 beside its pseudogene CYP21A1P: copy number, and leads to carrier status of congenital
                                              adrenal hyperplasia, from the CRAM (samtools only) -> cyp21a2; before `carrier run`
+uv run genomemo reads cftr-tract <id>        CFTR's intron 9 TG/T tract counted in the reads (samtools only): the second route to the 5T
+                                             alleles of the mild list, however a caller spells the repeat -> cftr_tract; before `screen`
 uv run genomemo reads genedel <id>           copy number of CYP2A6, GSTM1, GSTT1, UGT2B17 (whole-gene deletions), from the CRAM (samtools only) -> gene_copies
 uv run genomemo reads repeats <id>           repeat expansions (HTT, FMR1, DMPK and 21 more loci of panels/repeats.yaml), from the CRAM
                                              (ExpansionHunter) -> repeats; prints counts only, most loci are sensitive
@@ -277,7 +279,8 @@ Run `uv run genomemo tables` for the live list. Core tables:
       row that shows ClinVar's own record of the allele. The forms were checked on DRAGEN 4.2.7 only, records against
       the reads of the same people (512 East Asian founders: the same 28 carriers either way; counts in the docstring
       of `mild.py`): 比较确定 at most for the three CFTR entries. Another caller's spelling matches nothing, and nothing
-      is said: not a statement that the allele is absent.
+      is said: not a statement that the allele is absent. Where the reads were counted (`cftr_tract`, below), the
+      screen reads that count beside the records (`mild_evidence`).
     - Wording is the list's own, with each source and how much of it was read; where two sources differ (TG11-5T) both
       are named. Never "carrier of cystic fibrosis" for 5T alone, never the classic genotype for two copies. The report
       (`_mild_text`), the carrier screen (reason `mild_allele`), the API (`mild` on a row) and the `clinical_findings`
@@ -400,6 +403,38 @@ Run `uv run genomemo tables` for the live list. Core tables:
     from there, and the independent row first (frozen rules on the test half: 8 of 10 carriers found, 1 of 145
     non-carriers called a carrier). No laboratory-confirmed carrier was in any data. An inferred result, never a
     clinical result.
+- `cftr_tract` (one row per sample, `genomemo reads cftr-tract <id>`; samtools only, under a second): the TG and T
+  counts of CFTR's intron 9 tract (chr7:117,548,607-117,548,635; (TG)11 T7 on GRCh38), read in the sample's own reads
+  by this project's own rule, so that the three 5T entries of the mild list do not depend on how a caller spells
+  the repeat.
+  - `status` called | no_call with `reasons[]` (few_fragments, unparsed_fragments, close_alternative,
+    reference_mismatch, no_chr7); `alleles[]` (two, as "TGn-Tm"; empty when no_call), `listed[]` (entry, allele,
+    copies: the list's three 5T alleles only), `five_t_copies`, `unlisted_short_t` (a called allele with 5 Ts or fewer
+    that is no entry of the list: stored, never interpreted), `counts[]`, `n_fragments`, `lod`, `not_assessed[]`.
+  - A no_call is no verdict, never "no 5T": about one genome in ten at 20x and one in three at 15x gets none (too
+    few reads across the repeat). A called row without a listed allele is "no listed 5T allele seen in the reads".
+  - Reads are taken by placement (the region, MAPQ 20 or more), never by sequence alone: GRCh38 holds three more
+    copies of the stretch on chr20, each with a short tract of its own.
+  - The screen reads the row beside the VCF for the three entries; every such row of `findings` carries
+    `mild_evidence`: vcf (no count: read as before) | vcf+reads (the same allele in the same copies: the same reads
+    read twice, never worded as confirmed) | reads (a row made from the entry's own ClinVar record, with no GT, GQ or
+    FILTER and `tract_allele_fragments` of `tract_fragments` instead; the site look-up reads the VCF only, can show
+    reference there, and says so: `cftr_tract.site_note`) | differ (tier check, `trusted_call` false, 无法判断; when
+    one entry differs every 5T row of the sample does, and no row is made from the reads). 比较确定 at most whatever
+    the route.
+  - Two different listed alleles of the tract are two versions of one stretch, so each copy of the gene carries
+    one: the pair is in_trans with `phase_source` same_repeat (level look), never "phase unknown"; a row made from
+    the reads is het_alt when the other allele is not the reference's TG11-T7.
+  - Report: a check of the carrier section (`reads:cftr_tract`). No listed allele seen is listed as checked, 比较确定
+    at most, not counted; a listed allele is said by the finding's own item, with where it was read; differ and
+    no_call are 无法判断; not run while the sample has a CRAM is a blind spot with the command. Carrier screen: a
+    note on CFTR's row (`tract_note`); `tract_routes_differ` makes the gene unclear.
+  - Rules and validation (281 public people with both chromosomes assembled, the rule chosen on 126 of them and then
+    run once on the other 155; a second aligner; thinning; the 7 people whose reads and assembly differ) are in the
+    docstring of `reads/cftr_tract.py`: quote the numbers from there, the test half first (152 of 155 called, 145
+    equal to the assembly, all 9 carriers' 5T found, no 5T given to 143 non-carriers). No laboratory-typed result and
+    no other caller's VCF was in any data; no local sample carries a listed 5T, so the screen's side rests on
+    synthetic rows. An inferred genotype, never a clinical result.
 - `gene_copies` (one row per sample and gene, `genomemo reads genedel <id>`): copy number of four genes that are often
   deleted outright, most of all in East Asians, read from depth by this project's own method (samtools only): CYP2A6
   (the deletion is *4), GSTM1, GSTT1, UGT2B17.
@@ -1128,6 +1163,9 @@ copies are "no sign of carrier status", not "not a carrier", `αα/αα` covers 
 copy change seen in the exons read", never "no deletion", and a `cyp21a2` none_seen is "no sign of carrier status
 seen", its carrier pattern a lead and never "a carrier". PMS2 remains a blind spot, and so does CYP21A2 beyond its
 copy number and those leads.
+CFTR's 5T alleles are a case of their own: a VCF can hold them under a spelling the mild list does not know, and then
+nothing is said. With the reads, `genomemo reads cftr-tract` counts the tract itself (`cftr_tract`); a no_call, or a
+step that never ran, is never "no 5T".
 Two blind spots stay whatever files there are: the F8 intron 22 and intron 1 inversions (no read pair spans the
 repeats they arise between; "nothing found" for F8 says nothing about them), and the repetitive middle of RPGR's
 exon ORF15 (the exon holds about two thirds of that gene's pathogenic variants in patients; a missing record in its

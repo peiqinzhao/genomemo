@@ -337,6 +337,7 @@ def variant(
     alt: str | None = None,
 ) -> dict[str, Any]:
     """Genotype at an rsID or at chrom/pos/ref/alt, with ClinVar and consequence context."""
+    from .reads import cftr_tract
     from .rsid import normalise, resolve
 
     _sample(sample)
@@ -372,6 +373,8 @@ def variant(
         freq = _rows(con, "SELECT * EXCLUDE (chrom, pos, ref, alt) FROM freq WHERE chrom = ? AND pos = ? AND ref = ? AND alt = ?",
                      key) if has_table(con, "freq") else []
         g["frequency"] = freq[0] if freq else None
+        # CFTR's 5T tract: the genotype above reads the VCF only, the clinical screen also the count in the reads
+        g["tract"] = cftr_tract.site_note(con, sample, g["chrom"], g["pos"], g["ref"])
         out.append(g)
     return _clean({"resolved_via": source, "genotypes": out})
 

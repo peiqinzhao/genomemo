@@ -17,6 +17,9 @@ gba1 <sample>       Gaucher-disease variants of GBA1 that its pseudogene GBAP1 h
 cyp21a2 <sample>    CYP21A2 (congenital adrenal hyperplasia), which its pseudogene CYP21A1P hides from a VCF: the copy
                     number, and leads to carrier status from the bases that tell the two apart (samtools only)
                     -> table cyp21a2 (about a second).
+cftr-tract <sample> CFTR's intron 9 TG/T tract counted in the reads that span it: the second route to the 5T alleles
+                    of panels/mild_alleles.yaml, whatever the caller's spelling -> table cftr_tract; run it before
+                    `genomemo screen`, which reads it beside the VCF (under a second).
 genedel <sample>    copy number of four genes that are often deleted outright, most of all in East Asians: CYP2A6
                     (the *4 deletion), GSTM1, GSTT1 and UGT2B17, from depth (samtools only) -> table gene_copies
                     (a few seconds).
@@ -193,6 +196,27 @@ def cyp21a2(sample_id: str) -> None:
     console.print("[dim]Not a clinical test. The copy number is the solid part; a carrier pattern is a hint only, "
                   "\"cannot tell\" and no_call are no verdict, and none_seen is never \"not a carrier\". Confirmation: "
                   f"sequencing plus MLPA in a clinical laboratory. Raw output: data/results/cyp21a2/{sample_id}/[/dim]")
+
+
+@app.command("cftr-tract")
+def cftr_tract(sample_id: str) -> None:
+    """CFTR's intron 9 TG/T tract of one sample, counted in the reads that span it -> table cftr_tract (under a
+    second). The clinical screen reads it beside the VCF for the three 5T alleles of the mild list."""
+    from ..config import get_sample
+    from .cftr_tract import build_cftr_tract
+
+    try:
+        summary = build_cftr_tract(get_sample(sample_id))
+    except (RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    shown = {k: summary.get(k) for k in ("sample", "status", "reasons", "alleles", "listed", "five_t_copies",
+                                         "unlisted_short_t", "n_fragments", "n_other", "n_conflict", "n_low_mapq",
+                                         "lod", "flags", "aligner", "problem", "seconds") if k in summary}  # fmt: skip
+    print(json.dumps(shown, ensure_ascii=False, indent=1))
+    console.print("[dim]Not a clinical test. A 5T reading is an inference from the reads (fairly certain at most); "
+                  "no_call is no verdict, never \"no 5T\". Run `genomemo screen` next: it reads this beside the VCF. "
+                  f"Raw output: data/results/cftr_tract/{sample_id}/[/dim]")
 
 
 @app.command()

@@ -472,6 +472,11 @@ function CarrierRow({ g }: { g: CarrierGene }) {
             <Marked text={g.exon_note} />
           </div>
         ) : null}
+        {g.tract_note ? (
+          <div className="muted small">
+            <Marked text={g.tract_note} />
+          </div>
+        ) : null}
         {g.exon_line ? (
           <div className="muted small carrier-exon-line">
             <Marked text={g.exon_line} />
@@ -963,6 +968,12 @@ function MildBlock({ w, beside }: { w: MildWording; beside: boolean }) {
       <p className="fcell-note">
         <Marked text={w.frequency} />
       </p>
+      {w.found_by ? (
+        <p className={w.found_by.route === "differ" ? "fcell-note unknown-text" : "fcell-note"}>
+          <strong>{t("这个等位基因从哪里读到：", "Where this allele was read: ")}</strong>
+          {w.found_by.text}
+        </p>
+      ) : null}
       {w.caveat ? <p className="fcell-note">{w.caveat}</p> : null}
       <p className="fcell-note">
         {t("依据的文献：", "Sources: ")}
@@ -1139,11 +1150,24 @@ function FindingCard({ f }: { f: Finding }) {
 
       <div className="finding-foot">
         <div className="finding-quality">
-          <span className={f.trusted_call ? "qual-badge qual-ok" : "qual-badge qual-bad"}>
-            <Icon name={f.trusted_call ? "equal" : "unknown"} size={14} />
-            {f.trusted_call ? t("检测质量达标", "Call quality met") : t("检测质量待确认", "Call quality to be confirmed")}
-          </span>
-          <QualityLine q={f} />
+          {f.mild_evidence === "reads" ? (
+            // counted in the reads over the repeat: no VCF record, so no FILTER, GQ or depth of one
+            <span className="qual-badge qual-ok">
+              <Icon name="equal" size={14} />
+              {t(
+                `从原始测序读段直接数出：这段重复上 ${f.tract_fragments ?? "—"} 个片段里有 ${f.tract_allele_fragments ?? "—"} 个带它`,
+                `Counted in the raw sequencing reads: ${f.tract_allele_fragments ?? "—"} of ${f.tract_fragments ?? "—"} fragments over the repeat carry it`,
+              )}
+            </span>
+          ) : (
+            <>
+              <span className={f.trusted_call ? "qual-badge qual-ok" : "qual-badge qual-bad"}>
+                <Icon name={f.trusted_call ? "equal" : "unknown"} size={14} />
+                {f.trusted_call ? t("检测质量达标", "Call quality met") : t("检测质量待确认", "Call quality to be confirmed")}
+              </span>
+              <QualityLine q={f} />
+            </>
+          )}
         </div>
         <div className="finding-where">
           <span className="mono small">

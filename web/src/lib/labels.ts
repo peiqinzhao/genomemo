@@ -614,10 +614,40 @@ export function reasonText(r: string): string {
       `这条记录的一份属于清单上的轻型变异 ${m[1]}，后者在 ${m[2]} 那一条里读`,
       `One copy of this record is part of the listed mild variant ${m[1]}, which is read at ${m[2]}`,
     );
+  if ((m = r.match(/^counted directly in the reads over the repeat \(table cftr_tract\): the same allele in the same number of copies, (\d+) of (\d+) fragments; /)))
+    return t(
+      `从原始测序读段直接数这段重复（表 cftr_tract）：同一个等位基因、同样的份数，${m[2]} 个片段里有 ${m[1]} 个带它；那是同一批读段的第二种读法，不是第二次检测`,
+      `Counted directly in the reads over the repeat (table cftr_tract): the same allele in the same number of copies, ${m[1]} of ${m[2]} fragments; the same reads read a second way, not a second test`,
+    );
+  if ((m = r.match(/^counted in the reads over the repeat \(table cftr_tract: (\S+), (\d+) of (\d+) fragments\); no VCF record in the list's forms spells it$/)))
+    return t(
+      `从原始测序读段直接数这段重复得到（表 cftr_tract：${m[1]}，${m[3]} 个片段里有 ${m[2]} 个带它）；变异列表里没有清单所列写法的记录`,
+      `Counted in the reads over the repeat (table cftr_tract: ${m[1]}, ${m[2]} of ${m[3]} fragments carry it); no record of the variant list (VCF) spells it in a form the list knows`,
+    );
+  if (r.startsWith("the site look-up reads the VCF's records only"))
+    return t(
+      "位点查询页只按变异列表的记录读：在那里这个等位基因可能显示为与参考序列相同",
+      "The site look-up reads the variant list's records only: there this allele can show as the same as the reference",
+    );
+  if ((m = r.match(/^the VCF holds other records in this repeat, which spell no allele of the list: (.+)$/)))
+    return t(
+      `变异列表在这段重复里还有别的记录，它们拼不出清单上的任何等位基因：${m[1]}`,
+      `The variant list (VCF) holds other records in this repeat, which spell no allele of the list: ${m[1]}`,
+    );
+  if ((m = r.match(/^the VCF's records give (.+) and the reads counted over the repeat give (\S+) \(table cftr_tract\): /)))
+    return t(
+      `变异列表的记录读出 ${m[1]}，从读段直接数这段重复却得到 ${m[2]}（表 cftr_tract）：两种读法不一致，都不采信`,
+      `The variant list's records give ${m[1]}, but counting the repeat in the reads gives ${m[2]} (table cftr_tract): the two readings differ, and neither is relied on`,
+    );
   if (r.startsWith("both copies carry it: a genotype that can have an effect, usually a mild one"))
     return t(
       "两份拷贝都带有它：这种基因型可能有影响，通常较轻，不是典型疾病的基因型",
       "Both copies carry it: a genotype that can have an effect, usually a mild one, not the genotype of the classic disease",
+    );
+  if (r.startsWith("two different listed alleles of the one repeat"))
+    return t(
+      "清单上同一段重复的两种不同版本：两份拷贝各带一种",
+      "Two different listed alleles of the one repeat: each copy of the gene carries one of them",
     );
   if (r.startsWith("two different listed mild alleles in the gene"))
     return t(
@@ -2176,6 +2206,7 @@ export const CARRIER_PATTERN: Record<string, string> = {
   low_quality_call: t("检测质量不足", "Call quality not sufficient"),
   near_identical_copy_call: t("落在与假基因几乎相同的一段", "In a stretch nearly identical to a pseudogene"),
   misread_stretch_call: t("落在短读长经常读错的一段", "In a stretch short reads often misread"),
+  tract_routes_differ: t("5T：变异列表和读段计数不一致", "5T: the variant list and the count in the reads differ"),
   sex_unknown: t("没有登记性别", "No sex registered"),
   unsized_allele: t("重复长度量不准", "Repeat length could not be measured accurately"),
   nothing_found: t("没有发现", "Nothing found"),

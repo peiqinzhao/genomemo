@@ -106,7 +106,21 @@ export interface Finding {
   mild_partner?: string | null;
   /** What the list says about the allele and this genotype, in the page's language. */
   mild?: MildWording | null;
+  /** Listed CFTR 5T rows only: where the allele was read. vcf | reads (counted in the reads, no VCF record) |
+   *  vcf+reads | differ (the two readings disagree: not relied on). */
+  mild_evidence?: string | null;
+  /** fragments over the 5T tract used by the count in the reads, and those that carry the row's allele */
+  tract_fragments?: number | null;
+  tract_allele_fragments?: number | null;
   [key: string]: unknown;
+}
+
+/** Where a listed 5T allele was read (`mild.evidence_wording`). */
+export interface MildFoundBy {
+  route: "vcf" | "reads" | "vcf+reads" | "differ" | string;
+  text: string;
+  fragments: number | null;
+  of: number | null;
 }
 
 /** The wording of a listed mild allele (`genomemo.mild.wording`); the text fields carry `[[key|text]]` marks. */
@@ -126,6 +140,8 @@ export interface MildWording {
   caveat: string | null;
   sources: { pmid: number; read: "full_text" | "abstract" }[];
   label: string;
+  /** listed CFTR 5T rows: where the allele was read */
+  found_by?: MildFoundBy | null;
 }
 
 /** One row of `candidates`: a rare predicted-damaging variant ClinVar does not classify (a lead). */
@@ -552,6 +568,8 @@ export interface SiteGenotype {
   /** false: the allele is carried by no sample, so its consequence was never annotated. */
   consequences_computed?: boolean;
   frequency?: Record<string, unknown> | null;
+  /** an allele in CFTR's 5T tract: what counting the repeat in the reads gave (the genotype above reads the VCF only) */
+  tract?: { status: string; alleles: string[]; text: string } | null;
 }
 
 export interface VariantLookup {
@@ -1389,6 +1407,8 @@ export interface CarrierGene {
   exon_line?: string | null;
   /** weak events and duplications from depth: a note that changes no status */
   exon_note?: string | null;
+  /** CFTR only: whether its 5T tract was also counted in the reads (genomemo reads cftr-tract) */
+  tract_note?: string | null;
 }
 
 /** One reported exon-level change on the carrier page (sensitive rows left out). */

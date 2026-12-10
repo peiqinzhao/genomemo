@@ -105,6 +105,10 @@ def test_the_wording_gives_every_case_of_every_entry_with_its_sources(lang):
                 assert bool(CJK.search(w["meaning"])) == (lang == "zh")
                 assert [s["pmid"] for s in w["sources"]] == [s["pmid"] for s in a.sources]
             assert "p.Other" in mild.wording(a.id, "with_mild", other="p.Other")["meaning"]
+            # two versions of one repeat are on different copies by nature: no "if they are on the same copy"
+            same = mild.wording(a.id, "with_mild", other="p.Other", same_repeat=True)["meaning"]
+            assert "p.Other" in same and ("同一段重复的两种版本" in same or "two versions of the same repeat" in same)
+            assert "相当于只带一份" not in same and "amounts to carrying one copy" not in same
             assert mild.wording(a.id, "one_copy")["meaning"] == a.text["one_copy"]
     assert mild.wording("no_such_entry", "one_copy") is None and mild.wording("gjb2_v37i", "three_copies") is None
 
@@ -147,3 +151,39 @@ def json_text(value) -> str:
 @pytest.mark.skipif(not REF_FASTA.exists() or shutil.which("samtools") is None, reason="needs the GRCh38 FASTA and samtools")
 def test_every_record_of_the_list_has_the_reference_base_of_grch38():
     assert mild.check_reference(mild.load_panel(lang="zh")) == []
+
+
+def test_a_5t_row_says_where_its_allele_was_read_and_never_calls_two_readings_a_confirmation():
+    base = {"gene": "CFTR", "mild_allele": "cftr_tg12_5t", "mild_case": "one_copy", "tract_fragments": 22,
+            "tract_allele_fragments": 11}  # fmt: skip
+    with i18n.use_lang("en"):
+        assert mild.row_wording(base)["found_by"] is None  # a row written before the second route existed
+        got = {how: mild.row_wording({**base, "mild_evidence": how}) for how in mild.EVIDENCE_ROUTES}
+        plain = mild.wording("cftr_tg12_5t", "one_copy")["caveat"]
+    assert {how: w["found_by"]["route"] for how, w in got.items()} == {h: h for h in mild.EVIDENCE_ROUTES}
+    assert "11 of 22 fragments" in got["reads"]["found_by"]["text"] and "same as the reference" in got["reads"]["found_by"]["text"]
+    assert "not a second, independent test" in got["vcf+reads"]["found_by"]["text"]
+    assert "cannot tell" in got["differ"]["found_by"]["text"]
+    assert got["vcf"]["found_by"]["fragments"] is None and got["reads"]["found_by"]["of"] == 22
+    assert "DRAGEN 4.2.7" not in got["reads"]["caveat"] and "152 got a result" in got["reads"]["caveat"]
+    assert "DRAGEN 4.2.7" in got["vcf+reads"]["caveat"] and "152 got a result" in got["vcf+reads"]["caveat"]
+    assert got["vcf"]["caveat"] == got["differ"]["caveat"] == plain
+    assert not any("confirm" in w["found_by"]["text"] for w in got.values())
+    # the partner of a 5T allele, and a GJB2 entry, carry no route
+    assert mild.row_wording({"gene": "CFTR", "mild_partner": "cftr_tg12_5t", "mild_case": "with_another",
+                             "mild_evidence": "reads"})["found_by"] is None  # fmt: skip
+    with i18n.use_lang("zh"):
+        zh = mild.row_wording({**base, "mild_evidence": "reads"})
+    assert "22 个片段里有 11 个带它" in zh["found_by"]["text"] and "152 人得到结果" in zh["caveat"]
+
+
+def test_the_query_tool_shows_no_vcf_fields_for_a_5t_allele_counted_in_the_reads_alone():
+    row = {"tier": "carrier", "gene": "CFTR", "mild_allele": "cftr_tg12_5t", "mild_case": "one_copy", "gt": None,
+           "dp": 22, "gq": None, "filter": None, "in_callable": None, "mild_evidence": "reads", "tract_fragments": 22,
+           "tract_allele_fragments": 11}  # fmt: skip
+    with i18n.use_lang("en"):
+        out = tools._finding_row(row, [row])
+        both = tools._finding_row({**row, "mild_evidence": "vcf+reads", "gq": 99, "filter": "PASS"}, [row])
+    assert out["mild"]["found_by"] == "reads" and "11 of 22 fragments" in out["mild"]["found_by_text"]
+    assert not {"gt", "dp", "gq", "filter", "in_callable"} & set(out)
+    assert both["mild"]["found_by"] == "vcf+reads" and (both["gq"], both["filter"]) == (99, "PASS")

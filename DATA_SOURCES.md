@@ -155,6 +155,10 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
   - ClinVar 的记录名按 variation id 逐条核对过（17023、17000、178713、818605、242535）；清单里的人群频率是 gnomAD v4.1 的。
   - CFTR 那一段的检出记录怎么写，是在 1000 Genomes 的公开 DRAGEN 4.2.7 重分析上看的（3,202 个基因组的合并检出文件，
     以及其中 580 人这一段的读段；来源是上表的「1000 Genomes 的 DRAGEN 重分析」）。逐人的表只留在 `data/`，仓库里只有按大洲人群汇总的人数。
+  - 直接从读段数 5T（`genomemo reads cftr-tract`）：方法是本项目自己写的，只调用 samtools。检验用的数据只在本机读取、不进仓库：
+    HPRC 第 2 版和 HGSVC3 的组装序列（590 条单倍型这一段的序列；使用条款见下面 CYP21A2 一条）、1000 Genomes 的 DRAGEN 4.2.7
+    重分析（281 人这一段的读段和变异记录）、纽约基因组中心的 BWA-MEM 比对（50 人）、1000 Genomes 的外显子组测序比对
+    （IGSR 的 GRCh38 版，17 人）。逐人的表只留在 `data/`，模块说明里只有汇总数字。
 - **携带者筛查里 F8 和 RPGR 两处盲区的数字**（2026-12-10 测量；卡片上的句子在 `src/genomemo/carrier_plain.py`）：
   - F8 倒位占多大比例：Lakich D et al., Nat Genet 1993;5(3):236-241（PMID 8275087）；Feng Y et al., Haemophilia
     2021;27(1):e88-e92（PMID 33245802，PMC7898705）。模块说明里另引 Bagnall RD et al., Blood 2002;99(1):168-174（PMID 11756167）。

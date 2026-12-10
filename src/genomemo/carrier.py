@@ -57,6 +57,12 @@ Rules
                 words it from the list: one copy of a mild variant is not the usual carrier result (the ACMG
                 standard does not report 5T on its own in carrier screening), and two are not the genotype of
                 the classic disease. No local sample carries one: synthetic rows only.
+  5T tract      CFTR's 5T tract counted in the reads (`cftr_tract`, `genomemo reads cftr-tract`) adds no status: the
+                gene's row works from `findings` as before, and its evidence gains a note (source cftr_tract, pattern
+                tract_listed | tract_none_listed | tract_no_call | tract_not_run) that the page words
+                (`carrier_plain.tract_note`). A 5T row whose VCF reading and count in the reads differ
+                (`findings.mild_evidence` differ, tier check) makes the gene unclear, pattern tract_routes_differ,
+                not low_quality_call: the call is sound, the two readings disagree.
   inheritance   the list's own (AR for Tables 1-5, XL for Table 6). An AR gene: the screen's pattern decides
                 (carrier, two_variants_in_cis, over_alpha_plus_deletion -> carrier; biallelic,
                 two_variants_phase_unknown, two_variants_in_trans, over_alpha0_deletion, dominant,
@@ -237,6 +243,11 @@ GENE_NOT_SEEN = {"F8": "f8_inversions", "RPGR": "rpgr_orf15"}
 MAIN_CAUSE_NOT_SEEN = {"F8"}
 
 # Exon-level copy number (`genomemo reads exons`): the genes outside its scope (reads/exoncnv.NOT_READ).
+# CFTR's 5T tract counted in the reads (`genomemo reads cftr-tract`): a note on CFTR's row, never a status of its own
+TRACT_TABLE = "cftr_tract"
+TRACT_GENE = "CFTR"
+TRACT_REF = "chr7:117548607-117548635"
+TRACT_COMMAND = "genomemo reads cftr-tract"
 EXON_TABLE = "exon_copies"
 EXON_COMMAND = "genomemo reads exons"
 EXON_NOT_READ = {"SMN1", "HBA1", "HBA2", "GBA1", "CYP21A2"}
@@ -551,6 +562,8 @@ def vcf_role(row: dict[str, Any], gene: Gene, sex: str | None, module_ran: bool)
         if af is not None and af > COMMON_RECESSIVE:
             return None
         return "note", "review", ["review_row"]
+    if row.get("mild_evidence") == "differ":  # the VCF and the count in the reads disagree on CFTR's 5T tract
+        return "unclear", "tract_routes_differ", [*reasons, "tract_routes_differ"]
     # The screen sets a call aside (tier check) for its quality, or for where it lies (screen.py, "placement"). In a
     # stretch with a near-identical copy or one that short reads misread, the rules at the end word it, whatever
     # the call's quality: there the read module answers, or the call is unclear for that reason.
@@ -658,14 +671,15 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
                   module_row: dict[str, Any] | None, cov: dict[str, Any], leads: list[dict[str, Any]],
                   sv_state: str = "no_files", repeat_sized: bool = False, repeat_skipped: bool = False,
                   findings_ran: bool = True, locus_not_in_run: bool = False, exon_row: dict[str, Any] | None = None,
-                  exon_ran: bool = False, sensitive_locus: bool = False) -> dict[str, Any]:
+                  exon_ran: bool = False, sensitive_locus: bool = False, tract: str | None = None) -> dict[str, Any]:
     """One gene's row (rules: module docstring). `findings`: the `findings` rows of the gene (for HBA1 / HBA2, of
     the cluster), each with the report's confidence in `_confidence`; `module_row`: the module's row or None;
     `cov`: `coverage()` of the gene; `leads`: note rows from `candidates` and `sv_leads` (an `sv_leads` deletion
     carries `exon_ranks`, the coding exons it removes whole); `locus_not_in_run`: the module ran for the sample but
     has no row for the gene's locus (a `repeats` run made before the locus was added); `exon_row`: the gene's
     `exon_copies` row, `exon_ran`: whether that step ran for the sample; `sensitive_locus`: the gene's repeat locus is
-    sensitive (panels/repeats.yaml)."""
+    sensitive (panels/repeats.yaml); `tract` (CFTR only): what counting the 5T tract in the reads gave
+    (`tract_state`), a note that changes no status."""
     reasons: list[str] = []
     evidence: list[dict[str, Any]] = []
     roles: list[tuple[str, str, str, str]] = []  # (role, pattern, source, confidence)
@@ -680,6 +694,9 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
                          "pattern": pattern, "zygosity": f.get("zygosity"), "detail": f.get("rsid")})  # fmt: skip
         if role != "note":
             roles.append((role, pattern, "findings", f.get("_confidence") or "hint"))
+    if tract is not None:
+        evidence.append({"source": TRACT_TABLE, "ref": TRACT_REF, "gene": gene.symbol, "role": "note", "tier": None,
+                         "pattern": f"tract_{tract}", "zygosity": None, "detail": tract})  # fmt: skip
     reading = module_reading(module, module_row, gene, sex) if module else None
     if reading is not None:
         reasons += [w for w in reading["reasons"] if w not in reasons]
@@ -980,6 +997,19 @@ def coding_exons(con, symbols: list[str]) -> dict[str, list[tuple[int, int, int]
     return out
 
 
+def tract_state(con, sample: str) -> str:
+    """What counting CFTR's 5T tract in the reads gave (`cftr_tract`): listed (a listed 5T allele) | none_listed |
+    no_call | not_run."""
+    if not has_table(con, TRACT_TABLE):
+        return "not_run"
+    rows = _rows(con, f"SELECT status, listed FROM {TRACT_TABLE} WHERE sample = ?", [sample])
+    if not rows:
+        return "not_run"
+    if rows[0]["status"] != "called":
+        return "no_call"
+    return "listed" if rows[0]["listed"] else "none_listed"
+
+
 def _exon_rows(con, sample: str) -> tuple[bool, dict[str, dict[str, Any]]]:
     """(whether `genomemo reads exons` ran for the sample, its `exon_copies` rows by gene)."""
     if not _source_ran(con, f"{EXON_TABLE}_{sample}") or not has_table(con, EXON_TABLE):
@@ -1012,6 +1042,7 @@ def evaluate(con, sample: str, panel: Panel, sex: str | None) -> tuple[list[dict
     sensitive_genes = sensitive_repeat_genes()
     findings_ran = _source_ran(con, f"findings_{sample}")
     exon_ran, exon_rows = _exon_rows(con, sample)
+    tract = tract_state(con, sample)
     by_gene: dict[str, list[dict[str, Any]]] = {}
     for f in findings:
         by_gene.setdefault(GROUP.get(f["gene"], f["gene"]), []).append(f)
@@ -1030,9 +1061,9 @@ def evaluate(con, sample: str, panel: Panel, sex: str | None) -> tuple[list[dict
             cov=cov.get(g.symbol, {}), leads=leads.get(g.symbol, []), sv_state=sv,
             repeat_sized=g.symbol in sized, repeat_skipped=g.symbol in skipped, findings_ran=findings_ran,
             locus_not_in_run=stale, exon_row=exon_rows.get(g.symbol), exon_ran=exon_ran,
-            sensitive_locus=g.symbol in sensitive_genes))  # fmt: skip
+            sensitive_locus=g.symbol in sensitive_genes, tract=tract if g.symbol == TRACT_GENE else None))  # fmt: skip
     inputs = {"findings": findings_ran, "candidates": _source_ran(con, f"candidates_{sample}"), "sv": sv,
-              "exon_copies": exon_ran,
+              "exon_copies": exon_ran, TRACT_TABLE: tract != "not_run",
               **{m: modules.get(m) is not None for m in (*MODULE_TABLES, "repeats")},
               "callable": any(c.get("has_callable") for c in cov.values()), "hard_to_map": has_table(con, "hard_to_map")}  # fmt: skip
     return rows, inputs

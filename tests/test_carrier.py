@@ -1111,3 +1111,44 @@ def test_two_copies_or_a_pair_with_a_listed_mild_allele_point_to_the_findings_an
     assert r["status"] == "see_findings" and "mild_allele" in r["reasons"]
     note = _note(r)
     assert note.startswith("不是携带者结果") and "轻型" in note and "不是典型的致病基因型" in note
+
+
+# --------------------------------------------------------------------------- CFTR's 5T tract counted in the reads
+
+
+def test_a_5t_row_whose_two_readings_differ_makes_cftr_unclear_and_not_a_low_quality_call():
+    row = f(gene="CFTR", chrom="chr7", pos=117548630, ref="T", alt="G", tier="check", mild_allele="cftr_tg12_5t",
+            mild_case="one_copy", mild_evidence="differ")  # fmt: skip
+    r = classify(g("CFTR"), findings=[row])
+    assert (r["status"], r["pattern"]) == ("unclear", "tract_routes_differ") and "tract_routes_differ" in r["reasons"]
+    assert "两者都不采信" in _note(r) and "检测质量不足" not in _note(r)
+    # the same row read from the VCF alone, or with the reads agreeing, is carrier as before
+    for how in ("vcf", "vcf+reads", "reads"):
+        ok = classify(g("CFTR"), findings=[{**row, "tier": "carrier", "mild_evidence": how}])
+        assert (ok["status"], ok["pattern"]) == ("carrier", "carrier")
+
+
+@pytest.mark.parametrize(("state", "words"), [
+    ("none_listed", "没有看到清单上的 5T"), ("listed", "读到清单上的 5T"), ("no_call", "不等于“没有 5T”"),
+    ("not_run", "uv run genomemo reads cftr-tract F1"),
+])  # fmt: skip
+def test_cftr_s_row_says_whether_its_5t_tract_was_counted_in_the_reads_and_changes_no_status(state, words):
+    from genomemo.carrier_plain import tract_note
+
+    r = classify(g("CFTR"), tract=state)
+    assert r["status"] == "none_found"  # nothing else changes
+    (e,) = [e for e in r["evidence"] if e["source"] == "cftr_tract"]
+    assert (e["role"], e["pattern"]) == ("note", f"tract_{state}")
+    assert words in tract_note(r, "F1")
+    assert tract_note(classify(g("CFTR")), "F1") is None and tract_note(classify(g()), "F1") is None
+
+
+def test_the_tract_state_is_read_from_the_table():
+    from genomemo.carrier import tract_state
+
+    con = duckdb.connect()
+    assert tract_state(con, "S") == "not_run"
+    con.execute("CREATE TABLE cftr_tract (sample VARCHAR, status VARCHAR, listed STRUCT(entry VARCHAR, allele VARCHAR, copies INTEGER)[])")
+    con.execute("""INSERT INTO cftr_tract VALUES ('A', 'called', []), ('B', 'called', [{'entry': 'cftr_tg12_5t', 'allele':
+                   'TG12-T5', 'copies': 1}]), ('C', 'no_call', [])""")
+    assert [tract_state(con, s) for s in "ABCD"] == ["none_listed", "listed", "no_call", "not_run"]

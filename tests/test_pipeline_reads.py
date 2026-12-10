@@ -7,7 +7,19 @@ from pathlib import Path
 import pytest
 
 from genomemo import cli, config
-from genomemo.reads import cyp2d6, cyp21a2, exoncnv, gba1, genedel, hba, hla, phase, repeats, smn
+from genomemo.reads import (
+    cftr_tract,
+    cyp2d6,
+    cyp21a2,
+    exoncnv,
+    gba1,
+    genedel,
+    hba,
+    hla,
+    phase,
+    repeats,
+    smn,
+)
 
 
 def _missing() -> Path:
@@ -33,6 +45,7 @@ def test_callers_with_their_tool_installed_are_queued(tmp_path, monkeypatch) -> 
                                        ("alpha-thalassaemia deletions from the reads", ["reads", "hba", "S1"]),
                                        ("GBA1 from the reads", ["reads", "gba1", "S1"]),
                                        ("CYP21A2 from the reads", ["reads", "cyp21a2", "S1"]),
+                                       ("CFTR 5T tract from the reads", ["reads", "cftr-tract", "S1"]),
                                        ("whole-gene deletions from the reads", ["reads", "genedel", "S1"]),
                                        ("repeat expansions from the reads", ["reads", "repeats", "S1"]),
                                        ("phase from the reads", ["reads", "phase", "S1"]),
@@ -42,20 +55,20 @@ def test_callers_with_their_tool_installed_are_queued(tmp_path, monkeypatch) -> 
 def test_a_missing_tool_is_skipped_and_says_so(tmp_path, monkeypatch, capsys) -> None:
     _installed(monkeypatch, tmp_path)
     monkeypatch.setattr(cyp2d6, "cyrius_bin", _missing)
-    assert [args[1] for _, args in cli._read_callers("S1")] == ["hla", "smn", "hba", "gba1", "cyp21a2", "genedel",
-                                                                 "repeats", "phase", "exons"]  # fmt: skip
+    assert [args[1] for _, args in cli._read_callers("S1")] == ["hla", "smn", "hba", "gba1", "cyp21a2", "cftr-tract",
+                                                                 "genedel", "repeats", "phase", "exons"]  # fmt: skip
     assert "CYP2D6 from the reads: skipped" in capsys.readouterr().out  # the gene then stays "not called"
 
 
 @pytest.mark.parametrize("table", [cyp2d6.TABLE, hla.TABLE, smn.TABLE, hba.TABLE, gba1.TABLE, cyp21a2.TABLE,
-                                   genedel.TABLE, repeats.TABLE, phase.SUMMARY, exoncnv.TABLE])
+                                   cftr_tract.TABLE, genedel.TABLE, repeats.TABLE, phase.SUMMARY, exoncnv.TABLE])
 def test_a_result_that_exists_is_not_recomputed(tmp_path, monkeypatch, table) -> None:
     _installed(monkeypatch, tmp_path)
     (tmp_path / table / "sample=S1").mkdir(parents=True)
     commands = [args[1] for _, args in cli._read_callers("S1")]
     assert commands == [c for c, t in (("cyp2d6", cyp2d6.TABLE), ("hla", hla.TABLE), ("smn", smn.TABLE),
                                        ("hba", hba.TABLE), ("gba1", gba1.TABLE), ("cyp21a2", cyp21a2.TABLE),
-                                       ("genedel", genedel.TABLE), ("repeats", repeats.TABLE),
+                                       ("cftr-tract", cftr_tract.TABLE), ("genedel", genedel.TABLE), ("repeats", repeats.TABLE),
                                        ("phase", phase.SUMMARY), ("exons", exoncnv.TABLE)) if t != table]  # fmt: skip
 
 
@@ -89,6 +102,7 @@ def test_the_read_based_steps_run_before_the_screen_that_uses_them(tmp_path, mon
     monkeypatch.setattr(cli, "_run_steps", lambda steps: ran.extend(" ".join(args) for _, args in steps))
     cli.pipeline("S1", skip_shared=True)
     assert ran.index("reads hba S1") < ran.index("screen -s S1") and ran.index("reads phase S1") < ran.index("screen -s S1")
+    assert ran.index("reads cftr-tract S1") < ran.index("screen -s S1")  # the screen reads the 5T tract beside the VCF
     # the exon-level copy numbers are the last read step and come before the carrier screen that reads them
     assert ran.index("reads phase S1") < ran.index("reads exons S1") < ran.index("carrier run S1")
 

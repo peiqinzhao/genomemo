@@ -196,7 +196,7 @@ TABLE_NOTES = {
     "findings": "Per sample, output of the ClinVar screen. tier act|look|carrier|info|review|check|"
                 "weak; pattern, moi, reasons[] say why. pattern over_alpha0_deletion / over_alpha_plus_deletion: one "
                 "copy of an alpha-globin variant opposite a deletion the reads show (table hba), not two copies. "
-                "phase in_trans|in_cis|unknown with phase_partner and phase_source (reads|vcf) for two P/LP hets "
+                "phase in_trans|in_cis|unknown with phase_partner and phase_source (reads|vcf|same_repeat) for two P/LP hets "
                 "in one recessive gene; unknown is never compound heterozygous. phase_hint trans|cis: what the "
                 "reads suggest for a pair they often get wrong (an indel, or 500+ bases apart): a hint, still unknown.",
     "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called. call_from "
@@ -1077,7 +1077,9 @@ def _plain(text: str) -> str:
 
 
 def _finding_row(r: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """A findings row for a model; a listed mild allele (or the variant beside one) carries the list's text."""
+    """A findings row for a model; a listed mild allele (or the variant beside one) carries the list's text, and a
+    listed 5T allele where it was read (`found_by`). A 5T allele counted in the reads alone has no VCF record: no GT,
+    GQ, FILTER or depth of one is shown, `found_by_text` says how many fragments carry it."""
     out = _pick(r, FINDING_KEYS, {"conditions": 300})
     if r.get("mild_allele") or r.get("mild_partner"):
         from . import mild
@@ -1088,6 +1090,12 @@ def _finding_row(r: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any
                            "frequency": _plain(w["frequency"]), "next_step": _plain(w["todo"]),
                            "evidence": w["evidence"], "in_repeat": w["in_repeat"],
                            "sources": [f"PMID {s['pmid']} ({s['read']})" for s in w["sources"]]}  # fmt: skip
+            found = w.get("found_by")
+            if found is not None:
+                out["mild"].update(found_by=found["route"], found_by_text=_plain(found["text"]))
+                if found["route"] == "reads":
+                    for k in ("gt", "dp", "gq", "filter", "in_callable"):
+                        out.pop(k, None)
     return out
 
 

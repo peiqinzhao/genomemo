@@ -15,6 +15,8 @@ Who reads it
   report.py        `_finding_item` words such a row from `wording`, never from the general sentences.
   carrier.py       reads the rows by their level; `mild_allele` is a reason of the gene's row.
   api.py, tools.py attach `wording` to the rows they return.
+  reads/cftr_tract.py  counts the 5T tract in the reads, whatever a caller's spelling; the screen reads it beside the
+                   forms below (`findings.mild_evidence`; `row_wording` adds where the allele was read).
 
 Cases (`mild_case`, one per gene)
   one_copy       one copy of one listed allele and no other P/LP variant in the gene. Always the level 携带者,
@@ -51,7 +53,8 @@ data/results/mild_alleles/, which is not in git)
   One caller, one version. A record the list does not hold (the repeat as TG12 with six T, written as
   chr7:117548629 T>TG alone, exists and has no established meaning) is not read as a mild allele; a sequence that
   another caller writes in a form the list lacks matches nothing, and nothing is said: that is not a statement
-  that the allele is absent. No local sample carries a listed allele, so the screen's rule rests on synthetic rows.
+  that the allele is absent. Where the reads are at hand, `genomemo reads cftr-tract` counts the repeat in them
+  instead (rule and validation on 281 people with assembled haplotypes: `reads/cftr_tract.py`). No local sample carries a listed allele, so the screen's rule rests on synthetic rows.
 """
 
 from __future__ import annotations
@@ -84,6 +87,18 @@ REPEAT_CAVEAT = (
      "here was checked only on the calls of one caller (DRAGEN 4.2.7), against the sequencing reads of the same "
      "people; confirming it takes a clinical laboratory test of this stretch."),
 )
+# said with a 5T allele that was counted in the reads (`findings.mild_evidence` reads or vcf+reads): how far that
+# count was checked (numbers: the docstring of `reads/cftr_tract.py`)
+READS_CAVEAT = (
+    ("这段重复另外是从原始测序读段里直接数的：这个方法的规则先在 126 个公开样本上定好，再在另外 155 个有完整组装结果可以对照的"
+     "公开样本上检验，152 人得到结果，其中 145 人两个等位基因都和组装一致；带清单上 5T 的 9 人全部读出，"
+     "143 名不带的人没有一个被读成 5T。它仍是推断，不是临床检测。"),
+    ("This repeat was also counted directly in the raw sequencing reads: the method's rule was fixed on 126 public "
+     "samples and then checked on another 155 public samples with complete assemblies to compare against; 152 got a "
+     "result, and in 145 of them both alleles matched the assembly; all 9 people with a listed 5T were read as such, "
+     "and none of the 143 without one was read as 5T. It is still an inference, not a clinical test."),
+)
+EVIDENCE_ROUTES = ("vcf", "reads", "vcf+reads", "differ")
 BASES = set("ACGT")
 
 Key = tuple[str, int, str, str]  # (chrom, pos, ref, alt), normalised as in `calls`
@@ -308,10 +323,12 @@ def gene_case(mild_copies: list[int], n_other: int) -> str:
 # --------------------------------------------------------------------------- wording
 
 
-def wording(entry_id: str | None, case: str | None, *, other: str | None = None) -> dict[str, Any] | None:
+def wording(entry_id: str | None, case: str | None, *, other: str | None = None,
+            same_repeat: bool = False) -> dict[str, Any] | None:
     """What the list says about an entry in one case, in the language of the request: {id, gene, name, hgvs, case,
     condition, what, frequency, meaning, todo, evidence, in_repeat, caveat, sources, label}. `other`: the name of
-    the second listed allele (case with_mild). None when the entry is unknown or the list cannot be read."""
+    the second listed allele (case with_mild); `same_repeat`: the two are versions of one repeat (CFTR's tract), so
+    each copy of the gene carries one. None when the entry is unknown or the list cannot be read."""
     try:
         entry = load_panel().by_id().get(entry_id or "")
     except (OSError, PanelError):
@@ -319,8 +336,17 @@ def wording(entry_id: str | None, case: str | None, *, other: str | None = None)
     if entry is None or case not in CASES:
         return None
     t = entry.text
+    both = ""
     if case == "with_mild":
         both = T(f"{entry.name} 和 {other}", f"{entry.name} and {other}") if other else entry.name
+    if case == "with_mild" and same_repeat:
+        meaning = T(f"你的 {entry.gene} 两份拷贝各带一个轻型变异（{both}），没有发现其他致病变异。它们是同一段重复的两种版本，"
+                    "所以必然分别在两份拷贝上。这种组合在这里引用的研究里没有单独的数字：它不是典型的致病基因型，也不能当作没有影响。",
+                    f"Each of your two copies of {entry.gene} carries a mild variant ({both}), and no other "
+                    "pathogenic variant was found. They are two versions of the same repeat, so they are "
+                    "necessarily on different copies. The studies quoted here give no separate figure for this "
+                    "combination: it is not the typical disease genotype, nor can it be taken as having no effect.")
+    elif case == "with_mild":
         meaning = T(f"你的 {entry.gene} 里带有两个不同的轻型变异（{both}），没有发现其他致病变异。这种组合在这里引用的研究里没有单独的数字："
                     "它不是典型的致病基因型，也不能当作没有影响。如果两个变异在同一份拷贝上，相当于只带一份。",
                     f"Your {entry.gene} carries two different mild variants ({both}), and no other pathogenic variant "
@@ -339,9 +365,42 @@ def wording(entry_id: str | None, case: str | None, *, other: str | None = None)
     }  # fmt: skip
 
 
+def evidence_wording(row: dict[str, Any]) -> dict[str, Any] | None:
+    """Where a listed 5T row's allele was read (`findings.mild_evidence`; rule: screen.py, "5T tract"), in the language of
+    the request: {route: vcf | reads | vcf+reads | differ, text, fragments, of}. `fragments` of `of` are the fragments
+    over the repeat that carry the allele, out of those used (NULL for vcf). None for any other row. Two routes that
+    agree are the same reads read twice: never worded as confirmed."""
+    how = row.get("mild_evidence")
+    if how not in EVIDENCE_ROUTES:
+        return None
+    n, m = row.get("tract_allele_fragments"), row.get("tract_fragments")
+    text = {
+        "vcf": T("这个等位基因是从变异列表（VCF）的记录里读出来的；这段重复没有另外从原始测序读段里直接数过"
+                 "（那一步没有运行，或者没有得到结果）。",
+                 "This allele was read from the variant list's (VCF's) records; the repeat was not also counted directly "
+                 "in the raw sequencing reads (that step was not run, or gave no result)."),
+        "vcf+reads": T(f"这个等位基因在变异列表（VCF）里读到；从原始测序读段直接数这段重复，也是同一个等位基因、同样的份数"
+                       f"（{m} 个片段里有 {n} 个带它）。两者用的是同一批读段，这是第二种读法，不是第二次独立的检测。",
+                       "This allele was read in the variant list (VCF); counting the repeat directly in the raw "
+                       f"sequencing reads gives the same allele in the same number of copies ({n} of {m} fragments "
+                       "carry it). Both use the same reads: this is a second reading, not a second, independent test."),
+        "reads": T(f"这个等位基因是从原始测序读段里直接数出来的（这段重复上 {m} 个片段里有 {n} 个带它）；变异列表（VCF）里没有清单所列写法的记录，"
+                   "所以位点查询页按变异列表读这个位置时，可能显示为与参考序列相同。",
+                   f"This allele was counted directly in the raw sequencing reads ({n} of {m} fragments over the repeat "
+                   "carry it); the variant list (VCF) has no record in a form the list knows, so the site look-up, "
+                   "which reads the variant list, may show this position as the same as the reference."),
+        "differ": T("变异列表（VCF）的记录和从原始测序读段直接数这段重复，得到的结果不一样，两者都不采信：无法判断。",
+                    "The variant list's (VCF's) records and the count of this repeat in the raw sequencing reads give "
+                    "different results, and neither is relied on: cannot tell."),
+    }[how]
+    return {"route": how, "text": text, "fragments": n if how != "vcf" else None, "of": m if how != "vcf" else None}
+
+
 def row_wording(row: dict[str, Any], rows: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """`wording` for a `findings` row that stands for a listed allele or has one as its partner; `rows`: the
-    sample's other rows, to name the second listed allele of a gene. None for any other row."""
+    sample's other rows, to name the second listed allele of a gene. None for any other row. A row of a listed 5T
+    allele also carries `found_by` (`evidence_wording`), and a caveat that says how far the count in the reads was
+    checked when the reads counted it."""
     entry_id = row.get("mild_allele") or row.get("mild_partner")
     if not entry_id:
         return None
@@ -353,7 +412,15 @@ def row_wording(row: dict[str, Any], rows: list[dict[str, Any]] | None = None) -
         except (OSError, PanelError):
             names = {}
         other = next((names[i].name for i in ids if i != entry_id and i in names), None)
-    return wording(entry_id, row.get("mild_case"), other=other)
+    out = wording(entry_id, row.get("mild_case"), other=other, same_repeat=row.get("phase_source") == "same_repeat")
+    found = evidence_wording(row) if out is not None and row.get("mild_allele") else None
+    if out is not None:
+        out["found_by"] = found
+    if found is not None and found["route"] == "reads":
+        out["caveat"] = T(*READS_CAVEAT)  # type: ignore[index]
+    elif found is not None and found["route"] == "vcf+reads":
+        out["caveat"] = T(REPEAT_CAVEAT[0] + READS_CAVEAT[0], f"{REPEAT_CAVEAT[1]} {READS_CAVEAT[1]}")  # type: ignore[index]
+    return out
 
 
 # --------------------------------------------------------------------------- command line

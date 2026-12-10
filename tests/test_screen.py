@@ -399,10 +399,11 @@ TG13_OWN = {**CFTR, "pos": 117548630, "ref": "T", "alt": "GTG", "variation_id": 
 CFTR_SEVERE = {**CFTR, "pos": 117559590, "ref": "ATCT", "alt": "A", "variation_id": 501, "vtype": "del"}  # not on the list
 
 
-def _screened(*carried, clinvar_only=(TG13_OWN,), phase=None):
+def _screened(*carried, clinvar_only=(TG13_OWN,), phase=None, tract=None):
     """The screen's findings for a sample that carries `carried`, keyed 'pos ref>alt', and the details of the
     mild-allele pass. The lake holds the calls and one ClinVar record per row (plus `clinvar_only`); `phase`:
-    {(pos, ref, alt): (hap, set)} as read-backed phase."""
+    {(pos, ref, alt): (hap, set)} as read-backed phase; `tract`: the sample's `cftr_tract` row (status, alleles,
+    counts {allele: n}), CFTR's 5T tract counted in the reads."""
     import duckdb
 
     from genomemo.screen import _findings
@@ -411,14 +412,28 @@ def _screened(*carried, clinvar_only=(TG13_OWN,), phase=None):
     con.execute("CREATE TABLE calls (sample VARCHAR, chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, zygosity VARCHAR)")
     con.execute("""CREATE TABLE clinvar (variation_id INTEGER, rsid VARCHAR, gene VARCHAR, sig VARCHAR, is_plp BOOLEAN,
         stars INTEGER, clnsig VARCHAR, clnsigconf VARCHAR, review_status VARCHAR, conditions VARCHAR, chrom VARCHAR,
-        pos INTEGER, ref VARCHAR, alt VARCHAR)""")
+        pos INTEGER, ref VARCHAR, alt VARCHAR, genes VARCHAR[], conflicting_with_plp BOOLEAN, low_penetrance BOOLEAN,
+        consequence VARCHAR, af_max_legacy DOUBLE, disease_ids VARCHAR)""")
     rows = [row(**r) for r in carried]
     for r in rows:
         con.execute("INSERT INTO calls VALUES ('S', ?, ?, ?, ?, ?)", [r["chrom"], r["pos"], r["ref"], r["alt"], r["zygosity"]])
     for r in [*rows, *(row(**r) for r in clinvar_only)]:
-        con.execute("INSERT INTO clinvar VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        con.execute("INSERT INTO clinvar VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", [
             r["variation_id"], r["rsid"], r["gene"], r["sig"], r["is_plp"], r["stars"], r["clnsig"], r["clnsigconf"],
-            r["review_status"], r["conditions"], r["chrom"], r["pos"], r["ref"], r["alt"]])  # fmt: skip
+            r["review_status"], r["conditions"], r["chrom"], r["pos"], r["ref"], r["alt"], r["genes"],
+            r["conflicting_with_plp"], r["low_penetrance"], r["clinvar_consequence"], r["af_max_legacy"]])  # fmt: skip
+    if tract is not None:  # what a row made from the reads alone is annotated with
+        con.execute("""CREATE TABLE csq (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, gene VARCHAR,
+            consequence VARCHAR, impact VARCHAR, aa_change VARCHAR, dna_change VARCHAR, transcript_id VARCHAR)""")
+        con.execute("""CREATE TABLE gene_moi (gene VARCHAR, moi_set VARCHAR[], in_acmg_sf BOOLEAN, acmg_rules VARCHAR[],
+            acmg_conditions VARCHAR)""")
+        con.execute("INSERT INTO gene_moi VALUES ('CFTR', ['AR'], false, NULL, NULL), ('GJB2', ['AD', 'AR'], false, NULL, NULL)")
+        con.execute("CREATE TABLE gene_disease (gene VARCHAR, moi VARCHAR, classification VARCHAR, disease_id VARCHAR)")
+        con.execute("""CREATE TABLE cftr_tract (sample VARCHAR, status VARCHAR, alleles VARCHAR[],
+            counts STRUCT(allele VARCHAR, n INTEGER)[], n_fragments INTEGER)""")
+        counts = [{"allele": a, "n": n} for a, n in (tract.get("counts") or {}).items()]
+        con.execute("INSERT INTO cftr_tract VALUES ('S', ?, ?, ?, ?)",
+                    [tract["status"], tract.get("alleles") or [], counts, sum(c["n"] for c in counts)])  # fmt: skip
     if phase:
         con.execute("CREATE TABLE phase_summary (sample VARCHAR, status VARCHAR, chromosomes VARCHAR[])")
         con.execute("INSERT INTO phase_summary VALUES ('S', 'ok', ?)", [sorted({r["chrom"] for r in rows})])
@@ -539,3 +554,109 @@ def test_an_entry_clinvar_no_longer_calls_pathogenic_is_not_applied_and_is_named
 def test_a_listed_allele_still_needs_a_sound_call():
     f = _one({**V37I, "gq": 10})
     assert (f["tier"], f["mild_allele"]) == ("check", "gjb2_v37i")
+
+
+# --- CFTR's 5T tract counted in the reads (`cftr_tract`): a second reading of the three CFTR entries
+
+OWN_5T = (TG13_OWN, TG12, TG11)  # each entry's own ClinVar record, so that every entry applies
+
+
+def _tract(*alleles, n=10, status="called"):
+    """A `cftr_tract` row: the two alleles, each counted in `n` fragments."""
+    counts: dict[str, int] = {}
+    for a in alleles:
+        counts[a] = counts.get(a, 0) + n
+    return {"status": status, "alleles": list(alleles) if status == "called" else [], "counts": counts}
+
+
+def test_without_a_count_in_the_reads_a_5t_row_is_read_as_before_and_says_so():
+    findings, details = _screened(TG12, clinvar_only=OWN_5T)
+    f = findings["117548630 T>G"]
+    assert (f["tier"], f["mild_allele"], f["mild_evidence"], f["trusted_call"]) == ("carrier", "cftr_tg12_5t", "vcf", True)
+    assert details["tract"] == "not_run"
+    findings, details = _screened(TG12, clinvar_only=OWN_5T, tract=_tract(n=3, status="no_call"))
+    f = findings["117548630 T>G"]
+    assert (f["tier"], f["mild_evidence"], f["tract_fragments"]) == ("carrier", "vcf", None) and details["tract"] == "no_call"
+    assert not any("cftr_tract" in r for r in f["reasons"])
+    # a GJB2 entry has no second route: nothing changes there
+    findings, _ = _screened(V37I, clinvar_only=OWN_5T, tract=_tract("TG11-T7", "TG12-T5"))
+    assert findings["20189473 C>T"]["mild_evidence"] is None
+
+
+def test_two_readings_that_agree_keep_the_row_and_name_the_count_without_calling_it_confirmed():
+    findings, details = _screened(TG12, clinvar_only=OWN_5T, tract=_tract("TG11-T7", "TG12-T5", n=9))
+    f = findings["117548630 T>G"]
+    assert (f["tier"], f["mild_case"], f["mild_evidence"], f["trusted_call"]) == ("carrier", "one_copy", "vcf+reads", True)
+    assert (f["tract_fragments"], f["tract_allele_fragments"]) == (18, 9)
+    assert any(r.startswith("counted directly in the reads over the repeat") and "not a second test" in r for r in f["reasons"])
+    assert not any("confirm" in r for r in f["reasons"])
+    assert details["tract"] == "called" and details["evidence"] == {"cftr_tg12_5t": "vcf+reads"}
+    two = _screened({**TG12, "zygosity": "hom", "gt": "1/1"}, clinvar_only=OWN_5T, tract=_tract("TG12-T5", "TG12-T5"))[0]
+    assert (two["117548630 T>G"]["tier"], two["117548630 T>G"]["mild_evidence"]) == ("look", "vcf+reads")
+
+
+def test_two_readings_that_differ_are_not_relied_on_and_are_no_second_hit():
+    findings, details = _screened(TG12, CFTR_SEVERE, clinvar_only=OWN_5T, tract=_tract("TG11-T7", "TG11-T7"))
+    f, other = findings["117548630 T>G"], findings["117559590 ATCT>A"]
+    assert (f["tier"], f["trusted_call"], f["mild_evidence"]) == ("check", False, "differ")
+    assert any("TG12-5T x1" in r and "TG11-T7/TG11-T7" in r and "neither is relied on" in r for r in f["reasons"])
+    # as for a call set aside for where it lies: the other variant is not read alone, and no pair is read as one on
+    # each copy (the 5T row takes no part in phase)
+    assert (other["tier"], other["pattern"], other["phase"]) == ("look", "two_variants_phase_unknown", "unknown")
+    assert details["evidence"] == {"cftr_tg12_5t": "differ"}
+    # the same allele in another number of copies differs too
+    findings, _ = _screened({**TG12, "zygosity": "hom", "gt": "1/1"}, clinvar_only=OWN_5T, tract=_tract("TG11-T7", "TG12-T5"))
+    assert (findings["117548630 T>G"]["tier"], findings["117548630 T>G"]["mild_evidence"]) == ("check", "differ")
+
+
+def test_a_listed_allele_counted_in_the_reads_alone_is_a_row_from_its_own_record_without_vcf_fields():
+    findings, details = _screened(clinvar_only=OWN_5T, tract=_tract("TG11-T7", "TG12-T5", n=11))
+    assert list(findings) == ["117548630 T>G"] and details["reads_rows"] == 1
+    f = findings["117548630 T>G"]
+    assert (f["tier"], f["pattern"], f["mild_allele"], f["mild_case"]) == ("carrier", "carrier", "cftr_tg12_5t", "one_copy")
+    assert (f["mild_evidence"], f["trusted_call"], f["zygosity"], f["variation_id"]) == ("reads", True, "het", 178713)
+    assert (f["gq"], f["filter"], f["gt"], f["dp"], f["vaf"]) == (None, None, None, 22, 0.5)
+    assert (f["tract_fragments"], f["tract_allele_fragments"]) == (22, 11)
+    assert any(r.startswith("counted in the reads over the repeat (table cftr_tract: TG11-T7/TG12-T5, 11 of 22") for r in f["reasons"])
+    assert any("can read as reference" in r for r in f["reasons"])
+    # both copies
+    f = _screened(clinvar_only=OWN_5T, tract=_tract("TG11-T5", "TG11-T5"))[0]["117548628 GTT>G"]
+    assert (f["tier"], f["pattern"], f["mild_case"], f["zygosity"]) == ("look", "biallelic", "two_copies", "hom")
+
+
+def test_a_row_from_the_reads_pairs_like_a_vcf_row():
+    findings, _ = _screened(CFTR_SEVERE, clinvar_only=OWN_5T, tract=_tract("TG11-T7", "TG12-T5"))
+    f, other = findings["117548630 T>G"], findings["117559590 ATCT>A"]
+    assert (f["tier"], f["pattern"], f["mild_case"], f["mild_evidence"]) == ("look", "two_variants_phase_unknown", "with_another", "reads")
+    assert (other["tier"], other["mild_partner"]) == ("look", "cftr_tg12_5t")
+    # two listed alleles, one spelled by the VCF and one counted in the reads alone
+    findings, details = _screened(TG12, clinvar_only=OWN_5T, tract=_tract("TG11-T5", "TG12-T5"))
+    assert {k: (f["mild_case"], f["mild_evidence"], f["tier"]) for k, f in findings.items()} == {
+        "117548630 T>G": ("with_mild", "vcf+reads", "look"), "117548628 GTT>G": ("with_mild", "reads", "look")}
+    assert details["evidence"] == {"cftr_tg12_5t": "vcf+reads", "cftr_tg11_5t": "reads"}
+    # two versions of one repeat cannot share a copy: one on each, never "phase unknown"
+    for f in findings.values():
+        assert (f["pattern"], f["phase"], f["phase_source"]) == ("two_variants_in_trans", "in_trans", "same_repeat")
+        assert any(r.startswith("two different listed alleles of the one repeat") for r in f["reasons"])
+    # the row made from the reads says what the other copy is: another version of the repeat, not the reference
+    assert findings["117548628 GTT>G"]["zygosity"] == "het_alt"
+    plain = _screened(clinvar_only=OWN_5T, tract=_tract("TG10-T7", "TG12-T5"))[0]["117548630 T>G"]
+    assert (plain["zygosity"], plain["tier"], plain["mild_case"]) == ("het_alt", "carrier", "one_copy")
+    # a listed allele of another gene beside a 5T allele is no such pair (GJB2's two entries are two positions)
+    two = _screened(V37I, M34T)[0]
+    assert {f["phase_source"] for f in two.values()} != {"same_repeat"}
+
+
+def test_another_caller_s_spelling_leaves_its_record_and_the_reads_make_the_row():
+    findings, _ = _screened(TG13_A, clinvar_only=OWN_5T, tract=_tract("TG12-T5", "TG12-T6"))
+    assert findings["117548629 T>TG"]["tier"] == "review"  # the record the list does not hold keeps its reading
+    f = findings["117548630 T>G"]
+    assert (f["mild_evidence"], f["tier"]) == ("reads", "carrier")
+    assert any("which spell no allele of the list: chr7:117548629 T>TG" in r for r in f["reasons"])
+
+
+def test_a_count_with_no_listed_allele_adds_nothing():
+    findings, details = _screened(clinvar_only=OWN_5T, tract=_tract("TG11-T7", "TG12-T7"))
+    assert findings == {} and details["tract"] == "called" and details["reads_rows"] == 0
+    findings, _ = _screened(clinvar_only=OWN_5T, tract=_tract("TG10-T5", "TG11-T7"))  # a short T tract the list lacks
+    assert findings == {}

@@ -74,6 +74,36 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                pathogenic allele is to be read, it does not make one. How the forms were checked against reads
                is in the docstring of `mild.py`. Not measured on a carrier: no local sample has a listed allele,
                so the rule was checked on synthetic rows only.
+  5T tract     the three CFTR 5T entries have a second route that does not depend on how a caller spells the repeat:
+               the TG and T counts read in the sample's own reads (`genomemo reads cftr-tract`, table `cftr_tract`;
+               rule and validation in `reads/cftr_tract.py`). With V what the VCF's records spell (above) and R that
+               table's row, every row of such an entry carries `mild_evidence` (NULL on every other row):
+                 no table, no row, or R no_call   today's reading; `mild_evidence` vcf.
+                 R called, same entry and copies  vcf+reads, with a reason. The same reads read twice, not a second
+                                                  test: nothing is worded as confirmed.
+                 R called, V's entry missing from R or with other copies
+                                                  differ: the row is not relied on, as a call that lies where short
+                                                  reads cannot be relied on (`_doubt`: tier check, `trusted_call`
+                                                  false; it never makes a pair "one on each copy", and the gene's
+                                                  other P/LP variant still reads as one of two, phase unknown), with a
+                                                  reason that names both readings. When one of V's entries differs,
+                                                  every row of V's entries is differ (one repeat, two readings of it),
+                                                  and no row is made from the reads alone.
+                 R called with an entry V lacks   a row is made from the entry's own ClinVar record (`_candidates` with
+                                                  `keys`): zygosity from R's copies, `dp` the fragments used, `vaf` the
+                                                  share that carry the allele, no GT, GQ or FILTER (no VCF record);
+                                                  trusted. `mild_evidence` reads; the reasons say where it was counted,
+                                                  that the site look-up (VCF only) may show the allele as reference, and
+                                                  name any other VCF record in the repeat (no conclusion is drawn).
+                                                  When the lake lacks that record, no row is made and the details say
+                                                  `reads_without_record`.
+                 R called with no listed allele and V empty, or an unlisted short T allele: no row.
+               Two different listed alleles of this repeat are two versions of one stretch, so each copy of the
+               gene carries one: such a pair is in_trans with `phase_source` same_repeat, whatever route read
+               them (level look: the partner is a listed mild allele), and never "phase unknown". A row made
+               from the reads is het when the other allele is the reference's (TG11-T7), het_alt otherwise.
+               The run's details say which applied (`mild.tract`: not_run | no_call | called; `mild.evidence` per
+               entry). Synthetic rows only: no local sample carries a listed 5T allele.
   chrM         left out. Mitochondrial DNA has many copies and is inherited from the mother only, so
                the zygosity and inheritance rules above do not apply: `genomemo mito run` reads ClinVar
                on chrM by share of reads (tables `mito`, `mito_variants`).
@@ -89,8 +119,9 @@ tier
   weak      the same kinds of entry with 0 stars (old single-study associations); kept for
             completeness, hidden by default
   review    conflicting classifications, 0-star P/LP, common "pathogenic" alleles
-  check     the call itself is low quality, or lies where short reads cannot be relied on (placement);
-            confirm before reading anything into it
+  check     the call itself is low quality, lies where short reads cannot be relied on (placement), or is a 5T
+            reading that the reads counted over the repeat contradict (5T tract); confirm before reading anything
+            into it
 """
 
 from __future__ import annotations
@@ -127,18 +158,34 @@ RECESSIVE = {"AR"}
 DOMINANT_LIKE = {"AD", "SD", "XL", "MT"}
 
 
-def _candidates(con, sample: str) -> list[dict[str, Any]]:
+CALL_COLUMNS = "c.vtype, c.zygosity, c.gt, c.phased, c.ps, c.dp, c.gq, c.vaf, c.filter, c.in_callable"
+# an allele no VCF record spells (a listed mild allele counted in the reads): no call fields, never a VCF record's
+NO_CALL_COLUMNS = ("NULL::VARCHAR AS vtype, NULL::VARCHAR AS zygosity, NULL::VARCHAR AS gt, false AS phased, "
+                   "NULL::BIGINT AS ps, NULL::INTEGER AS dp, NULL::INTEGER AS gq, NULL::DOUBLE AS vaf, "
+                   "NULL::VARCHAR AS filter, NULL::BOOLEAN AS in_callable")
+
+
+def _candidates(con, sample: str, keys: list[tuple[str, int, str, str]] | None = None) -> list[dict[str, Any]]:
+    """The sample's carried alleles with a ClinVar record the screen reads, annotated. `keys`: annotate these
+    alleles instead, with empty call fields (an allele counted in the reads that no VCF record spells)."""
     af_join, af_cols = "", "NULL::DOUBLE AS af_gnomad, NULL::DOUBLE AS af_gnomad_eas, NULL::DOUBLE AS af_wbbc"
     if has_table(con, "freq"):
         af_join = "LEFT JOIN freq g USING (chrom, pos, ref, alt)"
         # An East Asian frequency from very few chromosomes is noise, not evidence.
         af_cols = (f"g.af AS af_gnomad, CASE WHEN g.an_eas >= {MIN_AN_EAS} THEN g.af_eas END AS af_gnomad_eas, "
                    "g.af_wbbc AS af_wbbc")
+    if keys is None:
+        source, call_cols, where, order = "calls c", CALL_COLUMNS, "c.sample = $sample AND", \
+            "ORDER BY chrom_rank(c.chrom), c.pos"
+        params: dict[str, Any] = {"sample": sample}
+    else:
+        source = "(SELECT k.chrom AS chrom, k.pos AS pos, k.ref AS ref, k.alt AS alt FROM (SELECT unnest($keys) AS k)) c"
+        call_cols, where, order = NO_CALL_COLUMNS, "", ""
+        params = {"keys": [{"chrom": c, "pos": p, "ref": r, "alt": a} for c, p, r, a in keys]}
     return _rows(
         con,
         f"""
-        SELECT c.chrom, c.pos, c.ref, c.alt, c.vtype, c.zygosity, c.gt, c.phased, c.ps, c.dp, c.gq, c.vaf, c.filter,
-               c.in_callable,
+        SELECT c.chrom, c.pos, c.ref, c.alt, {call_cols},
                v.gene, v.genes, v.rsid, v.variation_id, v.sig, v.is_plp, v.conflicting_with_plp, v.low_penetrance,
                v.stars, v.clnsig, v.clnsigconf, v.review_status, v.conditions, v.consequence AS clinvar_consequence,
                v.af_max_legacy, {af_cols},
@@ -149,7 +196,7 @@ def _candidates(con, sample: str) -> list[dict[str, Any]]:
                   AND d.classification IN ('Definitive', 'Strong', 'Moderate', 'Supportive')
                   AND list_contains(regexp_extract_all(coalesce(v.disease_ids, ''), 'MONDO:(MONDO:[0-9]+)', 1),
                                     d.disease_id)) AS moi_condition
-        FROM calls c
+        FROM {source}
         JOIN clinvar v USING (chrom, pos, ref, alt)
         LEFT JOIN (
           -- One allele can have several consequences on the same transcript (a frameshift that also
@@ -162,11 +209,11 @@ def _candidates(con, sample: str) -> list[dict[str, Any]]:
         ) q ON q.chrom = c.chrom AND q.pos = c.pos AND q.ref = c.ref AND q.alt = c.alt AND q.gene = v.gene
         LEFT JOIN gene_moi m ON m.gene = v.gene
         {af_join}
-        WHERE c.sample = $sample AND c.chrom <> 'chrM'
+        WHERE {where} c.chrom <> 'chrM'
           AND (v.is_plp OR v.conflicting_with_plp OR v.sig IN ('risk', 'protective', 'drug_response'))
-        ORDER BY chrom_rank(c.chrom), c.pos
+        {order}
         """,
-        {"sample": sample},
+        params,
     )
 
 
@@ -263,8 +310,10 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         reasons.append({
             "two_copies": "both copies carry it: a genotype that can have an effect, usually a mild one, not the "
                           "genotype of the classic disease",
-            "with_mild": "two different listed mild alleles in the gene; whether they sit on different copies "
-                         "decides what they mean together",
+            "with_mild": ("two different listed alleles of the one repeat: each copy of the gene carries one of "
+                          "them" if row.get("phase_source") == "same_repeat" else
+                          "two different listed mild alleles in the gene; whether they sit on different copies "
+                          "decides what they mean together"),
         }.get(row.get("mild_case") or "", "together with another P/LP variant of the gene: on different copies "
               "this is a genotype that can have an effect, usually a mild one, not the genotype of the classic disease"))
     elif pattern == "carrier":
@@ -315,6 +364,7 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         if row.get("mild_spelled"):
             reasons.append(f"the caller writes this allele as {row['mild_spelled']}; the ClinVar fields shown are "
                            "those of the allele's own record")
+        reasons += _tract_reasons(row)
     elif row.get("mild_partner"):
         reasons.append(f"the other P/LP variant of the gene is a listed mild allele ({row['mild_partner_name']}): "
                        "together they are not read as the genotype of the classic disease")
@@ -322,7 +372,7 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         reasons.append(f"one copy of this record is part of the listed mild allele {row['mild_part_of'][0]}, which "
                        f"is read at {row['mild_part_of'][1]}")
 
-    doubt = placement_doubt(row)
+    doubt = _doubt(row)
     if doubt and tier in ("act", "look", "carrier"):
         tier = "check"
         reasons.insert(0, doubt)
@@ -368,6 +418,9 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         "mild_allele": mild.id if mild is not None else None,
         "mild_case": row.get("mild_case"),
         "mild_partner": row.get("mild_partner"),
+        "mild_evidence": row.get("mild_evidence"),
+        "tract_fragments": row.get("tract_fragments"),
+        "tract_allele_fragments": row.get("tract_allele_fragments"),
         "pattern": pattern,
         "tier": tier,
         "reasons": reasons,
@@ -385,6 +438,8 @@ def _af(row: dict[str, Any]) -> float | None:
 
 
 def _trusted(row: dict[str, Any]) -> bool:
+    if row.get("mild_evidence") == "reads":
+        return True  # counted in the reads by a called `cftr_tract` row: no VCF record, so no FILTER, GQ or DP of one
     copies = row.get("copies", 2)
     return (
         row["filter"] == "PASS"
@@ -409,6 +464,124 @@ def placement_doubt(row: dict[str, Any]) -> str | None:
     return None
 
 
+def _doubt(row: dict[str, Any]) -> str | None:
+    """Why a call that passes the quality rules is still not relied on: where it lies (`placement_doubt`), or two
+    readings of the CFTR tract that differ (`evidence_doubt`, set by `_mild_alleles`)."""
+    return placement_doubt(row) or row.get("evidence_doubt")
+
+
+def _tract_reasons(row: dict[str, Any]) -> list[str]:
+    """What the CFTR tract counted in the reads adds to a listed 5T row (`mild_evidence`; a differ row says it in its
+    doubt)."""
+    how, n, m = row.get("mild_evidence"), row.get("tract_allele_fragments"), row.get("tract_fragments")
+    if how == "vcf+reads":
+        return [(f"counted directly in the reads over the repeat (table cftr_tract): the same allele in the same number "
+                 f"of copies, {n} of {m} fragments; the same reads as the VCF's, read a second way, not a second test")]
+    if how != "reads":
+        return []
+    out = [(f"counted in the reads over the repeat (table cftr_tract: {row['tract_alleles']}, {n} of {m} fragments); "
+            "no VCF record in the list's forms spells it"),
+           "the site look-up reads the VCF's records only: there this allele can read as reference"]
+    if row.get("tract_vcf_records"):
+        out.append(f"the VCF holds other records in this repeat, which spell no allele of the list: "
+                   f"{row['tract_vcf_records']}")
+    return out
+
+
+def _tract_row(con, sample: str) -> dict[str, Any] | None:
+    if not has_table(con, "cftr_tract"):
+        return None
+    rows = _rows(con, "SELECT status, alleles, counts, n_fragments FROM cftr_tract WHERE sample = ?", [sample])
+    return rows[0] if rows else None
+
+
+def _vtype(ref: str, alt: str) -> str:
+    """The `calls.vtype` of an allele (the rule of `ingest.sample`)."""
+    if len(ref) == 1 and len(alt) == 1:
+        return "snv"
+    if len(ref) == len(alt):
+        return "mnv"
+    if len(ref) < len(alt) and alt.startswith(ref):
+        return "ins"
+    if len(ref) > len(alt) and ref.startswith(alt):
+        return "del"
+    return "complex"
+
+
+def _tract_evidence(con, sample: str, rows: list[dict[str, Any]], panel: Any, live: dict[str, dict[str, Any]],
+                    matched_keys: set[tuple[str, int, str, str]]) -> dict[str, Any]:
+    """Read the CFTR tract counted in the reads (`reads/cftr_tract.py`) beside what the VCF spells (rule: module
+    docstring, "mild alleles"): sets `mild_evidence` on the rows of the listed 5T alleles, marks a row whose two
+    readings differ (`evidence_doubt`), and adds a row for a listed allele the reads count and no VCF record spells.
+    `matched_keys`: the VCF records that spell a listed allele. Returns the details of the run."""
+    from .reads import cftr_tract
+
+    tract = _tract_row(con, sample)
+    state = "not_run" if tract is None else "called" if tract["status"] == "called" else "no_call"
+    in_tract = {e: a for e, a in cftr_tract.entry_alleles(panel).items() if e in live}
+    vcf = {r["mild"].id: r for r in rows if r.get("mild") is not None and r["mild"].id in in_tract}
+    out: dict[str, Any] = {"tract": state, "evidence": {}, "reads_rows": 0}
+    for r in vcf.values():
+        r["tract_entry"] = True  # one of the versions of this repeat (`_same_repeat`)
+    if state != "called":
+        for e, r in vcf.items():
+            r["mild_evidence"] = out["evidence"][e] = "vcf"
+        return out
+    by_allele = {a: e for e, a in in_tract.items()}
+    alleles = list(tract["alleles"] or [])
+    counted = {e: alleles.count(a) for a, e in by_allele.items() if a in alleles}
+    total = tract["n_fragments"]
+    seen = {c["allele"]: c["n"] for c in tract["counts"] or []}
+    pair = "/".join(alleles)
+    differ = [e for e, r in vcf.items() if counted.get(e) != r["mild_copies"]]
+    for e, r in vcf.items():
+        r["tract_fragments"], r["tract_allele_fragments"] = total, seen.get(in_tract[e], 0)
+        r["mild_evidence"] = out["evidence"][e] = "differ" if differ else "vcf+reads"
+        if differ:
+            spelled = ", ".join(f"{x['mild'].name} x{x['mild_copies']}" for x in vcf.values())
+            r["evidence_doubt"] = (f"the VCF's records give {spelled} and the reads counted over the repeat give {pair} "
+                                   "(table cftr_tract): the two readings of this repeat differ, so neither is relied on")
+    if differ:
+        return out  # nothing is concluded from either reading: no row is made from the reads alone
+    by_key = {(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows}
+    others = [k for k in _tract_records(con, sample) if k not in matched_keys]
+    entries = panel.by_id()
+    for e, copies in counted.items():
+        if e in vcf:
+            continue
+        own = live[e]
+        key = (own["chrom"], own["pos"], own["ref"], own["alt"])
+        found = _candidates(con, sample, keys=[key]) if key not in by_key else []
+        if not found:
+            out["evidence"][e] = "reads_without_record"  # the lake lacks the record, or the VCF has it unmatched
+            continue
+        row = found[0]
+        rest = [a for a in alleles if a != in_tract[e]]  # the allele on the other copy, when there is one copy
+        zygosity = "hom" if copies == 2 else "het" if rest == [cftr_tract.REF_ALLELE] else "het_alt"
+        row.update(vtype=_vtype(key[2], key[3]), zygosity=zygosity, copies=2, tract_entry=True,
+                   dp=total, vaf=round(seen.get(in_tract[e], 0) / total, 3) if total else None,
+                   mild=entries[e], mild_copies=copies, mild_evidence="reads", tract_fragments=total,
+                   tract_allele_fragments=seen.get(in_tract[e], 0), tract_alleles=pair,
+                   tract_vcf_records=", ".join(f"{c}:{p} {r}>{a}" for c, p, r, a in others))  # fmt: skip
+        row["is_plp"], row["conflicting_with_plp"] = True, False
+        rows.append(row)
+        out["evidence"][e] = "reads"
+        out["reads_rows"] += 1
+    return out
+
+
+def _tract_records(con, sample: str) -> list[tuple[str, int, str, str]]:
+    """The sample's VCF records that touch the CFTR tract (an insertion left-aligned onto the base before it too)."""
+    from .reads.cftr_tract import CHROM, TRACT
+
+    if not has_table(con, "calls"):
+        return []
+    got = con.execute("""SELECT chrom, pos, ref, alt FROM calls WHERE sample = ? AND chrom = ?
+                         AND pos <= ? AND pos + length(ref) - 1 >= ? ORDER BY pos, ref, alt""",
+                      [sample, CHROM, TRACT[1], TRACT[0] - 1]).fetchall()  # fmt: skip
+    return [(c, int(p), r, a) for c, p, r, a in got]
+
+
 def _mild_alleles(con, sample: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Read the listed mild alleles (rule: module docstring, "mild alleles"). Marks the row that stands for each
     carried allele (`mild`, `mild_copies`), takes out the records that only help to spell it, and gives the P/LP
@@ -427,6 +600,7 @@ def _mild_alleles(con, sample: str, rows: list[dict[str, Any]]) -> dict[str, Any
     }  # fmt: skip
     by_key = {(r["chrom"], r["pos"], r["ref"], r["alt"]): r for r in rows}
     merged: set[int] = set()
+    matched_keys: set[tuple[str, int, str, str]] = set()
     for m in mild.match(panel, mild.carried(con, sample, panel)):
         entry, row = m.allele, by_key.get(m.standing)
         if entry.id not in live:
@@ -451,9 +625,11 @@ def _mild_alleles(con, sample: str, rows: list[dict[str, Any]]) -> dict[str, Any
             else:  # one of its copies is not part of the allele: it stays, and says so
                 helper["mild_part_of"] = (entry.name, f"{m.standing[0]}:{m.standing[1]} {m.standing[2]}>{m.standing[3]}")
         details["matched"].append(entry.id)
+        matched_keys.update((m.standing, *m.helpers))
     if merged:
         rows[:] = [r for r in rows if id(r) not in merged]
         details["merged_records"] = len(merged)
+    details.update(_tract_evidence(con, sample, rows, panel, live, matched_keys))
     by_gene: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         if r.get("mild") is not None:
@@ -468,6 +644,12 @@ def _mild_alleles(con, sample: str, rows: list[dict[str, Any]]) -> dict[str, Any
             r["mild_case"], r["mild_partner"] = case, listed[0]["mild"].id
             r["mild_partner_name"] = listed[0]["mild"].name
     return details
+
+
+def _same_repeat(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Two rows that stand for two different listed alleles of CFTR's tract (`_tract_evidence`): two versions of
+    one stretch, so they cannot share a copy of the gene."""
+    return bool(a.get("tract_entry") and b.get("tract_entry")) and a.get("mild") is not b.get("mild")
 
 
 def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
@@ -486,11 +668,11 @@ def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
     for group in groups:
         for r in group:
             partners = [o for o in group if o is not r]
-            rel = [phasing.relation(r, o) for o in partners]
+            rel = ["trans" if _same_repeat(r, o) else phasing.relation(r, o) for o in partners]
             # a partner counts as the second hit only when it would itself stand: a sound call of an allele
             # that is neither unreviewed nor too common for a recessive disease (a listed mild allele is common
             # and stands; a partner that is not on the list is preferred, so that such a pair keeps its reading)
-            solid = [o.get("stars", 0) and _trusted(o) and placement_doubt(o) is None
+            solid = [o.get("stars", 0) and _trusted(o) and _doubt(o) is None
                      and (o.get("mild") is not None or not ((_af(o) or 0) > COMMON_AF_RECESSIVE)) for o in partners]  # fmt: skip
             trans = sorted((o for o, how, ok in zip(partners, rel, solid) if how == "trans" and ok),
                            key=lambda o: o.get("mild") is not None)  # fmt: skip
@@ -512,7 +694,7 @@ def _phase_pairs(con, sample: str, rows: list[dict[str, Any]]) -> None:
                     continue
             r["phase_partner"] = f"{chosen['chrom']}:{chosen['pos']} {chosen['ref']}>{chosen['alt']}"
             r["phase_partner_mild"] = chosen.get("mild") is not None
-            r["phase_source"] = phasing.source_text(r, chosen)
+            r["phase_source"] = "same_repeat" if _same_repeat(r, chosen) else phasing.source_text(r, chosen)
 
 
 def _alpha_globin(con, sample: str, rows: list[dict[str, Any]]) -> None:
@@ -566,7 +748,8 @@ def run_screen(sample: str) -> dict[str, Any]:
     schema_hint = {"af_gnomad": pa.float64(), "af_gnomad_eas": pa.float64(), "af_wbbc": pa.float64(),
                    "af_max": pa.float64(), "phase": pa.string(), "phase_partner": pa.string(),
                    "phase_source": pa.string(), "phase_hint": pa.string(), "mild_allele": pa.string(),
-                   "mild_case": pa.string(), "mild_partner": pa.string()}
+                   "mild_case": pa.string(), "mild_partner": pa.string(), "mild_evidence": pa.string(),
+                   "tract_fragments": pa.int64(), "tract_allele_fragments": pa.int64()}
     table = pa.Table.from_pylist(findings) if findings else pa.table({"tier": pa.array([], pa.string())})
     for name, typ in schema_hint.items():
         if name in table.column_names and table.schema.field(name).type == pa.null():
