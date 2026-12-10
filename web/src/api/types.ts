@@ -119,7 +119,7 @@ export interface Candidate {
   vaf?: number | null;
   filter?: string | null;
   in_callable?: boolean | null;
-  kind: "lof" | "missense" | "splice" | "inframe" | string;
+  kind: "lof" | "missense" | "splice" | "inframe" | "uorf" | string;
   consequence?: string | null;
   consequence_canonical?: string | null;
   transcript_id?: string | null;
@@ -153,6 +153,11 @@ export interface Candidate {
   inframe_change?: "deletion" | "insertion" | "stop_lost" | "other" | string | null;
   inframe_aa?: number | null;
   in_tandem_repeat?: boolean | null;
+  /** kind = uorf only: what the 5' UTR allele does (a start gained or an upstream stop lost, running into the coding
+   *  sequence out of frame or in frame), the Kozak strength of that start, and its distance in bases to the CDS. */
+  uorf_effect?: "uaug_oorf" | "uaug_extension" | "ustop_oorf" | "ustop_extension" | string | null;
+  uorf_kozak?: "strong" | "moderate" | string | null;
+  uorf_distance?: number | null;
   af_max?: number | null;
   af_gnomad?: number | null;
   af_gnomad_eas?: number | null;
@@ -208,7 +213,33 @@ export interface CandidatesResponse {
     rules?: Record<string, number>;
     splice?: SpliceRun | null;
     inframe?: InframeRun | null;
+    uorf?: UorfRun | null;
   } | null;
+}
+
+/** The 5' UTR part of a leads run (`details.uorf`, kind uorf); missing or `assessed` false = not assessed (a run from
+ *  before the rule, or the gene models, the FASTA or samtools were missing). Counts are allele x gene pairs. */
+export interface UorfRun {
+  assessed: boolean;
+  reason?: string;
+  max_tier?: string;
+  kozak_read?: string[];
+  n_transcripts?: number;
+  utr_bases?: number;
+  /** Carried alleles touching a canonical 5' UTR of a disease gene, at any frequency. */
+  n_alleles?: number;
+  /** Of those, at or below 1%: assessed, not assessed (by reason), no upstream start or stop changed, set aside (by
+   *  the rule that set them aside), gathered. */
+  n_rare?: number;
+  n_rare_assessed?: number;
+  rare_not_assessed?: Record<string, number>;
+  n_rare_no_event?: number;
+  rare_set_aside?: Record<string, number>;
+  n_rare_gathered?: number;
+  n_gathered?: number;
+  n_left_to_other_kind?: number;
+  excluded?: Record<string, number>;
+  by_tier?: Record<string, number>;
 }
 
 /** The in-frame part of a leads run (`details.inframe`); missing or `assessed` false = a run from before the rule. */

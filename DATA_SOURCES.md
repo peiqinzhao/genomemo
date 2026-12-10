@@ -129,6 +129,11 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
   清单由 ACMG 决定，从 ClinGen 的 Secondary Findings 页面链接的表格读取。它是给**临床实验室**报告次要发现用的清单，
   这个项目借用它不代表 ACMG 认可用它做自我筛查。
 - **ACMG 携带者筛查清单**：Gregg AR et al., Genet Med 2021;23(10):1793-1806（doi:10.1038/s41436-021-01203-z，PMID 34285390），勘误 PMID 34453133。取第 3 级（Tier 3）的表 1 到表 6。
+- **罕见变异线索里「编码序列之前的起始信号」一类的定义**：Whiffin N et al., Nat Commun 2020;11:2523
+  （doi:10.1038/s41467-019-10717-9，PMID 32461616，PMC7253449）。定义读自论文的方法部分和作者公开的 VEP 注释插件的源码
+  （一个 Perl 模块）；这里的分类程序 `src/genomemo/utr5.py` 是按这些定义另写的 Python，仓库里没有插件的代码和论文的数据表。
+  测试里的 16 个已发表的致病例子取自论文的补充表 1、2 和正文，坐标换算到了 GRCh38。题录核对过 PubMed；全文和补充表是在做
+  测量时读的，取下来的文件只留在 `data/`。
   它是给美国的临床服务提供者用的实践资源；这个项目借用它的基因清单，不代表 ACMG 认可用它做自我筛查。
 - **PharmCAT**：软件为 MPL-2.0，引用它 README 里列出的论文。PharmCAT 自己的声明：
   "PharmCAT is a research tool and that they are using PharmCAT at their own risk."

@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useApi } from "../api/client";
-import type { Candidate, CandidatesResponse, GeneSetCoverage, InframeRun, SpliceRun } from "../api/types";
+import type { Candidate, CandidatesResponse, GeneSetCoverage, InframeRun, SpliceRun, UorfRun } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Term } from "../components/Term";
 import {
@@ -34,6 +34,9 @@ import {
   SPLICE_CHANGE,
   SPLICE_NOT_SCORED,
   SPLICE_REGION,
+  UORF_EFFECT,
+  UORF_KOZAK,
+  UORF_SET_ASIDE,
   moiLabel,
   moiList,
   sigLabel,
@@ -175,6 +178,7 @@ export default function Leads() {
               filtering={Boolean(q.trim())}
               spliceAssessed={Boolean(data.run?.splice?.assessed)}
               inframeAssessed={Boolean(data.run?.inframe?.assessed)}
+              uorfAssessed={Boolean(data.run?.uorf?.assessed)}
             />
           ))}
         </>
@@ -236,19 +240,20 @@ function RulesBox({ data }: { data: CandidatesResponse | undefined }) {
               <strong>预测有害：</strong>
               <Term k="lof">可能使基因失效</Term>（提前终止、移码、破坏外显子两端的剪接位点、破坏起始密码子，在任何一个编码转录本上），或{" "}
               <Term k="alphamissense">AlphaMissense</Term> 打分高于 0.564 的错义变异，或{" "}
-              <Term k="spliceai">SpliceAI</Term>（在本机运行）预测会影响<Term k="splicing">剪接</Term>、位于外显子边界附近的变异（见下一条），或改变蛋白质长度、但不打乱读码的插入缺失和使终止密码子失效的变异（见“长度改变”一条）。调控区的变异不在评估范围内。
+              <Term k="spliceai">SpliceAI</Term>（在本机运行）预测会影响<Term k="splicing">剪接</Term>、位于外显子边界附近的变异（见下一条），或改变蛋白质长度、但不打乱读码的插入缺失和使终止密码子失效的变异（见“长度改变”一条），或基因编码序列之前的一段（<Term k="utr5">5′ 非翻译区</Term>）里新造出上游起始信号的变异（见“上游起始信号”一条）。其他调控区的变异不在评估范围内。
             </>,
             <>
               <strong>Predicted damaging:</strong> a variant that <Term k="lof">may disable the gene</Term> (an early stop, a
               frameshift, a broken splice site at either end of an exon, a broken start codon, on any coding transcript), or a
               missense variant that <Term k="alphamissense">AlphaMissense</Term> scores above 0.564, or a variant that{" "}
-              <Term k="spliceai">SpliceAI</Term> (run on this computer) predicts will affect <Term k="splicing">splicing</Term>, near an exon boundary (see the next item), or an insertion or deletion that changes the protein's length without shifting the reading frame, or a variant that removes the stop codon (see the "Length changes" item). Variants in regulatory regions are
+              <Term k="spliceai">SpliceAI</Term> (run on this computer) predicts will affect <Term k="splicing">splicing</Term>, near an exon boundary (see the next item), or an insertion or deletion that changes the protein's length without shifting the reading frame, or a variant that removes the stop codon (see the "Length changes" item), or a variant in the stretch before the start of a gene's coding sequence (the <Term k="utr5">5′ untranslated region</Term>) that creates an upstream start signal (see the "Upstream start signals" item). Other variants in regulatory regions are
               outside what was assessed.
             </>,
           )}
         </li>
         <SpliceRule splice={run?.splice ?? null} />
         <InframeRule inframe={run?.inframe ?? null} />
+        <UorfRule uorf={run?.uorf ?? null} />
         <li>
           {t(
             <>
@@ -353,6 +358,7 @@ function RulesBox({ data }: { data: CandidatesResponse | undefined }) {
           </ul>
           <SpliceRunNote splice={run.splice ?? null} />
           <InframeRunNote inframe={run.inframe ?? null} />
+          <UorfRunNote uorf={run.uorf ?? null} />
           {cov ? (
             <div className="table-wrap">
             <table className="table table-compact">
@@ -397,12 +403,14 @@ function TierSection({
   filtering,
   spliceAssessed,
   inframeAssessed,
+  uorfAssessed,
 }: {
   tier: LeadTierInfo;
   rows: Candidate[];
   filtering: boolean;
   spliceAssessed: boolean;
   inframeAssessed: boolean;
+  uorfAssessed: boolean;
 }) {
   const location = useLocation();
   const anchor = `lead-${tier.id}`;
@@ -449,7 +457,7 @@ function TierSection({
               <p>
                 {t(
                   <>
-                    这不代表没有风险：不可评估的区域、没有评估的变异类型（调控区、
+                    这不代表没有风险：不可评估的区域、没有评估的变异类型（{uorfAssessed ? "上游起始信号以外的调控区变异" : "调控区"}、
                     {inframeAssessed ? "同时替换碱基又改变长度的复杂插入缺失" : "不改变读码的插入缺失"}、结构变异、重复扩增
                     {spliceAssessed
                       ? "，以及内含子深处和外显子中不编码蛋白质的部分影响剪接的变异"
@@ -459,7 +467,7 @@ function TierSection({
                   </>,
                   <>
                     This does not mean there is no risk: regions that could not be assessed and the kinds of variant that were not
-                    assessed (regulatory regions,{" "}
+                    assessed ({uorfAssessed ? "regulatory variants other than upstream start signals" : "regulatory regions"},{" "}
                     {inframeAssessed
                       ? "complex insertion-deletions that replace bases and change the length at once"
                       : "insertions and deletions that do not shift the reading frame"}
@@ -746,6 +754,106 @@ function InframeRunNote({ inframe }: { inframe: InframeRun | null }) {
   );
 }
 
+function UorfRule({ uorf }: { uorf: UorfRun | null }) {
+  if (!uorf?.assessed) {
+    return (
+      <li>
+        {t(
+          <>
+            <strong>上游起始信号：</strong>
+            <span className="unknown-text">没有评估</span>。基因编码序列之前的一段（<Term k="utr5">5′ 非翻译区</Term>
+            ）里新造出上游起始信号的变异这次没有看（线索运行在加入这条规则之前，或缺少基因模型、参考基因组或 samtools），既不算“有影响”，也不算“没影响”。重新运行线索（
+            <code>uv run genomemo candidates run</code>）即可。
+          </>,
+          <>
+            <strong>Upstream start signals:</strong> <span className="unknown-text">not assessed</span>. Variants in the stretch
+            before the start of a gene's coding sequence (the <Term k="utr5">5′ untranslated region</Term>) that create an upstream
+            start signal were not looked at this time (the leads ran before this rule, or the gene models, the reference genome or
+            samtools were missing); they count neither as "an effect" nor as "no effect". Run the leads again (
+            <code>uv run genomemo candidates run</code>).
+          </>,
+        )}
+      </li>
+    );
+  }
+  return (
+    <li>
+      {t(
+        <>
+          <strong>上游起始信号：</strong>疾病基因主要转录本上，基因编码序列之前的一段（<Term k="utr5">5′ 非翻译区</Term>
+          ）里的罕见变异：新造出一个起始信号（ATG），或去掉一段上游小阅读框的终止信号，使核糖体从那里开始后一直读进编码序列（错开读码，或按原读码在蛋白质前端多加一段）；起始信号周围的序列（Kozak：-3 位是 A 或 G、+4 位是 G）至少要符合一项。规则来自 Whiffin 等 2020 年的研究（PMID 32461616）。在一些基因里，这样的上游起始会让正常蛋白质的量变少，已知这类变化只在少数基因中致病，所以单独最多到“
+          {uorf.max_tier === "look" ? "值得留意的线索" : uorf.max_tier}
+          ”一级；按原读码读进去的、这个基因本来就有类似起始信号的、隐性基因中只有一份的，各降一级。在编码序列之前就停下的、起始信号周围序列弱的、落在已经开始的阅读框里的，不列出。已经按其他类别列出的变异不重复。其他转录本的这一段、上游起始信号的丢失和其他调控区变异没有评估。只有临床实验室结合功能实验或家人的检测结果才能确认。
+        </>,
+        <>
+          <strong>Upstream start signals:</strong> rare variants on the main transcript of a disease gene, in the stretch before
+          the start of the gene's coding sequence (the <Term k="utr5">5′ untranslated region</Term>), that create a start signal
+          (ATG), or remove the stop of a small upstream reading frame, so that ribosomes starting there read on into the coding
+          sequence (out of frame, or in frame, adding a stretch to the front of the protein); the sequence around the start signal
+          (Kozak: A or G at -3, G at +4) must fit at least one of the two. The rule comes from Whiffin et al. 2020 (PMID 32461616).
+          In some genes such an upstream start lowers the amount of normal protein, and changes of this kind are known to cause
+          disease in only a few genes, so on its own a variant of this kind goes no higher than the "
+          {uorf.max_tier === "look" ? "A lead worth a look" : uorf.max_tier}" level; one in frame with the original reading frame,
+          one in a gene that already has a similar start signal, and one copy in a recessive gene each go one level lower. Those
+          that stop before the coding sequence, those with a weak sequence around the start signal and those inside a reading
+          frame that has already started are not listed. A variant already listed under another kind is not listed twice. This
+          stretch of other transcripts, the loss of an upstream start signal and other regulatory variants were not assessed.
+          Only a clinical laboratory, with a functional test or family members' results, can confirm such a variant.
+        </>,
+      )}
+    </li>
+  );
+}
+
+function UorfRunNote({ uorf }: { uorf: UorfRun | null }) {
+  if (!uorf?.assessed) return null;
+  const setAside = Object.entries(uorf.rare_set_aside ?? {}).filter(([, n]) => n > 0);
+  const notAssessed = Object.entries(uorf.rare_not_assessed ?? {}).filter(([, n]) => n > 0);
+  const excluded = Object.entries(uorf.excluded ?? {}).filter(([, n]) => n > 0);
+  const other = uorf.n_left_to_other_kind ?? 0;
+  return (
+    <p className="note">
+      {t(
+        <>
+          上游起始信号：这个样本在疾病基因的这一段里有 {fmt.int(uorf.n_alleles)} 个变异，其中 {fmt.int(uorf.n_rare)} 个罕见（≤ 1%）、评估了{" "}
+          {fmt.int(uorf.n_rare_assessed)} 个；{fmt.int(uorf.n_rare_no_event)} 个没有新造出起始信号，也没有去掉终止信号。
+          {setAside.length ? <> 有改变但不列出的：{setAside.map(([k, n]) => `${UORF_SET_ASIDE[k] ?? k} ${fmt.int(n)} 个`).join("，")}。</> : null}
+          {notAssessed.length ? <> 没有评估的：{notAssessed.map(([k, n]) => `${UORF_SET_ASIDE[k] ?? k} ${fmt.int(n)} 个`).join("，")}。</> : null}
+          不论频率，符合条件的共 {fmt.int(uorf.n_gathered)} 个
+          {other || excluded.length ? (
+            <>
+              ，其中：
+              {[
+                ...(other ? [`已按其他类别列出 ${fmt.int(other)} 个`] : []),
+                ...excluded.map(([k, n]) => `${EXCLUDED[k] ?? k} ${fmt.int(n)} 个`),
+              ].join("，")}
+            </>
+          ) : null}
+          。
+        </>,
+        <>
+          Upstream start signals: this sample has {fmt.int(uorf.n_alleles)} {uorf.n_alleles === 1 ? "variant" : "variants"} in
+          this stretch of disease genes, {fmt.int(uorf.n_rare)} of them rare (≤ 1%), and {fmt.int(uorf.n_rare_assessed)} of those
+          were assessed; {fmt.int(uorf.n_rare_no_event)} created no start signal and removed no stop.
+          {setAside.length ? <> Changed something but not listed: {setAside.map(([k, n]) => `${UORF_SET_ASIDE[k] ?? k} (${fmt.int(n)})`).join("; ")}.</> : null}
+          {notAssessed.length ? <> Not assessed: {notAssessed.map(([k, n]) => `${UORF_SET_ASIDE[k] ?? k} (${fmt.int(n)})`).join("; ")}.</> : null}
+          {" "}At any frequency, {fmt.int(uorf.n_gathered)} met the conditions
+          {other || excluded.length ? (
+            <>
+              ; of those:{" "}
+              {[
+                ...(other ? [`already listed under another kind (${fmt.int(other)})`] : []),
+                ...excluded.map(([k, n]) => `${EXCLUDED[k] ?? k} (${fmt.int(n)})`),
+              ].join("; ")}
+            </>
+          ) : null}
+          .
+        </>,
+      )}
+    </p>
+  );
+}
+
 function spliceText(c: Candidate): string {
   const score =
     c.splice_score !== null && c.splice_score !== undefined
@@ -777,9 +885,19 @@ function inframeText(c: Candidate): string {
   return t(`${what}${repeat}。这类变异没有可靠的预测工具`, `${what}${repeat}. There is no reliable prediction tool for this kind of variant`);
 }
 
+function uorfText(c: Candidate): string {
+  const what = UORF_EFFECT[c.uorf_effect ?? ""] ?? t("在编码序列之前多出一个起始信号", "An extra start signal before the coding sequence");
+  const kozak = c.uorf_kozak ? UORF_KOZAK[c.uorf_kozak] ?? c.uorf_kozak : null;
+  return t(
+    `${what}${kozak ? `；起始信号周围的序列${kozak}` : ""}。核糖体是否真的从这里开始，数据里看不出来`,
+    `${what}${kozak ? `; the sequence around the start signal is ${kozak}` : ""}. Whether ribosomes really start there cannot be told from the data`,
+  );
+}
+
 function predictionText(c: Candidate): string {
   if (c.kind === "splice") return spliceText(c);
   if (c.kind === "inframe") return inframeText(c);
+  if (c.kind === "uorf") return uorfText(c);
   if (c.kind === "lof") {
     const where = c.on_canonical_transcript ? t("在主要转录本上", "on the main transcript") : t("只在次要转录本上", "only on a minor transcript");
     const exon = c.exon_rank && c.n_exons ? t(`，第 ${c.exon_rank} / ${c.n_exons} 个外显子`, `, exon ${c.exon_rank} of ${c.n_exons}`) : "";
@@ -966,6 +1084,20 @@ function LeadCard({ c }: { c: Candidate }) {
                 ) : (
                   <span className="unknown-text">{t("不知道（没有重复序列表）", "Not known (no repeat table)")}</span>
                 )}
+              </dd>
+            </>
+          ) : null}
+          {c.kind === "uorf" ? (
+            <>
+              <dt>{t("上游起始信号", "Upstream start signal")}</dt>
+              <dd>{UORF_EFFECT[c.uorf_effect ?? ""] ?? c.uorf_effect ?? "—"}</dd>
+              <dt>{t("起始信号周围的序列（Kozak）", "Sequence around the start signal (Kozak)")}</dt>
+              <dd>{c.uorf_kozak ? UORF_KOZAK[c.uorf_kozak] ?? c.uorf_kozak : "—"}</dd>
+              <dt>{t("离编码序列起点", "Distance to the start of the coding sequence")}</dt>
+              <dd>
+                {c.uorf_distance !== null && c.uorf_distance !== undefined
+                  ? t(`${c.uorf_distance} 个碱基`, plural(c.uorf_distance, "base", "bases"))
+                  : "—"}
               </dd>
             </>
           ) : null}

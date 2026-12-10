@@ -139,9 +139,12 @@ TABLE_NOTES = {
     "gene_constraint": "gnomAD v4.1 constraint per Ensembl gene (MANE transcript): loeuf (< 0.45 constrained), "
                        "pli, mis_z. Selection evidence, not proof of a disease mechanism.",
     "candidates": "Per sample, rare predicted-damaging variants in disease genes that ClinVar does not list "
-                  "as P/LP: leads, not diagnoses. tier lead|look|carrier|check|weak; kind lof|missense|splice|inframe; "
-                  "pattern, reasons[] say why; splice_* columns only on kind splice, inframe_change, inframe_aa, "
-                  "in_tandem_repeat only on kind inframe.",
+                  "as P/LP: leads, not diagnoses. tier lead|look|carrier|check|weak; kind "
+                  "lof|missense|splice|inframe|uorf; pattern, reasons[] say why; splice_* columns only on kind splice, "
+                  "inframe_change, inframe_aa, in_tandem_repeat only on kind inframe, uorf_effect, uorf_kozak, "
+                  "uorf_distance only on kind uorf (a 5' UTR allele whose new upstream start runs into the coding "
+                  "sequence; word it as 'ribosomes may start there; in some genes that lowers the amount of normal "
+                  "protein', never harmful, always a hint).",
     "splice_pred": "SpliceAI (run locally) on rare alleles some sample carries in disease genes, one row per allele and "
                    "canonical transcript. status scored|not_scored (not_scored_reason). ds_ag/ds_al/ds_dg/ds_dl raw "
                    "delta scores 0-1 (acceptor/donor gain/loss) at pos_*; ds_max, ds_max_kind; ds_max_masked; region "
@@ -1133,10 +1136,11 @@ CANDIDATE_KEYS = ["chrom", "pos", "ref", "alt", "rsid", "gene", "tier", "pattern
 SPLICE_KEYS = ["splice_score", "splice_change", "splice_change_pos", "splice_score_masked", "splice_region",
                "splice_junction_distance", "splice_junction_side", "splice_tool"]  # only on kind = splice rows
 INFRAME_KEYS = ["inframe_change", "inframe_aa", "in_tandem_repeat"]  # only on kind = inframe rows
+UORF_KEYS = ["uorf_effect", "uorf_kozak", "uorf_distance"]  # only on kind = uorf rows
 
 
 def _candidate_row(r: Mapping[str, Any]) -> dict[str, Any]:
-    extra = {"splice": SPLICE_KEYS, "inframe": INFRAME_KEYS}.get(r.get("kind") or "", [])
+    extra = {"splice": SPLICE_KEYS, "inframe": INFRAME_KEYS, "uorf": UORF_KEYS}.get(r.get("kind") or "", [])
     return _pick(r, CANDIDATE_KEYS + extra, {"diseases": 200})
 
 
@@ -1152,7 +1156,12 @@ def _candidate_row(r: Mapping[str, Any]) -> dict[str, Any]:
     established disease (GenCC), that the ClinVar screen does not already list as pathogenic. A
     splice row is capped at tier look; only RNA testing or a clinical lab can confirm a splicing effect.
     An inframe row is capped at tier look (no predictor; a length change is moderate evidence at best)
-    and loses a level in a repeat, near the protein's ends, for an insertion. These are predictions, not ACMG
+    and loses a level in a repeat, near the protein's ends, for an insertion. kind uorf: a 5' UTR allele
+    (canonical transcript) that creates an upstream ATG, or removes an upstream ORF's stop, so that a
+    start with a strong or moderate Kozak runs into the coding sequence (uorf_effect
+    uaug_oorf|uaug_extension|ustop_oorf|ustop_extension, uorf_kozak, uorf_distance); capped at look, one
+    copy in a recessive gene is weak. Word it as: ribosomes may start there, in some genes that lowers
+    the amount of normal protein; never "harmful". These are predictions, not ACMG
     classifications: even tier lead is a lead to bring to a clinical geneticist, never a diagnosis;
     word all of them as possibilities. Tiers: lead, look, carrier (one copy in a recessive gene),
     check (low-quality call), weak (left out unless tier='weak' is asked for). Each row has the
@@ -1160,7 +1169,8 @@ def _candidate_row(r: Mapping[str, Any]) -> dict[str, Any]:
     reasons[] (caveats such as nmd_escape, lof_non_canonical_only, start_lost; mechanism evidence
     such as lof_mechanism_established from ClinGen dosage or lof_constrained_gene from gnomAD).
     An empty list is not a clean result: only small variants at callable positions are seen, and
-    in-frame delins, regulatory, copy-number and repeat variants are not assessed. `run.splice.assessed`
+    in-frame delins, other regulatory, copy-number and repeat variants are not assessed (`run.uorf.assessed`
+    false: no 5' UTR allele either). `run.splice.assessed`
     false means splicing beyond the two canonical bases was not assessed at all. When true, only
     the donor and acceptor regions, introns up to 50 bases from an exon and coding exon bases were
     assessed (`run.splice.not_assessed_by_region` counts the rest): deep intronic and UTR splicing
@@ -1199,7 +1209,7 @@ def rare_candidates(sample: str | None = None, tier: str | None = None, gene: st
         total = con.execute(f"SELECT count(*) FROM candidates WHERE {where}", params).fetchone()[0]
         rows = _rows(con, f"""
             SELECT * FROM candidates WHERE {where}
-            ORDER BY list_position({CANDIDATE_TIERS}, tier), list_position(['lof', 'missense', 'splice', 'inframe'], kind), af_max,
+            ORDER BY list_position({CANDIDATE_TIERS}, tier), list_position(['lof', 'missense', 'splice', 'inframe', 'uorf'], kind), af_max,
                      gene, pos
             LIMIT {int(limit)} OFFSET {int(offset)}""", params)  # fmt: skip
     details = meta[0]["details"]
@@ -1211,7 +1221,8 @@ def rare_candidates(sample: str | None = None, tier: str | None = None, gene: st
                                                "n_lof_alleles_canonical", "gene_set_coverage", "rules")},
                 "splice": details.get("splice") or {"assessed": False, "reason": "leads run before splice rows existed"},
                 "inframe": details.get("inframe") or {"assessed": False,
-                                                      "reason": "leads run before inframe rows existed"}},
+                                                      "reason": "leads run before inframe rows existed"},
+                "uorf": details.get("uorf") or {"assessed": False, "reason": "leads run before uorf rows existed"}},
         "counts_by_tier": {t: counts.get(t, 0) for t in CANDIDATE_TIERS},
         "tier_meaning": CANDIDATE_TIER_MEANING, "total": total,
         "rows": [_candidate_row(r) for r in rows],

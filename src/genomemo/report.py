@@ -79,6 +79,17 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                whether the run read in-frame changes (`details.inframe.assessed`) and that in-frame
                "delins" were not assessed; a run from before the rule says in-frame changes were not
                assessed.
+               A uorf item (`kind` uorf, after in-frame within a tier; only ever tier look) says,
+               before any term, that the change lies in the stretch before the start of the gene's
+               coding sequence ([[utr5|5' UTR]]) and creates a new start signal (or removes the stop of
+               a small upstream reading frame), so ribosomes may start there and read into the coding
+               sequence out of frame (or add a stretch to the front of the protein); that in some
+               genes that lowers the amount of normal protein; that such changes are known to cause
+               disease in only a few genes and whether this one does cannot be told from the data; and
+               that only a clinical laboratory, with a functional test or family data, can confirm it.
+               Never "harmful", never that this variant lowers the protein. The scope line and the
+               blind spot say whether the run read this class (`details.uorf.assessed`) and that other
+               regulatory variants were not assessed.
   sv_leads     rows of `sv_leads` (`genomemo candidates sv`): the provider's deletions, duplications and insertions
                read against disease genes and ClinGen regions; a block of its own, `report["sv_leads"]`. Always
                仅是线索, whatever the tier: the call comes from short reads and its effect is inferred by rule. At
@@ -2282,6 +2293,45 @@ def _inframe_effect(c: dict[str, Any]) -> str:
              "would change the length of the protein, while the genetic code after it stays in step (no frameshift)")
 
 
+# kind uorf (candidates.py, "uorf"; utr5.py). Wording rule in the docstring: never "harmful", never that this variant
+# lowers the protein; what is said of protein amounts is said of some genes.
+UTR5_PLACE = ("位于基因编码序列开始之前的一段（[[utr5|5′ 非翻译区]]）",
+              "lies in the stretch before the start of the gene's coding sequence (the [[utr5|5′ untranslated region]])")
+UORF_EFFECT = {  # candidates uorf_effect -> what it does, after UTR5_PLACE
+    "uaug_oorf": ("在那里新造出一个起始信号；核糖体可能从这里开始，错开原来的读码读进编码序列",
+                  ("and creates a new start signal there; ribosomes may start there and read into the coding sequence "
+                   "out of frame")),
+    "uaug_extension": ("在那里新造出一个起始信号；核糖体可能从这里开始，按原来的读码读进编码序列，在蛋白质前端多加一段",
+                       ("and creates a new start signal there; ribosomes may start there and read into the coding "
+                        "sequence in frame, adding a stretch to the front of the protein")),
+    "ustop_oorf": ("去掉了那里一段上游小阅读框的终止信号；从这段小阅读框开始的核糖体，可能一直读进编码序列，而且读码错开",
+                   ("and removes the stop of a small upstream reading frame there; ribosomes that start in that small "
+                    "frame may now read on into the coding sequence out of frame")),
+    "ustop_extension": (("去掉了那里一段上游小阅读框的终止信号；从这段小阅读框开始的核糖体，可能一直读进编码序列，"
+                         "在蛋白质前端多加一段"),
+                        ("and removes the stop of a small upstream reading frame there; ribosomes that start in that "
+                         "small frame may now read on into the coding sequence, adding a stretch to the front of the "
+                         "protein")),
+}  # fmt: skip
+UORF_MEAN = (("在一些基因里，这样的上游起始会让正常蛋白质的量变少；已知这类变化只在少数基因中致病，"
+              "这一个是否如此，从数据中看不出来。"),
+             ("In some genes such an upstream start lowers the amount of normal protein; changes of this kind are known "
+              "to cause disease in only a few genes, and whether this one does cannot be told from the data."))
+UORF_CONFIRM = (("这类变异是否致病，只有临床实验室结合功能实验（例如测这个基因做出的蛋白质有多少）或家人的检测结果才能确认，"
+                 "单凭测序看不出来。"),
+                ("Whether a variant of this kind causes disease can be confirmed only by a clinical laboratory, with a "
+                 "functional test (for example, measuring how much protein the gene makes) or family members' test "
+                 "results; sequencing alone cannot tell."))
+
+
+def _uorf_effect(c: dict[str, Any]) -> str:
+    place = T(*UTR5_PLACE)
+    what = UORF_EFFECT.get(c.get("uorf_effect") or "")
+    if what is None:
+        return T(f"{place}，可能改变核糖体开始读的位置", f"{place}, and may change where ribosomes start reading")
+    return T(f"{place}，{what[0]}", f"{place}, {what[1]}")
+
+
 def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
     gene_id = c.get("gene") or keep("未注明基因")  # the item's id, the same in both languages
     gene = c.get("gene") or T("未注明基因", "Gene not given")
@@ -2290,6 +2340,7 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
     lof = c.get("kind") == "lof"
     splice = c.get("kind") == "splice"
     inframe = c.get("kind") == "inframe"
+    uorf = c.get("kind") == "uorf"
     if lof:
         # a named consequence is said, then what it does; with none, only what it does
         named = next((LOF_EFFECT[t] for t in LOF_EFFECT if t in terms), None)
@@ -2303,6 +2354,14 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
         effect = _inframe_effect(c)
         short = T("改变蛋白质长度", "changes the protein's length")
         shorts = T("改变蛋白质长度", "change the protein's length")
+    elif uorf:
+        effect = _uorf_effect(c)
+        if (c.get("uorf_effect") or "").startswith("ustop"):
+            short = T("去掉上游小阅读框终止信号", "removes the stop of a small upstream reading frame")
+            shorts = T("去掉上游小阅读框终止信号", "remove the stop of a small upstream reading frame")
+        else:
+            short = T("在编码序列之前多出起始信号", "adds a start signal before the coding sequence")
+            shorts = T("在编码序列之前多出起始信号", "add a start signal before the coding sequence")
     else:
         score = c.get("am_score")
         scored = isinstance(score, (int, float))
@@ -2358,11 +2417,11 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
                   "usually not affected.")]
     else:
         title = T(f"{gene} 基因：一个{short}的罕见变异", f"{gene}: one rare variant that {short}")
-        if (lof or splice) and "lof_mechanism_established" in reasons:
+        if (lof or splice or uorf) and "lof_mechanism_established" in reasons:
             mean = [T("已知这个基因少一份正常拷贝就可能致病，所以这类变异值得专业人员看一看。",
                       "Missing one normal copy of this gene is known to be able to cause disease, so a variant of this "
                       "kind is worth a specialist's look.")]
-        elif lof or splice:
+        elif lof or splice or uorf:
             mean = [T("有一些证据表明这个基因少一份正常拷贝可能致病，但还没有定论。",
                       "There is some evidence that missing one normal copy of this gene may cause disease, but it is "
                       "not settled.")]
@@ -2378,6 +2437,8 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
         mean.append(T(*SPLICE_CAVEAT))
     if inframe:
         mean.append(T(*INFRAME_CAVEAT))
+    if uorf:
+        mean.append(T(*UORF_MEAN))
     means = _sentences(*mean)
     moi_zh = f"（{moi_text}）" if moi_text else ""
     moi_en = f" ({moi_text})" if moi_text else ""
@@ -2385,6 +2446,7 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
                f"You carry {copies} of a rare variant in {gene}, which {effect}.") if copies else
              T(f"你携带 {gene} 基因中的一个罕见变异，它{effect}。", f"You carry a rare variant in {gene}, which {effect}."))
     verdict = (T("所以它是否有害没有定论", "so whether it is harmful is not settled") if inframe else
+               T("所以它对蛋白质有没有影响没有定论", "so whether it affects the protein is not settled") if uorf else
                T("所以“有害”只是预测", "so \"harmful\" is only a prediction"))
     what = T(f"{carry}{gene} 与{_sp(dis_text)}有关" + moi_zh + f"。{cv}，{verdict}，"
              f"没有实验室或专家给它下过结论。{means}如果你和家人都没有相关的症状，这条线索的实际意义通常很小。",
@@ -2419,52 +2481,66 @@ def _lead_item(c: dict[str, Any]) -> dict[str, Any]:
                    f"{gk}; but whether a protein that is shorter or longer by a stretch still works cannot be reliably "
                    f"predicted, so it counts only as [[confidence_hint|a hint]]. {freq}")
                  if inframe else
+                 T(f"{gk}；但核糖体是否真的会从这里开始、正常蛋白质的量会不会因此改变，数据里看不出来，所以只算"
+                   f"[[confidence_hint|线索]]。{freq}",
+                   f"{gk}; but whether ribosomes really start there, and whether the amount of normal protein changes "
+                   f"as a result, cannot be told from the data, so it counts only as [[confidence_hint|a hint]]. {freq}")
+                 if uorf else
                  T(f"{gk}；但它是否有害只是计算机预测，所以只算[[confidence_hint|线索]]。{freq}",
                    f"{gk}; but whether it is harmful is only a computer prediction, so it counts only as "
                    f"[[confidence_hint|a hint]]. {freq}")),
         "confidence": "hint",
-        "todo": _sentences(T(*LEAD_TODO), T(*SPLICE_CONFIRM) if splice else T(*INFRAME_CONFIRM) if inframe else ""),
+        "todo": _sentences(T(*LEAD_TODO), T(*SPLICE_CONFIRM) if splice else T(*INFRAME_CONFIRM) if inframe else
+                           T(*UORF_CONFIRM) if uorf else ""),
         "caveats": caveats,
         "sensitive": False,
         "facts": {"gene": c.get("gene"), "condition": dis, "variant": variant, "rsid": c.get("rsid"),
                   "consequence": c.get("consequence"), "copies": copies or None, "clinvar_sig": sig,
                   **({"splice_score": c.get("splice_score"), "splice_region": c.get("splice_region")} if splice else {}),
-                  **({"inframe_change": c.get("inframe_change"), "inframe_aa": c.get("inframe_aa")} if inframe else {})},
+                  **({"inframe_change": c.get("inframe_change"), "inframe_aa": c.get("inframe_aa")} if inframe else {}),
+                  **({"uorf_effect": c.get("uorf_effect"), "uorf_kozak": c.get("uorf_kozak"),
+                      "uorf_distance": c.get("uorf_distance")} if uorf else {})},
         "links": [_link("/leads", T("罕见变异线索页", "Rare-variant leads page")),
                   *([_link(f"/gene/{c['gene']}", T(f"{c['gene']} 基因页", f"{c['gene']} gene page"))] if c.get("gene") else []),
                   _link(q, T("位点详情", "Site details"))],
     }  # fmt: skip
 
 
-def _splice_state(con, sample: str) -> dict[str, Any] | None:
-    """The splice-prediction part of the sample's leads run (`details.splice` of `candidates_<id>`), or None when it
-    was not assessed (table `splice_pred` missing when the leads ran, or a run from before the splice rule)."""
+def _leads_run_part(con, sample: str, key: str) -> dict[str, Any] | None:
+    """One part of the sample's leads run (`details.<key>` of `candidates_<id>`), or None when that part was not
+    assessed or the run predates it."""
     if not has_table(con, "sources") or "details" not in {r[0] for r in con.execute("DESCRIBE sources").fetchall()}:
         return None
     row = con.execute("SELECT details FROM sources WHERE name = ?", [f"candidates_{sample}"]).fetchone()
     if not row or not row[0]:
         return None
     details = json.loads(row[0]) if isinstance(row[0], str) else row[0]
-    sp = (details or {}).get("splice") or {}
-    return sp if sp.get("assessed") else None
+    part = (details or {}).get(key) or {}
+    return part if part.get("assessed") else None
+
+
+def _splice_state(con, sample: str) -> dict[str, Any] | None:
+    """The splice-prediction part of the sample's leads run, or None when it was not assessed (table `splice_pred`
+    missing when the leads ran, or a run from before the splice rule)."""
+    return _leads_run_part(con, sample, "splice")
 
 
 def _inframe_state(con, sample: str) -> dict[str, Any] | None:
-    """The in-frame part of the sample's leads run (`details.inframe` of `candidates_<id>`), or None for a run from
-    before the in-frame rule (in-frame insertions and deletions were then not assessed)."""
-    if not has_table(con, "sources") or "details" not in {r[0] for r in con.execute("DESCRIBE sources").fetchall()}:
-        return None
-    row = con.execute("SELECT details FROM sources WHERE name = ?", [f"candidates_{sample}"]).fetchone()
-    if not row or not row[0]:
-        return None
-    details = json.loads(row[0]) if isinstance(row[0], str) else row[0]
-    inf = (details or {}).get("inframe") or {}
-    return inf if inf.get("assessed") else None
+    """The in-frame part of the sample's leads run, or None for a run from before the in-frame rule (in-frame
+    insertions and deletions were then not assessed)."""
+    return _leads_run_part(con, sample, "inframe")
 
 
-def _leads_scope(splice: dict[str, Any] | None, inframe: dict[str, Any] | None) -> str:
-    """What the leads looked at and what they did not: the splice predictions and the in-frame rule each by whether
-    the run read them."""
+def _uorf_state(con, sample: str) -> dict[str, Any] | None:
+    """The 5' UTR part of the sample's leads run (kind uorf), or None when it was not assessed (gene models, FASTA or
+    samtools missing when the leads ran, or a run from before the rule)."""
+    return _leads_run_part(con, sample, "uorf")
+
+
+def _leads_scope(splice: dict[str, Any] | None, inframe: dict[str, Any] | None,
+                 uorf: dict[str, Any] | None = None) -> str:
+    """What the leads looked at and what they did not: the splice predictions, the in-frame rule and the 5' UTR rule
+    each by whether the run read them."""
     if splice:
         min_score = f"{splice['min_score']:.1f}"
         looked = T("只看了[[callable|可评估区域]]内的小变异：“使基因失效”的变异、AlphaMissense 认为有害的错义变异，"
@@ -2494,17 +2570,25 @@ def _leads_scope(splice: dict[str, Any] | None, inframe: dict[str, Any] | None) 
                    "go no higher than \"A lead worth a look\"; those in repeated sequence or near the ends of the "
                    "protein, mostly benign in ClinVar, go lower. Complex insertion-deletions that replace bases and "
                    "change the length at once were not assessed.")
-        rest = T("影响基因调控的变异和大片段变化都不在其中。",
-                 "Variants that affect gene regulation and large changes are not included.")
     else:
         length = ""
-        rest = T("影响基因调控的变异、不改变读码的插入缺失和大片段变化都不在其中。",
-                 "Variants that affect gene regulation, insertions and deletions that keep the reading frame, and "
-                 "large changes are not included.")
+    start = (T("基因编码序列开始之前的一段（[[utr5|5′ 非翻译区]]）里，新造出上游起始信号、或去掉一段上游小阅读框终止信号的"
+               "罕见变异也看了（只看每个基因的主要版本），最多只列为“值得留意的线索”。",
+               "Rare variants in the stretch before the start of a gene's coding sequence (the [[utr5|5′ untranslated "
+               "region]]) that create an upstream start signal, or remove the stop of a small upstream reading frame, "
+               "were looked at too (on each gene's main version only); they go no higher than \"A lead worth a "
+               "look\".")
+             if uorf else "")
+    regulation = (T("其他影响基因调控的变异", "Other variants that affect gene regulation") if uorf else
+                  T("影响基因调控的变异", "Variants that affect gene regulation"))
+    rest = (T(f"{regulation}和大片段变化都不在其中。", f"{regulation} and large changes are not included.") if inframe else
+            T(f"{regulation}、不改变读码的插入缺失和大片段变化都不在其中。",
+              f"{regulation}, insertions and deletions that keep the reading frame, and large changes are not "
+              "included."))  # fmt: skip
     low = (T("剪接预测打分低只说明“没有预测到影响”，不等于剪接一定正常。",
              "A low splicing score only means \"no effect predicted\", not that splicing is certainly normal.")
            if splice else "")
-    return _sentences(looked, length, rest, low)
+    return _sentences(looked, length, start, rest, low)
 
 
 def _leads_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
@@ -2513,13 +2597,14 @@ def _leads_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
     rows = _rows(con, "SELECT * FROM candidates WHERE sample = ?", [sample]) if module["n_rows"] else []
     rows = _with_allele_numbers(con, rows)
     order = ["lead", "look", "carrier", "check", "weak"]
-    kinds = ["lof", "missense", "splice", "inframe"]
+    kinds = ["lof", "missense", "splice", "inframe", "uorf"]
     rows.sort(key=lambda r: (order.index(r["tier"]) if r.get("tier") in order else 99,
                              kinds.index(r["kind"]) if r.get("kind") in kinds else 9,
                              r.get("af_max") or 0, r.get("gene") or "", r.get("pos") or 0))  # fmt: skip
     counts = {t: sum(r.get("tier") == t for r in rows) for t in order}
     splice = _splice_state(con, sample)
     inframe = _inframe_state(con, sample)
+    uorf = _uorf_state(con, sample)
     shown = [r for r in rows if r.get("tier") in ("lead", "look")]
     items = [_lead_item(r) for r in shown[:LEADS_TOP_N]]
     parts = []
@@ -2548,9 +2633,10 @@ def _leads_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
                    "predictions, this section adds rare variants that ClinVar has not classified as disease-causing but "
                    "that may stop a protein from working, and it looks only at genes known to be linked to disease. "
                    "They are leads, not a diagnosis: healthy people usually carry a few such variants too."),
-        "scope": _leads_scope(splice, inframe),
+        "scope": _leads_scope(splice, inframe, uorf),
         "splice": splice,
         "inframe": inframe,
+        "uorf": uorf,
         "empty": T("在能评估的范围内，没有找到值得留意的这类线索。这不等于没有风险。",
                    "Nothing found in what could be assessed: no lead of this kind that is worth a look. This does not "
                    "mean there is no risk."),
@@ -4709,7 +4795,7 @@ def _phase_spot(phase: str, sample: str) -> dict[str, str]:
 def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: frozenset[str] = frozenset(),
                  mito: str = "not_run", sample: str = "<sample>", phase: str = "not_run",
                  repeats: int = 0, sv: str = "no_files", splice: bool = False,
-                 inframe: bool = False, exons: str = "no_cram") -> list[dict[str, str]]:
+                 inframe: bool = False, exons: str = "no_cram", uorf: bool = False) -> list[dict[str, str]]:
     """`from_reads`: what a read-based tool settled for this sample (CYP2D6, HLA-A, HLA-B, SMN1, HBA, GBA1,
     GENE_COPIES for the four whole-gene deletions). `mito`: the
     mitochondrial module's state for it (not_run | ok | no_data | no_callable | no_chrm_calls). `phase`: the
@@ -4717,7 +4803,8 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
     (0: the step never ran). `sv`: the structural-variant leads' state (`_sv_state`: no_files | not_imported |
     not_run | ok). `splice`: whether the leads read SpliceAI predictions (table `splice_pred`) for this sample.
     `inframe`: whether the leads ran with the in-frame rule (kind inframe) for this sample. `exons`: exon-level copy
-    number of the carrier genes (`exon_copies`): ok | not_run (the sample has reads) | no_cram."""
+    number of the carrier genes (`exon_copies`): ok | not_run (the sample has reads) | no_cram. `uorf`: whether the
+    leads read the 5' UTR class (kind uorf) for this sample."""
     if mito == "ok":
         mito_spot = {"kind": "method", "title": T("[[mito|线粒体 DNA]] 的低比例变异和大片段缺失",
                                                   "Low-level variants and large deletions in [[mito|mitochondrial DNA]]"),
@@ -4894,7 +4981,9 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                       "外显子两端各两个碱基以外影响[[splicing|剪接]]的变异没有评估（剪接预测没有运行）；")
                    + ("改变蛋白质长度、但不打乱读码的插入缺失也列了出来，但没有可靠的预测，最多只算“值得留意的线索”；"
                       if inframe else "不改变读码的插入缺失没有评估；")
-                   + "影响基因调控等其他类型的新变异，这里仍然看不到。",
+                   + ("基因编码序列开始之前的一段里新造出上游起始信号（或去掉上游小阅读框终止信号）的变异也列了出来，"
+                      "最多只算“值得留意的线索”；除此之外，影响基因调控等其他类型的新变异，这里仍然看不到。"
+                      if uorf else "影响基因调控等其他类型的新变异，这里仍然看不到。"),
                    "The clinical screen interprets only variants that [[clinvar|ClinVar]] already lists. The "
                    "\"Rare-variant leads\" section adds some of the others from computer predictions"
                    + (" (variants that may disable a gene, missense variants that AlphaMissense considers harmful, and "
@@ -4908,7 +4997,13 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                    + ("insertions and deletions that change the protein's length without shifting the reading frame are "
                       "listed too, but with no reliable prediction they go no higher than \"A lead worth a look\"; "
                       if inframe else "insertions and deletions that keep the reading frame were not assessed; ")
-                   + "new variants of other kinds, such as those affecting gene regulation, still cannot be seen here.")},
+                   + ("variants in the stretch before the start of a gene's coding sequence that create an upstream "
+                      "start signal (or remove the stop of a small upstream reading frame) are listed too, going no "
+                      "higher than \"A lead worth a look\"; apart from those, new variants of other kinds, such as "
+                      "others affecting gene regulation, still cannot be seen here."
+                      if uorf else
+                      "new variants of other kinds, such as those affecting gene regulation, still cannot be seen "
+                      "here."))},
     ]  # fmt: skip
     return out
 
@@ -5102,7 +5197,8 @@ def build_report(con, sample: str, sample_info: dict[str, Any] | None = None) ->
             [*(drugs.get("from_reads") or []), *(c["check"] for c in checks if c["state"] != "unknown"), *copies_read]),
             mito=mito_state, sample=sample, phase=phase_state, repeats=repeats.get("n_loci") or 0, sv=sv_state,
             splice=bool(leads.get("splice")), inframe=bool(leads.get("inframe")),
-            exons="ok" if exons is not None else ("not_run" if info.get("has_cram") else "no_cram")),
+            exons="ok" if exons is not None else ("not_run" if info.get("has_cram") else "no_cram"),
+            uorf=bool(leads.get("uorf"))),
         "next_steps": _next_steps(fparts["health"], fparts["carrier"], drugs, modules, sample,
                                   frozenset([*(c["check"] for c in checks),
                                              *(["GENE_COPIES"] if gene_copies["status"] == "ok" else []),

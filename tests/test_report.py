@@ -1899,6 +1899,93 @@ def test_a_leads_run_from_before_the_inframe_rule_says_inframe_changes_were_not_
     assert "keep the reading frame were not assessed" in en["blind_spots"][-1]["text"]
 
 
+# --- upstream start signals (candidates kind uorf) -----------------------------------------------------
+
+
+UORF_RUN = {**INFRAME_RUN, "uorf": {"assessed": True, "max_tier": "look", "kozak_read": ["strong", "moderate"]}}
+
+
+def uorf_cand(**over) -> dict:
+    return cand(**{"tier": "look", "kind": "uorf", "consequence": "5_prime_utr", "uorf_effect": "uaug_oorf",
+                   "uorf_kozak": "strong", "uorf_distance": 40,
+                   "reasons": ["lof_mechanism_established", "uorf_effect:uaug_oorf", "uorf_kozak:strong",
+                               "uorf_distance:40"], **over})  # fmt: skip
+
+
+def _item_text(item: dict) -> str:
+    return " ".join([item["title"], item["what"], item["sure"], item["todo"], *item["caveats"]])
+
+
+def test_a_uorf_lead_says_where_the_change_lies_and_never_calls_it_harmful(con):
+    _table(con, "candidates", [uorf_cand(), uorf_cand(pos=200, gene="GZ", uorf_effect="ustop_extension",
+                                                      uorf_kozak="moderate", uorf_distance=12)])  # fmt: skip
+    _leads_run_details(con, UORF_RUN)
+    r = build_report(con, S)
+    gain, stop = r["leads"]["items"]
+    assert {i["confidence"] for i in r["leads"]["items"]} == {"hint"} and r["summary"]["top"] == []  # look: no top list
+    assert r["summary"]["counts"]["hint"] == 2
+    assert "在编码序列之前多出起始信号" in gain["title"]
+    assert "去掉上游小阅读框终止信号" in stop["title"] and "多出起始信号" not in stop["title"]  # no start is added there
+    w = gain["what"]
+    assert w.index("基因编码序列开始之前的一段") < w.index("5′ 非翻译区")  # the plain words come first
+    assert "新造出一个起始信号" in w and "核糖体可能从这里开始" in w and "错开原来的读码" in w
+    assert "在一些基因里，这样的上游起始会让正常蛋白质的量变少" in w and "只在少数基因中致病" in w
+    assert "从数据中看不出来" in w and "对蛋白质有没有影响没有定论" in w
+    assert "终止信号" in stop["what"] and "在蛋白质前端多加一段" in stop["what"]
+    for item in (gain, stop):
+        text = _item_text(item)
+        assert "有害" not in text and "降低" not in text and "减少" not in text
+        assert "功能实验" in item["todo"] and "家人" in item["todo"] and "临床实验室" in item["todo"]
+        assert "核糖体是否真的会从这里开始" in item["sure"]
+    assert gain["facts"]["uorf_effect"] == "uaug_oorf" and gain["facts"]["uorf_kozak"] == "strong"
+    assert gain["facts"]["uorf_distance"] == 40
+    scope, spot = r["leads"]["scope"], r["blind_spots"][-1]["text"]
+    assert "新造出上游起始信号" in scope and "其他影响基因调控的变异" in scope and r["leads"]["uorf"]["assessed"] is True
+    assert "上游起始信号" in spot and "影响基因调控等其他类型的新变异，这里仍然看不到" in spot
+    used = {m.group(1) for m in TERM_RE.finditer(_all_text(r["leads"]))}
+    assert "utr5" in used and used <= set(glossary())
+    with i18n.use_lang("en"):
+        en = build_report(con, S)
+    g_en, s_en = en["leads"]["items"]
+    assert "adds a start signal before the coding sequence" in g_en["title"]
+    assert "removes the stop of a small upstream reading frame" in s_en["title"]
+    assert g_en["what"].index("the stretch before the start of the gene's coding sequence") < g_en["what"].index(
+        "5′ untranslated region")
+    assert "ribosomes may start there" in g_en["what"] and "out of frame" in g_en["what"]
+    assert "whether this one does cannot be told from the data" in g_en["what"]
+    assert "adding a stretch to the front of the protein" in s_en["what"]
+    for item in (g_en, s_en):
+        text = _item_text(item).lower()
+        assert "harmful" not in text and "reduce" not in text
+        assert "functional test" in item["todo"] and "clinical laboratory" in item["todo"]
+    assert "create an upstream start signal" in en["leads"]["scope"]
+    assert "Other variants that affect gene regulation" in en["leads"]["scope"]
+    assert "upstream start signal" in en["blind_spots"][-1]["text"]
+    assert [(pth, t[:60]) for pth, t in _strings(en["leads"]) if i18n.has_cjk(t) and tuple(pth) not in DATA_FIELDS] == []
+
+
+def test_a_uorf_row_takes_the_wording_of_its_pattern():
+    two = report._lead_item(uorf_cand(pattern="two_hits_phase_unknown", moi="AR", reasons=["second_hit_is_clinvar_plp"]))
+    assert "两个在编码序列之前多出起始信号的罕见变异" in two["title"] and "相位" in two["what"]
+    weak = report._lead_item(uorf_cand(tier="weak", uorf_effect=None, reasons=["uorf_n_terminal_extension"]))
+    assert "可能改变核糖体开始读的位置" in weak["what"] and weak["confidence"] == "hint"
+
+
+def test_a_leads_run_from_before_the_uorf_rule_says_the_5utr_class_was_not_assessed(con):
+    _table(con, "candidates", [cand(tier="look")])
+    _leads_run_details(con, INFRAME_RUN)
+    r = build_report(con, S)
+    assert r["leads"]["uorf"] is None
+    assert "上游起始信号" not in r["leads"]["scope"] and "影响基因调控的变异和大片段变化都不在其中" in r["leads"]["scope"]
+    assert "上游起始信号" not in r["blind_spots"][-1]["text"]
+    con.execute('DROP TABLE "sources"')
+    _leads_run_details(con, {**INFRAME_RUN, "uorf": {"assessed": False, "reason": "reference FASTA missing"}})
+    assert build_report(con, S)["leads"]["uorf"] is None
+    with i18n.use_lang("en"):
+        en = build_report(con, S)
+    assert "upstream start" not in en["leads"]["scope"] and "Variants that affect gene regulation" in en["leads"]["scope"]
+
+
 # --------------------------------------------------------------------------- two languages (Chinese and English)
 
 

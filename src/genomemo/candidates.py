@@ -16,9 +16,11 @@ Rules (each row records why it landed where it did, as codes in `reasons[]`)
                AlphaMissense classes likely_pathogenic (score > 0.564), on the transcript it
                scored where Ensembl still has it; or (kind 'splice') a SpliceAI prediction near an
                exon junction, see "splice" below; or (kind 'inframe') a change of the protein's length
-               that keeps the reading frame, see "inframe" below. In-frame changes that replace bases
-               and change the length at once ("delins": bcftools csq does not name them in-frame),
-               regulatory variants, and splicing beyond what "splice" reads (deep intronic, exonic
+               that keeps the reading frame, see "inframe" below; or (kind 'uorf') a 5' UTR allele that
+               makes an upstream start codon run into the coding sequence, see "uorf" below. In-frame
+               changes that replace bases and change the length at once ("delins": bcftools csq does
+               not name them in-frame), other regulatory variants (what "uorf" does not read), and
+               splicing beyond what "splice" reads (deep intronic, exonic
                outside the coding sequence, single-exon genes; all of it when `splice_pred` is
                missing) are not assessed. `kind` is 'lof' unless the LoF is only on a minor
                transcript while the canonical one carries an AlphaMissense-pathogenic missense.
@@ -89,10 +91,13 @@ tier (levels: lead 3, look 2, weak 1)
                  kind splice: an insertion or deletion (splice_indel); see "splice" below
                  kind inframe: a repeat stretch, the ends of the protein, an insertion, a minor
                    transcript only; see "inframe" below
+                 kind uorf: in frame with the CDS, a UTR that already holds such a start, one copy in
+                   a recessive gene; see "uorf" below
   lead      worth bringing to a clinical geneticist: biallelic LoF in a recessive gene, or a
             single LoF in a gene where loss of one copy is an established cause, no caveat
   look      plausible but weaker: missense, splice prediction (never higher), in-frame change
-            (never higher), phase unknown, mechanism only supported, one caveat
+            (never higher), upstream start (never higher), phase unknown, mechanism only
+            supported, one caveat
   carrier   one copy in a recessive gene: no expected effect on the carrier's own health
   check     the call itself is low quality; confirm before reading anything into it
   weak      kept for completeness; the evidence argues against or is thin. Hidden by default.
@@ -242,6 +247,77 @@ Why these rules (ClinVar in the lake; scripts and tables under data/results/infr
     samples (`candidates run` with the table `tandem_repeats`): the same in-frame rows by tier as the emulation (none at
     look or lead), and no in-frame "delins" in any of them.
   No genome here has a functional test or family data for any in-frame allele: whether any of them matters is not known.
+
+uorf (kind 'uorf'; Whiffin et al. 2020, Nat Commun 11:2523, PMID 32461616; definitions and classifier in utr5.py)
+  gathered  a carried allele (not chrM) every base of which lies in the 5' UTR of the canonical (MANE Select) transcript
+            of a disease gene, on one exon, that is not already a row of another kind in that gene
+            (`details.uorf.n_left_to_other_kind`), and that
+              (a) creates an ATG wholly in the UTR with a strong or moderate Kozak (-3 A/G, +4 G) whose reading frame has
+                  no stop wholly inside the UTR (it runs into the CDS out of frame, or in frame: an N-terminal
+                  extension), and that is not in frame inside an ORF already open upstream; or
+              (b) changes (SNV, MNV) or bypasses (insertion, deletion) the stop of an existing upstream ORF whose ATG, the
+                  strongest of those converging on that stop, has a strong or moderate Kozak, so that it now runs into
+                  the CDS.
+            Where an allele does several such things, the row shows one: out of frame before in frame, then the stronger
+            Kozak, a gained start before a lost stop, the most upstream. Gathered at any frequency; the frequency rule
+            below drops the common ones (`details.uorf.excluded.too_common`). Set aside and counted for the rare alleles
+            (<= 1%) in `details.uorf.rare_set_aside`: a uORF created or elongated that stops inside the UTR
+            (stops_in_utr), a weak or unreadable Kozak (kozak_weak, kozak_unknown), an ATG inside an open ORF
+            (inside_open_orf); the event that gets furthest through the rule decides. Rare alleles that cannot be
+            assessed are counted in `details.uorf.rare_not_assessed` (across the UTR boundary or an exon junction, a REF
+            that is not the FASTA's).
+  rules     every rule above, unchanged: ClinVar, frequency (1e-4 for a dominant reading, 1% for a recessive one),
+            pattern, quality, the general demotions. A dominant reading takes the LoF mechanism rule, as a splice row
+            does: less normal protein is a partial loss of function (argued by the paper, not measured here). A uorf row
+            takes the other hits of its gene, of every kind, as second hits; no other row takes it (SOURCE_RANK), so no
+            row of another kind changes with or without this kind.
+  cap       level 2 at most (look; UORF_MAX_LEVEL), never lead: the ClinVar separation below is ClinVar's world and partly
+            circular, the paper's MAPS puts these starts at the selection level of an average missense change, not of a
+            LoF, and no genome here has a functional test.
+  demotions one level each (on top of the general ones; a carrier with any demotion becomes weak):
+              uorf_n_terminal_extension  the start is in frame with the CDS (a longer protein rather than less protein;
+                                         precautionary, see below)
+              uorf_existing_oorf         the reference UTR already holds an ATG with a strong or moderate Kozak that
+                                         runs into the CDS (the paper's genes where one more such start matters less;
+                                         argued by the paper, not significant here)
+              uorf_carrier_only          one copy in a recessive gene (pattern carrier, or dominant_or_carrier read as
+                                         carrier): tier carrier becomes weak. Two copies (biallelic) keep look.
+            Insertions and deletions are not demoted. Reasons: uorf_effect:<uaug_oorf | uaug_extension | ustop_oorf |
+            ustop_extension>, uorf_kozak:<strong | moderate>, uorf_distance:<bases from the A of the start to the CDS;
+            for a lost stop, from the start whose Kozak is shown>. Row columns: uorf_effect, uorf_kozak, uorf_distance;
+            transcript_id is the canonical transcript, consequence its bcftools csq consequence.
+  not assessed  other transcripts' 5' UTRs; changes inside a uORF that keep its start and stop; the loss of an upstream
+            ATG; a change of the bases around an existing start; iron-responsive elements and other structural
+            elements; promoters; 5' UTR repeats (FMR1: the repeats module); splicing of UTR exons; 3' UTRs; alleles
+            across the UTR boundary or an exon junction; an ATG in the first 3 bases of the annotated UTR (Kozak
+            unreadable, set aside); sorfs.org evidence of translation; chrM; everything when the gene models, the
+            reference FASTA or samtools are missing (`details.uorf.assessed` false, with a reason).
+  Wording: every uorf row is 仅是线索; no row says the change is harmful or that it lowers the protein, only that
+  ribosomes may start there and that in some genes such a start lowers the amount of normal protein.
+
+Why these rules (measured before the build: ClinVar in the lake, release 2026-11-29; gnomAD v4.1; six genomes; numbers
+from data/results/utr5_validation/NOTES.md, aggregate only)
+  * ClinVar, 18,174 alleles in the canonical 5' UTRs of disease genes: the gathered class (the paper's high-impact
+    class) holds 40 of 281 P/LP (14.2%) against 68 of 5,624 rare B/LB (1.21%), ratio 11.8 [95% 8.1-17.1]; two stars and
+    up 18.4 [9.4-36.0]. A weak or unreadable Kozak does not separate (1.5 [0.5-4.7]); a uORF created or elongated
+    inside the UTR weakly (3.2 [1.7-6.2]; 0 of 83 two-star P/LP). Inside the class: an ATG inside an open ORF 0 of 40
+    P/LP against 8 of 68 B/LB (p 0.025: set aside); an N-terminal extension 8 against 25 (ratio 0.54 [0.27-1.09],
+    p 0.08: a precautionary demotion, as splice_indel); an existing oORF 2 against 8 (0.43 [0.09-1.9]); a ClinGen HI 3
+    gene 19 against 9 (3.6 [1.8-7.2]: the mechanism rule); indels 11 against 10 (1.9 [0.9-4.0]: not demoted).
+    Biased: partly circular, ascertained (57 of the 68 B/LB lie within 50 bases of the CDS), ClinVar's mix.
+  * ClinVar's own class alleles read through this rule as if unknown (one trusted heterozygous call each, gnomAD
+    frequencies): P/LP 11 look, 6 carrier, 23 weak of 40; rare B/LB 2 look, 22 carrier, 32 weak, 8 not gathered, 4 too
+    common of 68. Tier look separates (11 against 2); one copy in a recessive gene does not (6 against 22), hence
+    uorf_carrier_only. As a homozygous call 16 of 40 against 18 of 68 reach look: separates poorly, but expected in at
+    most about 1 genome in 3,000. Those counts are the measurement's; the classifier as built gathers 39 of the 40
+    P/LP (one insertion holds N bases: not assessed) and 59 of the 68 (8 inside an open ORF, and one in-frame copy of
+    an existing ATG, read as an internal ATG since the review: utr5.py, "Two changes made at review").
+  * Burden: six genomes, 30 to 46 rare 5' UTR alleles in disease genes each, none of the class (0 of 236). From every
+    possible class SNV in gnomAD v4.1: 0.11 rows per genome expected for East Asians (weak 0.108, look 0.003, lead 0),
+    0.16 over all of gnomAD; about 1 genome in 10 would get a row, nearly always weak, about 1 in 300 a look row. A
+    known pathogenic allele of the class: about 0.00005 per East Asian genome.
+  No genome here has a ribosome-profiling, reporter or expression test: whether any flagged allele changes how much
+  protein is made is not known.
 """
 
 from __future__ import annotations
@@ -287,7 +363,7 @@ TIER_MEANING = {
 }  # fmt: skip
 LEVEL_TIER = {3: "lead", 2: "look", 1: "weak"}
 RECESSIVE_PATTERNS = ("biallelic", "two_hits_phase_unknown", "carrier")
-KIND_ORDER = ["lof", "missense", "splice", "inframe"]
+KIND_ORDER = ["lof", "missense", "splice", "inframe", "uorf"]
 SPLICE_MIN = 0.2  # SpliceAI raw delta score that makes a splice row (see "splice" in the docstring)
 SPLICE_MAX_LEVEL = 2  # a splice prediction alone never reaches tier lead
 # In-frame changes of the protein's length (see "inframe" in the docstring): bcftools csq's names on csq_all.
@@ -295,8 +371,11 @@ INFRAME_TERMS = ["inframe_insertion", "inframe_deletion", "inframe_altering", "s
 INFRAME_MAX_LEVEL = 2  # no predictor for this kind: never above tier look
 INFRAME_START_FRACTION = 0.10  # an in-frame change in the first 10% of the protein loses a level (measured)
 INFRAME_FIELDS = ["inframe_change", "inframe_aa", "in_tandem_repeat"]
+# 5' UTR alleles that make an upstream start run into the coding sequence (see "uorf" in the docstring; utr5.py).
+UORF_MAX_LEVEL = 2  # never above tier look
+UORF_FIELDS = ["uorf_effect", "uorf_kozak", "uorf_distance"]
 # A row takes as second hits only the rows of kinds read before its own, so adding a kind never changes another row.
-SOURCE_RANK = {"candidate": 0, "clinvar_plp": 0, "splice": 1, "inframe": 2}
+SOURCE_RANK = {"candidate": 0, "clinvar_plp": 0, "splice": 1, "inframe": 2, "uorf": 3}
 
 
 # --------------------------------------------------------------------------- gathering
@@ -549,6 +628,136 @@ def gather_inframe(con, sample: str) -> list[dict[str, Any]]:
     )
 
 
+def gather_uorf(con, sample: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Carried alleles in the 5' UTR of a disease gene's canonical transcript that the uorf rule reads (`utr5.py`: an
+    upstream ATG gained, or the stop of an upstream ORF lost, so that a start with a strong or moderate Kozak runs into
+    the coding sequence; a gained ATG not inside an ORF already open), per gene, at any frequency (the frequency rule is
+    `classify`'s), with the same context columns as `gather` and the reading (`uorf_effect`, `uorf_kozak`,
+    `uorf_distance`, `uorf_existing_oorf`, `uorf_transcript`). The caller drops alleles that are already a row of another
+    kind.
+
+    Also returns what was assessed (`details.uorf`), counted as allele x gene pairs (one canonical transcript per gene):
+    every carried allele touching such a UTR (`n_alleles`), and of those at or below 1% (`n_rare`) how many were not
+    assessed and why (`rare_not_assessed`), how many changed no upstream start or stop (`n_rare_no_event`), how many were
+    set aside and by which rule (`rare_set_aside`: the event that gets furthest through the rule decides), and how many
+    were gathered (`n_rare_gathered`). `assessed` is False, with a reason, when the gene models, the reference FASTA or
+    samtools are missing."""
+    from . import utr5
+
+    why = utr5.missing_inputs(con)
+    if why:
+        return [], {"assessed": False, "reason": why}
+    models = {m.transcript_id: m for m in utr5.load_models(con)}
+    con.execute("CREATE OR REPLACE TEMP TABLE _utr5 (transcript_id VARCHAR, chrom VARCHAR, start_pos INTEGER, "
+                "end_pos INTEGER)")  # fmt: skip
+    con.executemany("INSERT INTO _utr5 VALUES (?, ?, ?, ?)",
+                    [(m.transcript_id, m.chrom, s, e) for m in models.values() for s, e in m.segments])  # fmt: skip
+    # Every allele that touches a UTR base: its REF bases, and for an insertion the anchor and the base after it.
+    touching = con.execute(
+        f"""
+        WITH mine AS (SELECT chrom, pos, ref, alt FROM calls WHERE sample = ? AND chrom <> 'chrM')
+        SELECT DISTINCT m.chrom, m.pos, m.ref, m.alt, u.transcript_id,
+               greatest(coalesce(f.af, 0), coalesce(CASE WHEN f.an_eas >= {MIN_AN_EAS} THEN f.af_eas END, 0),
+                        coalesce(f.af_wbbc, 0)) AS af
+        FROM mine m
+        JOIN _utr5 u ON u.chrom = m.chrom AND u.end_pos >= m.pos
+                    AND u.start_pos <= m.pos + length(m.ref) - 1 + (length(m.ref) = 1 AND length(m.alt) > 1)::INTEGER
+        LEFT JOIN freq f ON f.chrom = m.chrom AND f.pos = m.pos AND f.ref = m.ref AND f.alt = m.alt
+        ORDER BY m.chrom, m.pos, m.ref, m.alt, u.transcript_id
+        """,
+        [sample],
+    ).fetchall()
+    not_assessed: dict[str, int] = {}
+    set_aside: dict[str, int] = {}
+    n_rare = n_rare_assessed = n_rare_gathered = 0
+    hits = []
+    for chrom, pos, ref, alt, tid, af in touching:
+        m = models[tid]
+        found = utr5.classify(m, pos, ref, alt)
+        reading = found.reading
+        if reading is not None:
+            hits.append((chrom, pos, ref, alt, m.gene, m.gene_id, tid, reading.label, reading.kozak, reading.distance,
+                         m.existing_oorf))  # fmt: skip
+        if af > RARE_RECESSIVE:
+            continue
+        n_rare += 1
+        if not found.assessed:
+            not_assessed[found.reason or "unknown"] = not_assessed.get(found.reason or "unknown", 0) + 1
+            continue
+        n_rare_assessed += 1
+        best = found.best
+        if reading is not None:
+            n_rare_gathered += 1
+        elif best is not None and best.set_aside:
+            set_aside[best.set_aside] = set_aside.get(best.set_aside, 0) + 1
+    coverage = {
+        "assessed": True, "max_tier": LEVEL_TIER[UORF_MAX_LEVEL], "kozak_read": list(utr5.READ_KOZAK),
+        "n_transcripts": len(models), "utr_bases": sum(m.length for m in models.values()),
+        "n_alleles": len(touching), "n_rare": n_rare, "n_rare_assessed": n_rare_assessed,
+        "rare_not_assessed": not_assessed, "n_rare_no_event": n_rare_assessed - n_rare_gathered - sum(set_aside.values()),
+        "rare_set_aside": set_aside, "n_rare_gathered": n_rare_gathered, "n_gathered": len(hits),
+    }  # fmt: skip
+    con.execute("DROP TABLE _utr5")
+    if not hits:
+        return [], coverage
+    con.execute("CREATE OR REPLACE TEMP TABLE _uorf_hits (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, "
+                "gene VARCHAR, gene_id VARCHAR, transcript_id VARCHAR, effect VARCHAR, kozak VARCHAR, distance INTEGER, "
+                "existing_oorf BOOLEAN)")  # fmt: skip
+    con.executemany("INSERT INTO _uorf_hits VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", hits)
+    dosage = _optional(con, "gene_dosage", "gene VARCHAR, hi_score INTEGER, ts_score INTEGER")
+    constraint = _optional(con, "gene_constraint", "gene_id VARCHAR, loeuf DOUBLE, pli DOUBLE, mis_z DOUBLE")
+    hard = _optional(con, "hard_to_map", "chrom VARCHAR, start_pos INTEGER, end_pos INTEGER, kind VARCHAR")
+    csq = _optional(con, "csq", "chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, transcript_id VARCHAR, "
+                    "consequence VARCHAR, aa_change VARCHAR")  # fmt: skip
+    have = {t: {r[0] for r in con.execute(f'DESCRIBE "{t}"').fetchall()} for t in ("freq", "clinvar")}
+
+    def col(alias: str, table: str, name: str, typ: str, as_: str) -> str:
+        return f"{alias}.{name} AS {as_}" if name in have[table] else f"NULL::{typ} AS {as_}"
+
+    optional_cols = ", ".join([
+        col("f", "freq", "nhomalt", "DOUBLE", "nhomalt_gnomad"),
+        col("f", "freq", "filter_exomes", "VARCHAR", "gnomad_filter_exomes"),
+        col("f", "freq", "filter_genomes", "VARCHAR", "gnomad_filter_genomes"),
+        col("v", "clinvar", "review_status", "VARCHAR", "clinvar_review_status"),
+        col("v", "clinvar", "clnsigconf", "VARCHAR", "clinvar_clnsigconf"),
+        col("v", "clinvar", "conflicting_with_plp", "BOOLEAN", "clinvar_conflicting_with_plp"),
+    ])
+    rows = _rows(
+        con,
+        f"""
+        WITH mine AS (SELECT * FROM calls WHERE sample = $sample AND chrom <> 'chrM')
+        SELECT u.chrom, u.pos, u.ref, u.alt, u.gene, u.gene_id, true AS is_uorf, u.transcript_id AS uorf_transcript,
+               u.effect AS uorf_effect, u.kozak AS uorf_kozak, u.distance AS uorf_distance,
+               u.existing_oorf AS uorf_existing_oorf, q.consequence AS consequence_canonical,
+               c.vtype, c.zygosity, c.gt, c.phased, c.ps, c.dp, c.gq, c.vaf, c.filter, c.in_callable,
+               f.af AS af_gnomad, CASE WHEN f.an_eas >= {MIN_AN_EAS} THEN f.af_eas END AS af_gnomad_eas,
+               f.an_eas AS an_gnomad_eas, f.af_wbbc, {optional_cols},
+               v.sig AS clinvar_sig, v.stars AS clinvar_stars,
+               v.variation_id AS clinvar_variation_id, v.rsid, v.conditions AS clinvar_conditions,
+               coalesce(v.is_plp, false) AS clinvar_is_plp,
+               m.moi_set, coalesce(m.in_acmg_sf, false) AS in_acmg_sf,
+               d.hi_score, d.ts_score, k.loeuf, k.pli, k.mis_z,
+               (SELECT list(DISTINCT h.kind ORDER BY h.kind) FROM {hard} h
+                WHERE h.chrom = u.chrom AND h.start_pos <= u.pos + length(u.ref) - 1 AND h.end_pos >= u.pos) AS hard_to_map,
+               (SELECT list(DISTINCT g.disease ORDER BY g.disease) FROM gene_disease g
+                WHERE g.gene = u.gene AND g.classification IN ('Definitive', 'Strong', 'Moderate')) AS diseases
+        FROM _uorf_hits u
+        JOIN mine c USING (chrom, pos, ref, alt)
+        LEFT JOIN {csq} q ON q.chrom = u.chrom AND q.pos = u.pos AND q.ref = u.ref AND q.alt = u.alt
+                           AND q.transcript_id = u.transcript_id
+        LEFT JOIN freq f USING (chrom, pos, ref, alt)
+        LEFT JOIN clinvar v USING (chrom, pos, ref, alt)
+        LEFT JOIN gene_moi m ON m.gene = u.gene
+        LEFT JOIN {dosage} d ON d.gene = u.gene
+        LEFT JOIN {constraint} k ON k.gene_id = u.gene_id
+        ORDER BY chrom_rank(chrom), pos, ref, alt, gene
+        """,
+        {"sample": sample},
+    )
+    con.execute("DROP TABLE _uorf_hits")
+    return rows, coverage
+
+
 def _screen_plp_hits(con, sample: str) -> list[dict[str, Any]]:
     """ClinVar P/LP alleles the screen found for this sample (not common), as possible second hits."""
     if not has_table(con, "findings"):
@@ -700,6 +909,26 @@ def inframe_demotions(row: dict[str, Any]) -> tuple[int, list[str]]:
     return n, why
 
 
+def uorf_reasons(row: dict[str, Any]) -> list[str]:
+    """What the 5' UTR allele does, as reason codes: uorf_effect:<uaug_oorf | uaug_extension | ustop_oorf |
+    ustop_extension>, uorf_kozak:<strong | moderate>, uorf_distance:<bases from the A of the start to the CDS>."""
+    return [f"uorf_effect:{row['uorf_effect']}", f"uorf_kozak:{row['uorf_kozak']}", f"uorf_distance:{row['uorf_distance']}"]
+
+
+def uorf_demotions(row: dict[str, Any], carrier: bool) -> tuple[int, list[str]]:
+    """Levels taken off a uorf row (see "uorf" in the docstring), one each: the start is in frame with the CDS (an
+    N-terminal extension rather than less protein), the UTR already holds a start with a strong or moderate Kozak that
+    runs into the CDS, one copy in a recessive gene (a carrier reading; with any demotion it becomes weak)."""
+    n, why = 0, []
+    if (row.get("uorf_effect") or "").endswith("_extension"):
+        n, why = n + 1, [*why, "uorf_n_terminal_extension"]
+    if row.get("uorf_existing_oorf"):
+        n, why = n + 1, [*why, "uorf_existing_oorf"]
+    if carrier:
+        n, why = n + 1, [*why, "uorf_carrier_only"]
+    return n, why
+
+
 def lof_mechanism(hi: int | None, loeuf: float | None) -> tuple[int, list[str]]:
     """The `mechanism` rule of the docstring: how well losing one copy of the gene is known to cause disease, as
     (level 3 established | 2 some evidence or constrained | 1 otherwise, reason codes). Shared with sv_leads, which
@@ -741,6 +970,8 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         kind = "splice"  # gathered by gather_splice: neither a LoF nor an AlphaMissense-pathogenic missense in this gene
     elif row.get("is_inframe"):
         kind = "inframe"  # gathered by gather_inframe: no row of another kind in this gene
+    elif row.get("is_uorf"):
+        kind = "uorf"  # gathered by gather_uorf: no row of another kind in this gene
     else:
         kind = "lof" if row.get("any_lof") and (lof_main or not am_lp) else "missense"
     on_x = row.get("chrom") == "chrX"
@@ -802,7 +1033,7 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         level = 2
     elif pattern == "carrier":
         carrier = True
-    elif pattern in ("dominant", "dominant_or_carrier") and kind in ("lof", "splice"):
+    elif pattern in ("dominant", "dominant_or_carrier") and kind in ("lof", "splice", "uorf"):
         level, why = lof_mechanism(hi, loeuf)
         reasons += why
         if pattern == "dominant_or_carrier":
@@ -818,6 +1049,9 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
     if kind == "inframe":
         level = min(level, INFRAME_MAX_LEVEL)
         reasons += inframe_reasons(row)
+    if kind == "uorf":
+        level = min(level, UORF_MAX_LEVEL)
+        reasons += uorf_reasons(row)
     if kind == "missense":
         if row.get("mis_z") is not None and row["mis_z"] >= MIS_Z_CONSTRAINED:
             reasons.append(f"missense_constrained_gene:mis_z={row['mis_z']:.1f}")
@@ -866,6 +1100,10 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         n, why = inframe_demotions(row)
         demote += n
         reasons += why
+    if kind == "uorf":
+        n, why = uorf_demotions(row, carrier)
+        demote += n
+        reasons += why
     if row.get("clinvar_sig") in BENIGN:
         demote += 1
         reasons.append("clinvar_benign_no_criteria")
@@ -892,6 +1130,9 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
                  "aa_change": row.get("splice_aa_change"), "is_main": True}
     elif kind == "inframe":
         shown = row.get("inframe_row") or {}
+    elif kind == "uorf":
+        shown = {"transcript_id": row.get("uorf_transcript"), "consequence": row.get("consequence_canonical"),
+                 "is_main": True}
     else:
         shown = chosen
     change, n_aa = inframe_change(row) if kind == "inframe" else (None, None)
@@ -930,24 +1171,31 @@ def classify(row: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any
         **{k: row.get(k) if kind == "splice" else None for k in SPLICE_FIELDS},
         "inframe_change": change, "inframe_aa": n_aa,
         "in_tandem_repeat": row.get("in_tandem_repeat") if kind == "inframe" else None,
+        **{k: row.get(k) if kind == "uorf" else None for k in UORF_FIELDS},
     }  # fmt: skip
 
 
 def _source(r: dict[str, Any]) -> str:
-    return "splice" if r.get("is_splice") else "inframe" if r.get("is_inframe") else "candidate"
+    if r.get("is_splice"):
+        return "splice"
+    if r.get("is_inframe"):
+        return "inframe"
+    return "uorf" if r.get("is_uorf") else "candidate"
 
 
 def evaluate(rows: list[dict[str, Any]], screen_hits: list[dict[str, Any]],
              splice_excluded: dict[str, int] | None = None,
-             inframe_excluded: dict[str, int] | None = None) -> tuple[list[dict], dict[str, int]]:
-    """Apply the rules to gathered rows. Returns (candidates, excluded counts by reason). Splice rows (`is_splice`) and
-    in-frame rows (`is_inframe`) count their exclusions in `splice_excluded` / `inframe_excluded` when given, so the
-    counts of the other kinds stay as they were. A row takes as second hits the other hits of its gene of the kinds
-    read before its own (SOURCE_RANK: LoF and missense rows and the screen's P/LP alleles, then splice, then
-    in-frame): a LoF or missense row never takes a splice or in-frame row, a splice row never an in-frame row (a
-    prediction of a later kind is not allowed to change an earlier row)."""
+             inframe_excluded: dict[str, int] | None = None,
+             uorf_excluded: dict[str, int] | None = None) -> tuple[list[dict], dict[str, int]]:
+    """Apply the rules to gathered rows. Returns (candidates, excluded counts by reason). Splice rows (`is_splice`),
+    in-frame rows (`is_inframe`) and uorf rows (`is_uorf`) count their exclusions in `splice_excluded` /
+    `inframe_excluded` / `uorf_excluded` when given, so the counts of the other kinds stay as they were. A row takes as
+    second hits the other hits of its gene of the kinds read before its own (SOURCE_RANK: LoF and missense rows and the
+    screen's P/LP alleles, then splice, then in-frame, then uorf): a LoF or missense row never takes a row of a later
+    kind, a splice row never an in-frame or uorf row, an in-frame row never a uorf row (a prediction of a later kind is
+    not allowed to change an earlier row)."""
     excluded: dict[str, int] = {}
-    buckets = {"splice": splice_excluded, "inframe": inframe_excluded}
+    buckets = {"splice": splice_excluded, "inframe": inframe_excluded, "uorf": uorf_excluded}
 
     def count(r: dict[str, Any], why: str) -> None:
         bucket = buckets.get(_source(r))
@@ -1152,6 +1400,7 @@ SCHEMA_HINT = {
     "splice_junction_side": pa.string(), "splice_tool": pa.string(), "splice_ds_ag": pa.float64(),
     "splice_ds_al": pa.float64(), "splice_ds_dg": pa.float64(), "splice_ds_dl": pa.float64(),
     "inframe_change": pa.string(), "inframe_aa": pa.int32(), "in_tandem_repeat": pa.bool_(),
+    "uorf_effect": pa.string(), "uorf_kozak": pa.string(), "uorf_distance": pa.int32(),
 }  # fmt: skip
 
 
@@ -1189,12 +1438,21 @@ def run_candidates(sample: str) -> dict[str, Any]:
     inframe_rows = [r for r in inframe_all if (r["chrom"], r["pos"], r["ref"], r["alt"], r["gene"]) not in taken]
     for r in inframe_rows:
         r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
+    # uorf rows: 5' UTR alleles whose upstream start runs into the coding sequence, not already a row of another kind of
+    # the same gene (see "uorf" in the docstring).
+    taken |= {(r["chrom"], r["pos"], r["ref"], r["alt"], r["gene"]) for r in inframe_rows}
+    uorf_all, uorf = gather_uorf(con, sample)
+    uorf_rows = [r for r in uorf_all if (r["chrom"], r["pos"], r["ref"], r["alt"], r["gene"]) not in taken]
+    for r in uorf_rows:
+        r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
     screen_hits = _screen_plp_hits(con, sample)
-    phasing.attach(con, sample, rows + splice_rows + inframe_rows)
+    phasing.attach(con, sample, rows + splice_rows + inframe_rows + uorf_rows)
     phasing.attach(con, sample, screen_hits)
     splice_excluded: dict[str, int] = {}
     inframe_excluded: dict[str, int] = {}
-    cands, excluded = evaluate(rows + splice_rows + inframe_rows, screen_hits, splice_excluded, inframe_excluded)
+    uorf_excluded: dict[str, int] = {}
+    cands, excluded = evaluate(rows + splice_rows + inframe_rows + uorf_rows, screen_hits, splice_excluded,
+                               inframe_excluded, uorf_excluded)  # fmt: skip
     _write(sample, cands)
     by_tier = {t: sum(c["tier"] == t for c in cands) for t in TIER_ORDER}
     n_lof_alleles = len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows if r["any_lof"]})
@@ -1214,11 +1472,16 @@ def run_candidates(sample: str) -> dict[str, Any]:
         "n_left_to_other_kind": len(splice_all) - len(splice_rows), "excluded": splice_excluded,
         "by_tier": {t: sum(c["tier"] == t and c["kind"] == "splice" for c in cands) for t in TIER_ORDER},
     })  # fmt: skip
+    if uorf["assessed"]:
+        uorf.update({
+            "n_left_to_other_kind": len(uorf_all) - len(uorf_rows), "excluded": uorf_excluded,
+            "by_tier": {t: sum(c["tier"] == t and c["kind"] == "uorf" for c in cands) for t in TIER_ORDER},
+        })  # fmt: skip
     details = {
         "by_tier": by_tier, "excluded": excluded, "n_alleles_predicted_damaging": len({(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows}),
         "n_lof_alleles_any_transcript": n_lof_alleles, "n_lof_alleles_canonical": n_lof_canonical,
         "gene_set_coverage": coverage, "inputs_present": inputs, "input_versions": versions, "splice": splice,
-        "inframe": inframe,
+        "inframe": inframe, "uorf": uorf,
         "rules": {"rare_dominant": RARE_DOMINANT, "rare_recessive": RARE_RECESSIVE, "min_gq": MIN_GQ, "min_dp": MIN_DP,
                   "loeuf_constrained": LOEUF_CONSTRAINED, "am_likely_pathogenic": AM_LIKELY_PATHOGENIC,
                   "splice_min_score": SPLICE_MIN, "inframe_start_fraction": INFRAME_START_FRACTION},

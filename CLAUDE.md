@@ -62,7 +62,7 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
 ```
 src/genomemo/     config.py db.py staging.py genotype.py rsid.py queries.py screen.py candidates.py fetch.py
                      api.py cli.py report.py tools.py mcp_server.py chat.py vcftools.py mito.py phasing.py sv_leads.py
-                     carrier.py carrier_plain.py
+                     carrier.py carrier_plain.py utr5.py
                      ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, freq, alphamissense, splice)
                      pgx/  traits/  ancestry/  prs/  reads/ (analyses that go back to the CRAM)
 panels/              curated, sample-independent, in git: traits.yaml, plain_language.yaml, prs.yaml, repeats.yaml,
@@ -578,7 +578,8 @@ Run `uv run genomemo tables` for the live list. Core tables:
   measured in the docstring: about two in three rare trusted alleles there are artefacts of read placement, which
   neither the quality rule nor a trio catches) live in the docstring of `candidates.py`; change them there with a test in
   `tests/test_candidates.py`. Not assessed: in-frame changes that replace bases and change the length at once
-  ("delins", counted in `details.inframe`), deep intronic and regulatory variants,
+  ("delins", counted in `details.inframe`), deep intronic variants, regulatory variants other than the one class
+  `kind` uorf reads (below),
   splicing beyond what `splice_pred` reads (next bullet; all of it beyond the two bases at each exon end when that
   table is missing), and chrM (no frequency data; see `mito`).
   - `kind` inframe: an in-frame deletion or insertion, or a stop loss, on any coding transcript (`csq_all`); an allele
@@ -591,6 +592,24 @@ Run `uv run genomemo tables` for the live list. Core tables:
     or adding amino acids: mostly benign there), which are biased towards common repeat-length changes; the docstring
     says so. Six genomes gave 1 to 6 in-frame rows a person, none at look or lead. Every row is 仅是线索 and says the
     protein's length changes, never that the change is harmful. No genome here has a functional test of one.
+  - `kind` uorf (since 2026-12-10; classifier in `utr5.py`): an allele wholly inside the 5' UTR of a disease gene's
+    canonical transcript, on one exon, that creates an upstream ATG, or changes or bypasses the stop of an existing
+    upstream reading frame, so that a start with a strong or moderate Kozak context (-3 A or G, +4 G) reads into the
+    coding sequence, out of frame or in frame (Whiffin et al. 2020, PMID 32461616). An allele that is already a row of
+    another kind keeps that kind. Capped at tier look, never lead, and one level off for each of: in frame with the
+    coding sequence (`uorf_n_terminal_extension`), a UTR that already holds such a start (`uorf_existing_oorf`), one
+    copy in a recessive gene (`uorf_carrier_only`: weak). Set aside and counted in the run's `details.uorf`: a new
+    reading frame that stops inside the UTR, a weak or unreadable Kozak, an ATG inside a frame already open. Rows carry
+    `uorf_effect`, `uorf_kozak`, `uorf_distance`; `details.uorf.assessed` false (an older run, or gene models, FASTA or
+    samtools missing) means the class was not assessed.
+  - Measured before the build: in ClinVar the class holds 14% of the P/LP alleles of these UTRs against 1.2% of the
+    rare benign ones, a comparison that is partly circular; six genomes carried no rare allele of the class, and about
+    one genome in ten is expected to get a row, nearly always weak (numbers in the docstrings of `utr5.py` and
+    `candidates.py`: quote them from there). Every row is 仅是线索 and says that ribosomes may start there and that in
+    some genes such a start lowers the amount of normal protein, never that the change is harmful or that it lowers
+    the protein. Not assessed: other transcripts' 5' UTRs (about one in five of the paper's known examples lie there),
+    the loss of an upstream start, a change of the bases around an existing start, promoters, 3' UTRs and every other
+    regulatory variant. No genome here has a functional test.
 - `splice_pred` (`genomemo ingest splice`; sample-independent, one row per allele and canonical transcript): SpliceAI
   1.3.1 run locally (raw scores, window 50) on the alleles some sample carries in a disease gene at 1% or less.
   - Scope: scored and read are `region` donor_region, acceptor_region, intron_near (intronic, up to 50 bases from an

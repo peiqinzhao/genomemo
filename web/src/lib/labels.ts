@@ -1112,8 +1112,8 @@ export const LEAD_TIERS: LeadTierInfo[] = [
     label: t("值得留意的线索", "A lead worth a look"),
     short: t("一般线索", "Ordinary lead"),
     intro: t(
-      "证据更弱的一类：AlphaMissense 预测有害的错义变异、SpliceAI 预测会影响剪接的变异（剪接预测单独最多到这一级）、改变蛋白质长度但不打乱读码的变异（同样最多到这一级）、同一隐性基因中两个变异但不知道是否分处两份拷贝、或者有一项减弱可信度的因素。了解即可，不宜单凭它做任何决定。",
-      "The kind with weaker evidence: missense variants that AlphaMissense predicts to be harmful, variants that SpliceAI predicts to affect splicing (a splice prediction on its own goes no higher than this level), variants that change the protein's length without shifting the reading frame (no higher than this level either), two variants in the same recessive gene where it is not known whether they are one on each copy, or one factor that lowers confidence. Good to know, but do not base any decision on it alone.",
+      "证据更弱的一类：AlphaMissense 预测有害的错义变异、SpliceAI 预测会影响剪接的变异（剪接预测单独最多到这一级）、改变蛋白质长度但不打乱读码的变异（同样最多到这一级）、在基因编码序列之前新造出上游起始信号的变异（同样最多到这一级）、同一隐性基因中两个变异但不知道是否分处两份拷贝、或者有一项减弱可信度的因素。了解即可，不宜单凭它做任何决定。",
+      "The kind with weaker evidence: missense variants that AlphaMissense predicts to be harmful, variants that SpliceAI predicts to affect splicing (a splice prediction on its own goes no higher than this level), variants that change the protein's length without shifting the reading frame (no higher than this level either), variants that create an upstream start signal before a gene's coding sequence (no higher than this level either), two variants in the same recessive gene where it is not known whether they are one on each copy, or one factor that lowers confidence. Good to know, but do not base any decision on it alone.",
     ),
     collapsed: false,
   },
@@ -1180,6 +1180,51 @@ export const LEAD_KIND: Record<string, string> = {
   missense: t("预测有害的错义变异", "Missense predicted harmful"),
   splice: t("预测影响剪接", "Predicted to affect splicing"),
   inframe: t("改变蛋白质长度", "Changes the protein's length"),
+  uorf: t("编码序列之前的起始信号", "Start signal before the coding sequence"),
+};
+
+/** `candidates.uorf_effect` (kind uorf, src/genomemo/utr5.py): what the 5' UTR allele does. Never "harmful": ribosomes
+ *  *may* start there; in some genes that lowers the amount of normal protein. */
+export const UORF_EFFECT: Record<string, string> = {
+  uaug_oorf: t(
+    "在编码序列之前新造出一个起始信号，从这里开始会错开读码读进编码序列",
+    "A new start signal before the coding sequence; starting there would read into the coding sequence out of frame",
+  ),
+  uaug_extension: t(
+    "在编码序列之前新造出一个起始信号，从这里开始会按原读码读进编码序列，在蛋白质前端多加一段",
+    "A new start signal before the coding sequence; starting there would read into the coding sequence in frame, adding a stretch to the front of the protein",
+  ),
+  ustop_oorf: t(
+    "去掉了编码序列之前一段上游小阅读框的终止信号，从那里开始会错开读码读进编码序列",
+    "The stop of a small upstream reading frame is removed; starting there would read into the coding sequence out of frame",
+  ),
+  ustop_extension: t(
+    "去掉了编码序列之前一段上游小阅读框的终止信号，从那里开始会按原读码读进编码序列，在蛋白质前端多加一段",
+    "The stop of a small upstream reading frame is removed; starting there would read into the coding sequence in frame, adding a stretch to the front of the protein",
+  ),
+};
+
+/** `candidates.uorf_kozak`: the bases around the start signal (Kozak: -3 A or G, +4 G) that make ribosomes start there. */
+export const UORF_KOZAK: Record<string, string> = {
+  strong: t("强（-3 位是 A 或 G，+4 位是 G）", "strong (A or G at -3, G at +4)"),
+  moderate: t("中等（两个关键位置中只有一个符合）", "moderate (only one of the two key positions fits)"),
+  weak: t("弱（两个关键位置都不符合）", "weak (neither key position fits)"),
+  unknown: t("读不出（起始信号离这一段的开头不到 3 个碱基）", "unreadable (the start signal is within 3 bases of the start of the stretch)"),
+};
+
+/** `details.uorf.rare_set_aside` and `rare_not_assessed` of a leads run: why a rare 5' UTR variant was not listed. */
+export const UORF_SET_ASIDE: Record<string, string> = {
+  stops_in_utr: t("新的或延长的上游小阅读框仍在编码序列之前停下", "the new or longer upstream reading frame still stops before the coding sequence"),
+  kozak_weak: t("起始信号周围的序列弱", "the sequence around the start signal is weak"),
+  kozak_unknown: t("起始信号周围的序列读不出", "the sequence around the start signal cannot be read"),
+  inside_open_orf: t(
+    "新的起始信号落在一段已经开始的阅读框里，不是新的起点",
+    "the new start signal falls inside a reading frame that has already started, so it is not a new start",
+  ),
+  crosses_utr_boundary: t("跨过了这一段的边界（进入编码序列或之外）", "crosses the edge of the stretch (into the coding sequence or beyond)"),
+  crosses_exon_junction: t("跨过了外显子之间的连接处", "crosses a junction between exons"),
+  ref_mismatch: t("参考碱基与参考基因组不符", "the reference base does not match the reference genome"),
+  non_acgt_allele: t("等位基因含有不明碱基", "the allele holds unknown bases"),
 };
 
 /** `splice_pred.ds_max_kind` / `candidates.splice_change`: which of SpliceAI's four predicted changes is largest. */
@@ -1258,6 +1303,30 @@ export function leadReasonText(r: string): string {
         return t(`蛋白质多了 ${n} 个氨基酸，读码不变${cap}`, `The protein gains ${plural(k, "amino acid", "amino acids")}, the reading frame is kept${cap}`);
       return t(`蛋白质长度改变，读码不变${cap}`, `The protein's length changes, the reading frame is kept${cap}`);
     }
+    case "uorf_effect":
+      return t(
+        `${UORF_EFFECT[arg] ?? arg}；这类变异单独最多到“值得留意的线索”一级`,
+        `${UORF_EFFECT[arg] ?? arg}; a variant of this kind on its own goes no higher than the “A lead worth a look” level`,
+      );
+    case "uorf_kozak":
+      return t(`起始信号周围的序列（Kozak）：${UORF_KOZAK[arg] ?? arg}`, `The sequence around the start signal (Kozak): ${UORF_KOZAK[arg] ?? arg}`);
+    case "uorf_distance":
+      return t(`起始信号离编码序列起点 ${arg} 个碱基`, `The start signal is ${plural(Number(arg), "base", "bases")} before the start of the coding sequence`);
+    case "uorf_n_terminal_extension":
+      return t(
+        "与原读码一致：从这里开始会在蛋白质前端多加一段，而不是做不出正常蛋白质；在 ClinVar 中这一类偏向良性（差别没有统计学上的定论）；降一级",
+        "In step with the original reading frame: starting there would add a stretch to the front of the protein rather than fail to make the normal protein; in ClinVar this kind leans benign (the difference is not statistically settled); one level lower",
+      );
+    case "uorf_existing_oorf":
+      return t(
+        "这个基因编码序列之前本来就有一个会读进编码序列的上游起始信号；Whiffin 等（2020）认为，在这样的基因里再多一个，影响通常较小；降一级",
+        "Before this gene's coding sequence there is already an upstream start signal that reads into the coding sequence; Whiffin et al. (2020) argue that in such genes one more usually matters less; one level lower",
+      );
+    case "uorf_carrier_only":
+      return t(
+        "隐性基因中只有一份：在 ClinVar 中，这种情况的同类变异和罕见的良性变异看起来差不多；降为证据薄弱",
+        "Only one copy in a recessive gene: in ClinVar, variants of this kind in that situation look much like rare benign variants; lowered to weak evidence",
+      );
     case "inframe_repeat":
       return t(
         "位于重复序列里（GIAB 串联重复与单碱基重复）：在 ClinVar 有明确结论的罕见同类变异中，这样的十个里有九个是良性的，而且这里的插入缺失更容易测错；降一级",

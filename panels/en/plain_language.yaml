@@ -125,6 +125,9 @@ glossary:
     text: "A gene is first copied into a piece of RNA; the cell then cuts out the parts it does not use (introns) and joins the useful parts (exons) together, which gives the template for making the protein. If the joins are made in the wrong place, a piece may be left out or added, and the protein made often does not work properly."
   spliceai:
     text: "A computer model released by Illumina (Jaganathan et al., Cell 2019) that predicts from the DNA sequence whether a variant will change splicing, as a score from 0 to 1: the higher, the more likely. Here it runs on this computer and sends the variants nowhere, and it looks only at variants near an exon boundary. It is only supporting evidence: whether splicing really changes has to be confirmed by an RNA test."
+  utr5:
+    term: "5′ untranslated region"
+    text: "The stretch before the start of a gene's coding sequence: it is copied into the RNA but is not itself translated into protein. Ribosomes scan along it from its start looking for a start signal (ATG) and usually begin making the protein at the start of the coding sequence; if this stretch holds an extra start signal, ribosomes may start early. Sometimes the stretch already holds a very short “small upstream reading frame”: ribosomes that start there stop at its stop signal."
   acmg_sf:
     term: "ACMG secondary-findings genes"
     text: "A set of genes listed by the American College of Medical Genetics and Genomics (ACMG) (84 genes in v3.3). Pathogenic variants in them have clear means of prevention or treatment; it is recommended that they be reported proactively whenever sequencing is done."

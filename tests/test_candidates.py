@@ -758,3 +758,202 @@ def test_inframe_rows_on_a_synthetic_lake_leave_the_other_rows_as_they_were(lake
     rows = tools.call_tool("rare_candidates", {"sample": "S1"})["rows"]
     assert [(r["gene"], r["kind"]) for r in rows if r["tier"] == "look"][-1] == ("GENEH", "inframe")
     assert all("inframe_change" not in r for r in rows if r["kind"] != "inframe")
+
+
+# --------------------------------------------------------------------------- upstream start codons in the 5' UTR (kind uorf)
+
+
+def uorf_row(**over):
+    """A uorf row as `gather_uorf` returns it: a 5' UTR allele that creates an ATG with a strong Kozak whose frame runs
+    into the coding sequence out of frame, on the canonical transcript of `row`'s dominant, haploinsufficient gene."""
+    return row(**{"is_uorf": True, "pos": 900, "ref": "C", "alt": "A", "any_lof": False, "lof_on_canonical": None,
+                  "n_tx_lof": None, "lof_transcripts": None, "lof_or_mis": None, "n_coding_tx_spanning": None,
+                  "consequence_canonical": "5_prime_utr", "uorf_transcript": "T1", "uorf_effect": "uaug_oorf",
+                  "uorf_kozak": "strong", "uorf_distance": 40, "uorf_existing_oorf": False, **over})  # fmt: skip
+
+
+def test_an_upstream_start_alone_never_reaches_lead():
+    c = classify(uorf_row(), [])
+    assert (c["kind"], c["tier"], c["pattern"]) == ("uorf", "look", "dominant")  # HI 3 would make a LoF a lead
+    assert "lof_mechanism_established" in c["reasons"]  # the dominant reading takes the LoF mechanism rule
+    assert {"uorf_effect:uaug_oorf", "uorf_kozak:strong", "uorf_distance:40"} <= set(c["reasons"])
+    assert not any(r.startswith("uorf_") and r.split(":")[0] not in ("uorf_effect", "uorf_kozak", "uorf_distance")
+                   for r in c["reasons"])  # no demotion  # fmt: skip
+    assert (c["uorf_effect"], c["uorf_kozak"], c["uorf_distance"]) == ("uaug_oorf", "strong", 40)
+    assert (c["transcript_id"], c["consequence"], c["on_canonical_transcript"]) == ("T1", "5_prime_utr", True)
+    assert c["nmd_escape"] is None and c["splice_score"] is None and c["inframe_change"] is None
+    # the other kinds carry no uorf fields
+    for other in (row(), missense(), splice_row(), inframe_row()):
+        assert {k: classify(other, [])[k] for k in candidates.UORF_FIELDS} == dict.fromkeys(candidates.UORF_FIELDS)
+
+
+@pytest.mark.parametrize("hi, loeuf, tier_", [(3, 0.2, "look"), (2, 0.9, "look"), (None, 0.2, "look"), (None, 0.9, "weak")])
+def test_the_dominant_reading_takes_the_lof_mechanism_rule_under_the_cap(hi, loeuf, tier_):
+    assert tier(**uorf_row(hi_score=hi, loeuf=loeuf)) == (tier_, "dominant")
+
+
+@pytest.mark.parametrize("over, reason", [
+    ({"uorf_effect": "uaug_extension"}, "uorf_n_terminal_extension"),
+    ({"uorf_effect": "ustop_extension"}, "uorf_n_terminal_extension"),
+    ({"uorf_existing_oorf": True}, "uorf_existing_oorf"),
+])  # fmt: skip
+def test_each_uorf_demotion_takes_a_look_row_to_weak(over, reason):
+    c = classify(uorf_row(**over), [])
+    assert (c["tier"], c["pattern"]) == ("weak", "dominant") and reason in c["reasons"]
+    assert sum(r in ("uorf_n_terminal_extension", "uorf_existing_oorf", "uorf_carrier_only") for r in c["reasons"]) == 1
+
+
+def test_a_lost_upstream_stop_out_of_frame_is_read_like_a_gained_start():
+    c = classify(uorf_row(uorf_effect="ustop_oorf", uorf_kozak="moderate", uorf_distance=75), [])
+    assert c["tier"] == "look" and {"uorf_effect:ustop_oorf", "uorf_kozak:moderate", "uorf_distance:75"} <= set(c["reasons"])
+
+
+def test_one_copy_in_a_recessive_gene_is_weak_and_two_copies_stay_look():
+    c = classify(uorf_row(moi_set=["AR"]), [])
+    assert (c["tier"], c["pattern"]) == ("weak", "carrier") and "uorf_carrier_only" in c["reasons"]
+    hom = classify(uorf_row(moi_set=["AR"], zygosity="hom", gt="1/1", vaf=1.0), [])
+    assert (hom["tier"], hom["pattern"]) == ("look", "biallelic") and "uorf_carrier_only" not in hom["reasons"]
+    # dominant and recessive conditions, no established mechanism: read as carrier, so the same demotion
+    both = classify(uorf_row(moi_set=["AD", "AR"], hi_score=None, loeuf=0.9), [])
+    assert (both["tier"], both["pattern"]) == ("weak", "dominant_or_carrier") and "uorf_carrier_only" in both["reasons"]
+    # two copies, in frame: one level off
+    ext = classify(uorf_row(moi_set=["AR"], zygosity="hom", gt="1/1", vaf=1.0, uorf_effect="uaug_extension"), [])
+    assert ext["tier"] == "weak" and ext["reasons"].count("uorf_carrier_only") == 0
+
+
+def test_a_uorf_row_follows_the_frequency_and_quality_rules():
+    assert tier(**uorf_row(af_gnomad=0.0001)) == ("look", "dominant")  # 1e-4 is still rare for a dominant reading
+    assert tier(**uorf_row(af_gnomad=0.0002)) is None  # too common for a dominant reading
+    assert tier(**uorf_row(moi_set=["AR"], af_gnomad=0.01)) == ("weak", "carrier")  # 1% for a recessive reading
+    assert tier(**uorf_row(moi_set=["AR"], af_gnomad=0.011)) is None
+    assert tier(**uorf_row(gq=5))[0] == "check"
+    assert tier(**uorf_row(hard_to_map=["segdup"])) == ("weak", "dominant")
+    assert exclusion(uorf_row(clinvar_sig="B", clinvar_stars=2)) == "clinvar_benign"
+    assert exclusion(uorf_row(clinvar_sig="P", clinvar_stars=2, clinvar_is_plp=True)) is not None  # the screen's
+
+
+def test_a_uorf_row_takes_every_other_kind_as_second_hit_and_no_other_row_takes_it():
+    lof = row(moi_set=["AR"], gene="GR")
+    sp = splice_row(moi_set=["AR"], gene="GR", pos=3000)
+    inf = inframe_row(moi_set=["AR"], gene="GR", pos=4000)
+    up = uorf_row(moi_set=["AR"], gene="GR", pos=5000)
+    splice_excluded: dict[str, int] = {}
+    inframe_excluded: dict[str, int] = {}
+    uorf_excluded: dict[str, int] = {}
+    out, excluded = evaluate([lof, sp, inf, up, uorf_row(gene="GX", pos=6000, moi_set=[])], [], splice_excluded,
+                             inframe_excluded, uorf_excluded)  # fmt: skip
+    by_kind = {c["kind"]: c for c in out}
+    assert (by_kind["lof"]["pattern"], by_kind["lof"]["n_hits_in_gene"]) == ("carrier", 1)
+    assert (by_kind["splice"]["pattern"], by_kind["splice"]["n_hits_in_gene"]) == ("two_hits_phase_unknown", 2)
+    assert (by_kind["inframe"]["pattern"], by_kind["inframe"]["n_hits_in_gene"]) == ("two_hits_phase_unknown", 3)
+    assert (by_kind["uorf"]["pattern"], by_kind["uorf"]["n_hits_in_gene"]) == ("two_hits_phase_unknown", 4)
+    assert by_kind["uorf"]["tier"] == "look" and "uorf_carrier_only" not in by_kind["uorf"]["reasons"]
+    assert excluded == {} and splice_excluded == {} and inframe_excluded == {} and uorf_excluded == {"no_disease_gene": 1}
+    # the screen's P/LP allele is a second hit too; two uorf rows of one recessive gene see each other
+    with_screen, _ = evaluate([uorf_row(moi_set=["AR"], gene="GS")], [hit(gene="GS")])
+    assert with_screen[0]["pattern"] == "two_hits_phase_unknown" and "second_hit_is_clinvar_plp" in with_screen[0]["reasons"]
+    pair, _ = evaluate([uorf_row(moi_set=["AR"], gene="GQ", pos=10), uorf_row(moi_set=["AR"], gene="GQ", pos=20)], [])
+    assert [c["pattern"] for c in pair] == ["two_hits_phase_unknown"] * 2
+    # within a tier the uorf rows come last
+    same_tier, _ = evaluate([uorf_row(gene="G0", pos=5), inframe_row(gene="G1", pos=10), row(gene="G3", pos=30, hi_score=2)], [])
+    assert [(c["tier"], c["kind"]) for c in same_tier] == [("look", "lof"), ("look", "inframe"), ("look", "uorf")]
+
+
+def _utr_model(transcript_id: str, gene: str, gene_id: str, start: int, seq: str):
+    from genomemo import utr5
+
+    return utr5.Utr5(transcript_id, gene, gene_id, "chr1", "+", ((start, start + len(seq) - 1),), seq, "ATG",
+                     utr5._existing_oorf(seq, "ATG"))  # fmt: skip
+
+
+# GENEH (dominant, HI 3), UTR chr1:589-604 "ACCCTGGACCACGGCC": C>A at 592 makes ATG at index 3 (A at -3, G at +4: strong;
+# 13 bases to the CDS: out of frame); C>T at 600 makes ATG at index 10, but chr1:600 C>T is already the stop-gain (LoF)
+# row; a deletion at 604 runs past the UTR's last base. GENEA (recessive), UTR chr1:60-82
+# "TCCCTGCACCCTGGCCCCCCCCC": C>A at 63 makes an ATG with a weak Kozak (set aside), C>A at 70 one with a strong Kozak.
+UORF_CALLS = """
+    SELECT * FROM (VALUES
+      ('chr1', 592, 'C', 'A', 'snv', '0/1', 'het', 1::TINYINT, false, NULL::BIGINT, 50.0::FLOAT, 'PASS', 30, 99, 15, 15, 0.5::FLOAT, NULL, true, 'S1'),
+      ('chr1', 604, 'CC', 'C', 'del', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1'),
+      ('chr1', 63, 'C', 'A', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1'),
+      ('chr1', 70, 'C', 'A', 'snv', '0/1', 'het', 1::TINYINT, false, NULL, 50.0, 'PASS', 30, 99, 15, 15, 0.5, NULL, true, 'S1')
+    ) t(chrom, pos, ref, alt, vtype, gt, zygosity, dosage, phased, ps, qual, filter, dp, gq, ad_ref, ad_alt, vaf, vcf_id, in_callable, sample)
+"""  # fmt: skip
+
+
+def test_uorf_rows_on_a_synthetic_lake_leave_the_other_rows_as_they_were(lake, monkeypatch):
+    from genomemo import utr5
+
+    lk = lake / "lake"
+    con = duckdb.connect()
+    base = candidates.run_candidates("S1")  # no gene models in this lake: the class is not assessed
+    assert base["uorf"]["assessed"] is False and "transcripts" in base["uorf"]["reason"]
+    before = con.execute(f"SELECT * FROM read_parquet('{lk}/candidates/*/*.parquet') ORDER BY pos").fetchall()
+    assert all(r is None for r in con.execute(f"SELECT uorf_effect, uorf_kozak, uorf_distance FROM "
+                                              f"read_parquet('{lk}/candidates/*/*.parquet')").fetchall()[0])  # fmt: skip
+
+    _add_calls_and_csq(lk, UORF_CALLS, f"SELECT * FROM read_parquet('{lk}/csq_all/*.parquet') WHERE false")
+    models = [_utr_model("TH1", "GENEH", "ENSGH", 589, "ACCCTGGACCACGGCC"),
+              _utr_model("ENSTSYN1", "GENEA", "ENSGSYN1", 60, "TCCCTGCACCCTGGCCCCCCCCC")]
+    monkeypatch.setattr(utr5, "missing_inputs", lambda con: None)
+    monkeypatch.setattr(utr5, "load_models", lambda con, genes=None: models)
+    out = candidates.run_candidates("S1")
+
+    after = con.execute(f"SELECT * FROM read_parquet('{lk}/candidates/*/*.parquet') WHERE kind <> 'uorf' ORDER BY pos").fetchall()
+    for x, y in zip(before, after):
+        assert x == y, [(i, a, b) for i, (a, b) in enumerate(zip(x, y)) if a != b]
+    assert len(after) == len(before) and out["excluded"] == base["excluded"]
+    assert out["splice"] == base["splice"] and out["inframe"] == base["inframe"]
+    got = {r[0]: r[1:] for r in con.execute(f"""
+        SELECT pos, gene, tier, pattern, reasons, uorf_effect, uorf_kozak, uorf_distance, transcript_id
+        FROM read_parquet('{lk}/candidates/*/*.parquet') WHERE kind = 'uorf'""").fetchall()}  # fmt: skip
+    assert set(got) == {592, 70}  # 600 stays the stop-gain (LoF) row it was; 63 (weak Kozak) and 604 are not rows
+    assert got[592][:3] == ("GENEH", "look", "dominant") and got[592][4:] == ("uaug_oorf", "strong", 13, "TH1")
+    assert "lof_mechanism_established" in got[592][3]
+    # GENEA: the screen's P/LP het and the missense lead are second hits of the uorf row, never the other way round
+    assert got[70][:3] == ("GENEA", "look", "two_hits_phase_unknown") and "second_hit_is_clinvar_plp" in got[70][3]
+    assert got[70][4:] == ("uaug_oorf", "strong", 13, "ENSTSYN1")
+    up = out["uorf"]
+    assert (up["assessed"], up["max_tier"], up["kozak_read"]) == (True, "look", ["strong", "moderate"])
+    assert (up["n_transcripts"], up["utr_bases"], up["n_alleles"], up["n_rare"], up["n_rare_assessed"]) == (2, 39, 5, 5, 4)
+    assert up["rare_not_assessed"] == {"crosses_utr_boundary": 1} and up["rare_set_aside"] == {"kozak_weak": 1}
+    assert (up["n_rare_no_event"], up["n_rare_gathered"], up["n_gathered"], up["n_left_to_other_kind"]) == (0, 3, 3, 1)
+    assert up["excluded"] == {} and up["by_tier"] == {"lead": 0, "look": 2, "carrier": 0, "check": 0, "weak": 0}
+    meta = json.loads((lk / "_meta" / "candidates_S1.json").read_text())
+    assert meta["details"]["uorf"]["n_gathered"] == 3
+
+    from fastapi.testclient import TestClient
+
+    from genomemo import api, tools
+
+    rows = tools.call_tool("rare_candidates", {"sample": "S1"})["rows"]
+    assert {(r["gene"], r.get("uorf_effect")) for r in rows if r["kind"] == "uorf"} == {("GENEH", "uaug_oorf"),
+                                                                                       ("GENEA", "uaug_oorf")}
+    assert all("uorf_effect" not in r for r in rows if r["kind"] != "uorf")
+    web = TestClient(api.app, base_url="http://127.0.0.1:8765")
+    got_api = web.get("/api/samples/S1/candidates").json()
+    assert got_api["run"]["uorf"]["by_tier"]["look"] == 2
+    assert [r["kind"] for r in got_api["rows"] if r["tier"] == "look"][-2:] == ["uorf", "uorf"]
+
+
+def test_readers_cope_with_a_table_written_before_the_uorf_columns(lake):
+    """A `candidates` table and a run written before the kind existed: no uorf column, no `details.uorf`."""
+    from fastapi.testclient import TestClient
+
+    from genomemo import api, tools
+
+    lk = lake / "lake"
+    candidates.run_candidates("S1")
+    con = duckdb.connect()
+    part = next((lk / "candidates").glob("*/*.parquet"))
+    con.execute(f"COPY (SELECT * EXCLUDE (uorf_effect, uorf_kozak, uorf_distance) FROM read_parquet('{part}')) "
+                f"TO '{part}.new' (FORMAT parquet)")  # fmt: skip
+    part.with_name(part.name + ".new").replace(part)
+    meta_path = lk / "_meta" / "candidates_S1.json"
+    meta = json.loads(meta_path.read_text())
+    del meta["details"]["uorf"]
+    meta_path.write_text(json.dumps(meta))
+    out = tools.call_tool("rare_candidates", {"sample": "S1"})
+    assert out["run"]["uorf"]["assessed"] is False and len(out["rows"]) == 2
+    web = TestClient(api.app, base_url="http://127.0.0.1:8765")
+    got = web.get("/api/samples/S1/candidates").json()
+    assert got["available"] is True and "uorf_effect" not in got["rows"][0]
