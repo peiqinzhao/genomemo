@@ -191,6 +191,26 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                above 1%, or above 5% for a recessive pattern (founder alleles are real at a few
                percent); a dominant-gene P/LP above 1e-4 is demoted, not dismissed.
   ACMG SF      the gene's v3.3 reporting rule must be met by the genotype.
+  x-linked     a record whose mode is X-linked and nothing else is not "dominant": what one copy means follows how
+               many copies of the X chromosome there are. The pattern says which case it is: `x_linked_het` (one of
+               two copies: a woman), `hemizygous` (the sample's one copy: a man, however the caller wrote the
+               genotype) and `x_linked_hom` (every copy read carries it). Each brings its reason
+               (`X_LINKED_WHY`). GenCC records these conditions as plain "X-linked" (1,521 of its 1,580 X-linked
+               rows; 59 say recessive, none dominant), so the tables cannot say whether a woman with one copy is
+               usually a carrier only or affected herself: the reason and the report leave that open and name
+               who can settle it. The levels are untouched: all three take the rules of a dominant reading (act
+               needs two stars, no low-penetrance flag and a rare allele), as they did while they were called
+               "dominant", so a woman's one copy stays a health item here; the carrier screen reads the same row
+               as carrier status for its 16 X-linked genes (`carrier.py`). A gene with another mode beside the
+               X-linked one keeps its reading (AD and XL: dominant; AR and XL: dominant_or_recessive, or
+               biallelic when no copy is left). Measured on a made-up carrier of every ClinVar P/LP record with
+               a star on chrX outside the pseudo-autosomal regions (23,694 records in 259 genes; listed mild
+               alleles aside), read five ways (a woman's one copy, a woman's two, a man's one, a man's written
+               with two alleles, one copy with no sex registered; 118,470 readings): no level changes, and
+               116,605 patterns go from dominant to one of the three. As a woman's one copy, 23,321 records in
+               228 genes read x_linked_het (6,584 at act; DMD 2,134, COL4A5 1,502, GLA 1,173, PHEX 867 first);
+               83 stay dominant (AD beside XL), 236 dominant_or_recessive and 54 have no curated mode. No local
+               sample carries such an allele: synthetic rows, and that made-up carrier of public records.
   mild alleles a few pathogenic alleles are common, give a mild condition and do not affect everyone who has the
                genotype. An expert panel or a professional standard says so; ClinVar's low-penetrance label does
                not. They are listed in panels/mild_alleles.yaml (`mild.py`: GJB2 p.Val37Ile and p.Met34Thr, the
@@ -293,6 +313,14 @@ COMMON_AF_RECESSIVE = 0.05
 # A fully penetrant dominant condition cannot be frequent. Talos uses 5e-5 for ClinVar P/LP in
 # dominant genes; founder alleles in one population can exceed that, so this only demotes.
 DOMINANT_MAX_AF = 1e-4
+# An X-linked condition and nothing else (rule "x-linked" in the docstring): the pattern says how many copies of the
+# X carry the variant, and each brings its reason. The level rules are those of "dominant".
+X_LINKED_WHY = {
+    "x_linked_het": "X-linked condition, one of two copies: whether one copy affects a woman differs between "
+                    "conditions, and for many it is carrier status only",
+    "x_linked_hom": "X-linked condition, and both copies carry the variant",
+    "hemizygous": "X-linked condition, and there is one copy of the X chromosome here: no second copy to stand in",
+}
 MIN_AN_EAS = 2000
 RECESSIVE = {"AR"}
 DOMINANT_LIKE = {"AD", "SD", "XL", "MT"}
@@ -492,6 +520,10 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
             pattern = "biallelic" if two_copies else "dominant_or_recessive"
         elif moi == {"SD"}:
             pattern = "biallelic" if two_copies else "semidominant"
+        elif moi == {"XL"}:
+            # what one copy means follows how many copies of the X there are, which "dominant" does not say
+            pattern = ("x_linked_het" if row["zygosity"] in ("het", "het_alt") else
+                       "hemizygous" if copies == 1 or row["zygosity"] == "hemi" else "x_linked_hom")
         else:
             pattern = "dominant"
     elif row["conflicting_with_plp"]:
@@ -584,11 +616,14 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     elif pattern == "two_variants_phase_unknown":
         tier = "look"
         reasons.append("two P/LP variants in a recessive gene; whether they sit on different copies is not determined")
-    elif pattern == "dominant" or (pattern == "semidominant" and stated is not None):
+    elif pattern == "dominant" or pattern in X_LINKED_WHY or (pattern == "semidominant" and stated is not None):
         # semidominant by a panel's statement for this very variant: one copy has an effect, as in a dominant
-        # condition (a gene-level "semidominant" says nothing of this allele and stays at look, below)
+        # condition (a gene-level "semidominant" says nothing of this allele and stays at look, below).
+        # X-linked: the same level rules, whatever the number of copies (rule "x-linked")
         too_frequent = af is not None and af > DOMINANT_MAX_AF
         tier = "act" if row["stars"] >= 2 and not row["low_penetrance"] and not too_frequent else "look"
+        if pattern in X_LINKED_WHY:
+            reasons.append(X_LINKED_WHY[pattern])
         if pattern == "semidominant":
             reasons.append("semidominant condition: one copy gives a milder form, two copies the full condition")
         if row["low_penetrance"]:
@@ -596,7 +631,8 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         if row["stars"] < 2:
             reasons.append("single-submitter classification")
         if too_frequent:
-            reasons.append(f"population frequency {af:.3g} is high for a fully penetrant dominant condition")
+            kind = "X-linked" if pattern in X_LINKED_WHY else "dominant"
+            reasons.append(f"population frequency {af:.3g} is high for a fully penetrant {kind} condition")
     elif pattern == "dominant_or_recessive" and guarded:
         tier = "look"
         head = "one copy found" if guarded == "carrier" else "two variants on the same copy, so one affected copy"

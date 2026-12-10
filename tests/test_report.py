@@ -1224,6 +1224,33 @@ def test_leads_are_always_hints_and_at_most_three(con):
     assert "按计算机预测补充" in r["blind_spots"][-1]["text"]
 
 
+def test_an_x_linked_finding_is_not_worded_as_dominant(con):
+    """One copy in a woman: the item leaves open whether she is affected, and says what it means for children. A
+    man's only copy and a variant on every copy fit the conditions for the disease. None says "dominant"."""
+    xl = {"chrom": "chrX", "moi": "XL", "stars": 2, "tier": "act"}
+    _table(con, "findings", [finding(**xl, pattern="x_linked_het", gene="XA", pos=300),
+                             finding(**xl, pattern="hemizygous", zygosity="hemi", gene="XB", pos=400),
+                             finding(**xl, pattern="x_linked_hom", zygosity="hom", gene="XC", pos=500),
+                             finding(**{**xl, "stars": 1, "tier": "look"}, pattern="x_linked_het", gene="XD", pos=600,
+                                     reasons=["population frequency 0.002 is high for a fully penetrant X-linked condition"])])
+    _sources(con, [f"findings_{S}"])
+    items = {i["facts"]["gene"]: i for i in build_report(con, S)["health"]["items"]}
+    assert set(items) == {"XA", "XB", "XC", "XD"}
+    for i in items.values():
+        assert "显性" not in i["title"] + i["what"] and "X 连锁" in i["what"]
+    het = items["XA"]
+    assert het["title"] == "XA 基因（X 染色体）：两份拷贝中的一份带有致病变异"
+    assert "因病而异" in het["what"] and "携带者" in het["what"] and "同样会发病" in het["what"]
+    assert "1/2 的可能" in het["what"] and "儿子没有第二份可以替补" in het["what"]
+    assert "符合发病条件" not in het["what"]
+    assert items["XB"]["title"] == "XB 基因（X 染色体）：唯一的一份拷贝带有致病变异"
+    assert "符合发病条件" in items["XB"]["what"] and "不等于一定已经患病" in items["XB"]["what"]
+    assert items["XC"]["title"] == "XC 基因（X 染色体）：每一份拷贝都带有致病变异"
+    assert "符合发病条件" in items["XC"]["what"]
+    weak = items["XD"]["what"]
+    assert "目前的证据还不足以下结论" in weak and "只来自一个提交者" in weak and "X 连锁遗传病来说偏高" in weak
+
+
 def test_lead_tier_ranks_after_clinvar_items(con):
     _table(con, "findings", [finding(tier="act", pattern="dominant", moi="AD", stars=2, gene="G4", pos=300)])
     _table(con, "candidates", [cand(tier="lead", gene="GA")])

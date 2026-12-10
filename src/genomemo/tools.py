@@ -209,7 +209,10 @@ TABLE_NOTES = {
                 "recessive condition only, but one copy may not be harmless in this gene, so it is not read as "
                 "carrier status only (pattern dominant_or_recessive). moi_source expert_panel: the mode a ClinGen "
                 "expert panel states for this variant (panel, panel_disease; table panel_moi), read before the "
-                "record's conditions.",
+                "record's conditions. pattern x_linked_het (one of a woman's two copies) | hemizygous (a man's one "
+                "copy) | x_linked_hom (every copy): an X-linked condition, never worded as dominant. For "
+                "x_linked_het the data cannot say whether a woman with one copy is affected or a carrier only: say "
+                "that it differs between conditions, and that each child has a 1 in 2 chance of receiving that X.",
     "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called. call_from "
                  "vcf|reads|mito says where the call came from (reads: CYP2D6, HLA-A/B from another tool; mito: "
                  "MT-RNR1 read from the chrM calls; both inferred).",

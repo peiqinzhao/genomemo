@@ -40,6 +40,46 @@ def test_dominant_needs_two_stars_for_act():
     assert tier(moi_set=["AD"], stars=1) == ("look", "dominant")
 
 
+X = {"chrom": "chrX", "pos": 30_000_000, "moi_set": ["XL"]}
+
+
+def test_an_x_linked_reading_is_named_by_how_many_copies_carry_the_variant():
+    """X-linked is not "dominant": a woman with one copy may be a carrier only, a man has no second copy. The
+    pattern says which case it is; the level is the one the dominant rules give, as before."""
+    woman = _classify(row(**X, copies=2), 1)
+    assert (woman["tier"], woman["pattern"], woman["moi"]) == ("act", "x_linked_het", "XL")
+    assert woman["reasons"][0].startswith("X-linked condition, one of two copies")
+    man = _classify(row(**X, zygosity="hemi", gt="1", copies=1), 1)
+    assert (man["tier"], man["pattern"]) == ("act", "hemizygous")
+    assert man["reasons"][0].startswith("X-linked condition, and there is one copy of the X chromosome here")
+    both = _classify(row(**X, zygosity="hom", gt="1/1", copies=2), 1)
+    assert (both["tier"], both["pattern"]) == ("act", "x_linked_hom")
+    assert both["reasons"][0] == "X-linked condition, and both copies carry the variant"
+    # a caller that writes a man's chrX with two alleles: still his one copy
+    assert tier(**X, zygosity="hom", gt="1/1", copies=1) == ("act", "hemizygous")
+    # the sex is not registered: a heterozygous call has two copies to show; "1/1" may be a woman's two or a man's one
+    assert tier(**X, copies=None) == ("act", "x_linked_het")
+    assert tier(**X, zygosity="hom", gt="1/1", copies=None) == ("act", "x_linked_hom")
+    # the same level rules as a dominant reading
+    assert tier(**X, copies=2, stars=1) == ("look", "x_linked_het")
+    assert tier(**X, copies=2, low_penetrance=True) == ("look", "x_linked_het")
+    common = _classify(row(**X, copies=2, af_gnomad=0.002), 1)
+    assert (common["tier"], common["pattern"]) == ("look", "x_linked_het")
+    assert "population frequency 0.002 is high for a fully penetrant X-linked condition" in common["reasons"]
+    # a man's heterozygous call there is an artefact whatever the gene
+    assert tier(**X, copies=1) == ("check", "x_linked_het")
+
+
+def test_only_a_purely_x_linked_mode_takes_the_x_linked_patterns():
+    # a gene with a dominant condition beside the X-linked one: one copy has an effect either way
+    assert tier(**{**X, "moi_set": ["AD", "XL"]}, copies=2) == ("act", "dominant")
+    # with a recessive one beside it, the reading stays open for one copy and is the disease genotype for none left
+    assert tier(**{**X, "moi_set": ["AR", "XL"]}, copies=2) == ("look", "dominant_or_recessive")
+    assert tier(**{**X, "moi_set": ["AR", "XL"]}, zygosity="hemi", gt="1", copies=1) == ("act", "biallelic")
+    # the record's own condition decides before the gene
+    assert tier(**{**X, "moi_set": ["AD", "XL"]}, moi_condition=["XL"], copies=2) == ("act", "x_linked_het")
+
+
 def test_condition_level_inheritance_overrides_gene_level():
     assert tier(moi_set=["AD", "AR"], moi_condition=["AR"]) == ("carrier", "carrier")
 
@@ -866,8 +906,8 @@ def test_a_panel_stated_mode_comes_before_the_record_s_conditions_and_the_gene()
     # the other way round: a record that names a recessive condition only, which the panel classified as dominant
     f = _classify(row(**BOTH, moi_condition=["AR"], panel_calls=[said("AD")]), 1)
     assert (f["tier"], f["pattern"], f["moi"], f["moi_source"]) == ("act", "dominant", "AD", "expert_panel")
-    # X-linked follows its pattern as before
-    assert tier(moi_set=["XL"], zygosity="hemi", gt="1", copies=1, panel_calls=[said("XL")]) == ("act", "dominant")
+    # X-linked follows its own pattern, at the level it had
+    assert tier(moi_set=["XL"], zygosity="hemi", gt="1", copies=1, panel_calls=[said("XL")]) == ("act", "hemizygous")
     assert tier(**BOTH, zygosity="hom", panel_calls=[said("AR")]) == ("act", "biallelic")
 
 

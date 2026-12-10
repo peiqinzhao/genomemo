@@ -270,6 +270,19 @@ Run `uv run genomemo tables` for the live list. Core tables:
   check | weak; `pattern`, `moi`, `moi_source`, `reasons[]` say why. Rules live in the docstring
   of `screen.py`; change them there, with a test in `tests/test_screen.py`. chrM is left out: its
   disease variants are in `mito_variants`.
+  - X-linked readings (since 2026-12-10): a record whose mode is X-linked and nothing else is not "dominant". The
+    pattern says how many copies of the X carry the variant: `x_linked_het` (one of two copies: a woman),
+    `hemizygous` (a man's one copy, however the caller wrote the genotype), `x_linked_hom` (every copy). GenCC
+    records these conditions as plain "X-linked", so nothing says whether a woman with one copy is usually a
+    carrier only or affected herself: the reason, the report and the page leave that open, say who can settle it,
+    and say what it means for children (each child has a 1 in 2 chance of receiving that X; a son has no second
+    copy). Never "dominant", never "one copy can be enough", and never "only a carrier" for a woman's one copy.
+    - The levels did not change: all three take the level rules of a dominant reading, so a woman's one copy is
+      still a health item here, and the carrier screen reads the same row as carrier status for its 16 X-linked
+      genes. A gene with another mode beside the X-linked one keeps its reading.
+    - Measured on a made-up carrier of every ClinVar P/LP record with a star on chrX (23,694 records, read five
+      ways): no level changes, 116,605 of 118,470 patterns do. Numbers are in the docstring of `screen.py`: quote
+      them from there. No local sample carries such an allele: synthetic rows, and that made-up carrier.
   - Which GenCC rows give a record's mode (since 2026-12-10; `screen.MOI_CONDITION_SQL`): the rows classified
     Definitive, Strong or Moderate (the curated rows), and a row classified Supportive unless it contradicts them.
     Every Supportive row is Orphanet's, and it carries a disease's mode into each gene listed under it. Such a row

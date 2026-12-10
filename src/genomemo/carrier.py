@@ -255,7 +255,8 @@ EXON_PATTERNS = {"exon_deletion_seen", "exon_deletion_and_variant"}
 
 CARRIER_PATTERNS = {"carrier", "two_variants_in_cis", "over_alpha_plus_deletion"}
 AFFECTED_PATTERNS = {"biallelic", "two_variants_phase_unknown", "two_variants_in_trans", "over_alpha0_deletion",
-                     "dominant", "dominant_or_recessive", "semidominant"}  # fmt: skip
+                     "dominant", "dominant_or_recessive", "semidominant",
+                     "x_linked_het", "x_linked_hom", "hemizygous"}  # fmt: skip
 NOT_PLP_SIGS = {"risk", "protective", "drug_response"}
 LEAD_TIERS = ("lead", "look", "carrier")
 

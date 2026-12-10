@@ -776,6 +776,27 @@ def _panel_sentence(f: dict[str, Any]) -> str:
              f"This gene also has diseases inherited in other ways ({modes}), but {said}, which is {how_en}, {tail}.")
 
 
+def _not_enough_yet(f: dict[str, Any], stars: int, reasons: list[str], kind: str) -> str:
+    """Why a dominant or X-linked finding stays at the lower level: the sentence added to its item, or ""."""
+    why = []
+    if f.get("low_penetrance"):
+        why.append(T("ClinVar 标注它为低外显，多数携带者不会发病",
+                     "ClinVar marks it as low penetrance, and most carriers do not develop the disease"))
+    if stars < 2:
+        why.append(T("这个分类只来自一个提交者", "this classification comes from a single submitter"))
+    if any(r.startswith("population frequency") and kind in r for r in reasons):
+        why.append(T("它在人群中的频率对一种高外显的显性遗传病来说偏高",
+                     "its frequency in the population is high for a highly penetrant dominant disease")
+                   if kind == "dominant" else
+                   T("它在人群中的频率对一种带有者人人发病的 X 连锁遗传病来说偏高",
+                     "its frequency in the population is high for an X-linked disease that affects everyone who "
+                     "carries it"))
+    if not why:
+        return ""
+    why_text = _join(why, "；", "; ")
+    return T(f"目前的证据还不足以下结论：{why_text}。", f" The evidence so far is not enough for a conclusion: {why_text}.")
+
+
 def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
     gene_id = f.get("gene") or keep("未注明基因")  # the item's id, the same in both languages
     gene = f.get("gene") or T("未注明基因", "Gene not given")
@@ -915,6 +936,43 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
                  f"the disease. {not_sure}")
         if tier == "look":
             todo = T(*ACT_TODO)
+    elif pattern in ("x_linked_het", "x_linked_hom", "hemizygous"):
+        # An X-linked condition (screen.py, rule "x-linked"): the words follow how many copies carry the variant.
+        # GenCC records these conditions as plain "X-linked", so nothing here says whether a woman with one copy
+        # is usually affected: the sentence leaves it open and says who can settle it.
+        x_linked = T(f"{c_it}是 X 连锁遗传的：这个基因在 X 染色体上，女性有两份，男性只有一份。",
+                     f"{c_It} is X-linked: the gene is on the X chromosome, of which women have two copies and men one.")
+        if pattern == "x_linked_het":
+            title = T(f"{gene} 基因（X 染色体）：两份拷贝中的一份带有{sig}变异",
+                      f"{gene} (X chromosome): one of the two copies carries a {sig} variant")
+            what = T(f"你携带一份 {gene} 基因中被报告为[[pathogenic|{sig}]]的变异。{x_linked}"
+                     "带一份这类变异的女性受不受影响，因病而异：有的病女性通常只是[[carrier|携带者]]，没有症状或症状较轻；"
+                     "有的病女性同样会发病。这份数据分不清是哪一种，需要专业人员确认。"
+                     "它也和生育有关：每个孩子有 1/2 的可能得到带这个变异的那条 X 染色体，得到它的儿子没有第二份可以替补。",
+                     f"You carry one copy of a variant in {gene} reported as [[pathogenic|{sig}]]. {x_linked} Whether a "
+                     "woman with one copy of such a variant is affected differs between conditions: in some, women are "
+                     "usually only [[carrier|carriers]], with no symptoms or mild ones; in others, women develop the "
+                     "disease too. These data cannot tell which this is, and a specialist needs to confirm it. It also "
+                     "matters for children: each child has a 1 in 2 chance of receiving the X chromosome that carries "
+                     "this variant, and a son who receives it has no second copy to stand in.")
+        elif pattern == "hemizygous":
+            title = T(f"{gene} 基因（X 染色体）：唯一的一份拷贝带有{sig}变异",
+                      f"{gene} (X chromosome): the only copy carries a {sig} variant")
+            what = T(f"你在 {gene} 基因上只有一份拷贝，而它带有被报告为[[pathogenic|{sig}]]的变异。{x_linked}"
+                     f"男性没有第二份可以替补，所以这样的基因型符合发病条件。{not_sure}",
+                     f"You have only one copy of {gene}, and it carries a variant reported as [[pathogenic|{sig}]]. "
+                     f"{x_linked} A man has no second copy to stand in, so this genotype fits the conditions for the "
+                     f"disease. {not_sure}")
+        else:
+            title = T(f"{gene} 基因（X 染色体）：每一份拷贝都带有{sig}变异",
+                      f"{gene} (X chromosome): every copy carries a {sig} variant")
+            what = T(f"你在 {gene} 基因上没有读到不带这个变异的拷贝：被报告为[[pathogenic|{sig}]]的变异出现在每一份拷贝上。"
+                     f"{x_linked}没有正常的拷贝可以替补，所以这样的基因型符合发病条件。{not_sure}",
+                     f"No copy of {gene} without this variant was read: the variant reported as [[pathogenic|{sig}]] is "
+                     f"on every copy. {x_linked} There is no normal copy to stand in, so this genotype fits the "
+                     f"conditions for the disease. {not_sure}")
+        if tier == "look":
+            what += _not_enough_yet(f, stars, reasons, "X-linked")
     elif pattern == "dominant":
         title = T(f"{gene} 基因：一份{sig}变异（显性遗传）", f"{gene}: one copy of a {sig} variant (dominant)")
         what = T(f"你携带一份 {gene} 基因中被报告为[[pathogenic|{sig}]]的变异。{c_it}是[[dominant|显性遗传]]的，"
@@ -924,19 +982,7 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
                  "variants is usually not 100%, and whether, when and how severely the disease develops differs from "
                  "person to person.")
         if tier == "look":
-            why = []
-            if f.get("low_penetrance"):
-                why.append(T("ClinVar 标注它为低外显，多数携带者不会发病",
-                             "ClinVar marks it as low penetrance, and most carriers do not develop the disease"))
-            if stars < 2:
-                why.append(T("这个分类只来自一个提交者", "this classification comes from a single submitter"))
-            if any(r.startswith("population frequency") and "dominant" in r for r in reasons):
-                why.append(T("它在人群中的频率对一种高外显的显性遗传病来说偏高",
-                             "its frequency in the population is high for a highly penetrant dominant disease"))
-            if why:
-                why_text = _join(why, "；", "; ")
-                what += T(f"目前的证据还不足以下结论：{why_text}。",
-                          f" The evidence so far is not enough for a conclusion: {why_text}.")
+            what += _not_enough_yet(f, stars, reasons, "dominant")
     elif pattern == "dominant_or_recessive":
         modes = _and(_moi(m) for m in moi) or T("多种", "several")
         title = T(f"{gene} 基因：一份{sig}变异，含义取决于具体疾病",

@@ -180,6 +180,18 @@ export const PATTERN: Record<string, string> = {
     "半显性：一份拷贝可能表现为较轻的形式，两份拷贝为完整形式。",
     "Semidominant: one copy may show as a milder form, two copies as the full form.",
   ),
+  x_linked_het: t(
+    "X 连锁遗传的疾病，两份拷贝中的一份带有变异。带一份的女性受不受影响因病而异：有的病通常只是携带者，有的病同样会发病；儿子得到这一份时没有第二份可以替补。",
+    "An X-linked condition, with the variant on one of the two copies. Whether a woman with one copy is affected differs between conditions: in some she is usually only a carrier, in others she develops the disease too; a son who receives this copy has no second one to stand in.",
+  ),
+  x_linked_hom: t(
+    "X 连锁遗传的疾病，每一份拷贝都带有变异：没有正常的拷贝可以替补。",
+    "An X-linked condition, and every copy carries the variant: there is no normal copy to stand in.",
+  ),
+  hemizygous: t(
+    "X 连锁遗传的疾病，而这里只有一份 X 染色体（男性）：没有第二份可以替补。",
+    "An X-linked condition, and there is only one X chromosome here (a man): no second copy to stand in.",
+  ),
   unknown_inheritance: t(
     "该基因没有经过策展的遗传方式，因此无法判断一份拷贝意味着什么。",
     "This gene has no curated inheritance pattern, so it cannot be told what one copy means.",
@@ -758,6 +770,23 @@ export function reasonText(r: string): string {
     return t(
       `人群频率 ${fmtAf(m[1])} 对完全外显的显性疾病来说偏高`,
       `Population frequency ${fmtAf(m[1])} is high for a fully penetrant dominant condition`,
+    );
+  if ((m = r.match(/^population frequency (\S+) is high for a fully penetrant X-linked condition/)))
+    return t(
+      `人群频率 ${fmtAf(m[1])} 对完全外显的 X 连锁疾病来说偏高`,
+      `Population frequency ${fmtAf(m[1])} is high for a fully penetrant X-linked condition`,
+    );
+  if (r.startsWith("X-linked condition, one of two copies"))
+    return t(
+      "X 连锁遗传的疾病，两份拷贝中的一份带有变异：带一份的女性受不受影响因病而异，很多病只是携带者",
+      "An X-linked condition, with the variant on one of two copies: whether one copy affects a woman differs between conditions, and for many it is carrier status only",
+    );
+  if (r.startsWith("X-linked condition, and both copies carry the variant"))
+    return t("X 连锁遗传的疾病，两份拷贝都带有变异", "An X-linked condition, and both copies carry the variant");
+  if (r.startsWith("X-linked condition, and there is one copy of the X chromosome here"))
+    return t(
+      "X 连锁遗传的疾病，而这里只有一份 X 染色体：没有第二份可以替补",
+      "An X-linked condition, and there is only one copy of the X chromosome here: no second copy to stand in",
     );
   if ((m = r.match(/^inheritance as the expert panel states it for this variant: (.+)$/)))
     return t(
