@@ -458,6 +458,10 @@ export interface GeneReport {
   paralog?: string | null;
   paralog_cds_bp?: number | null;
   plp_in_paralog?: number | null;
+  /** A stretch of this gene that short reads often misread (the middle of RPGR's exon ORF15), when it has one. */
+  misread?: string | null;
+  misread_cds_bp?: number | null;
+  plp_in_misread?: number | null;
   n_variants_in_gene: number | null;
   variants: GeneVariant[];
   inheritance?: {

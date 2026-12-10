@@ -10,7 +10,7 @@ status values
   hom_ref           no record at the site and the site is callable: reference on both copies
   other_allele      a different variant overlaps the site; the queried ALT is not present
   unknown           no record and the site is not known to be callable: cannot tell (also every missing
-                    record inside PARALOG_REGIONS, see below)
+                    record inside PARALOG_REGIONS or MISREAD_REGIONS, see below)
 
 Copies. A man has one copy of chrX outside the pseudo-autosomal regions and one of chrY, so
 those sites are read at roughly half the depth and can never be heterozygous. With the
@@ -41,6 +41,20 @@ validation point 6: carriers of the 55-bp deletion c.1263del read as reference a
 and 11-15 and for CYP21A2 it follows from the same mechanism and their sequence identity to PMS2CL and
 CYP21A1P, not from a test here. GBA1 has its own caller (`genomemo reads gba1`, table `gba1`).
 
+Stretches that short reads misread. The middle of RPGR's last exon, ORF15 (MISREAD_REGIONS: c.2111 to c.3389 of
+the MANE Select transcript, 1,279 purine-rich, repetitive coding bases), holds about half of the gene's ClinVar
+P/LP records, and people without the disease differ there by in-frame changes of length. Short reads cover it at
+about 0.6 of the depth beside it, with 30 to 43% of the reads soft-clipped (41 public 30x genomes). Held against
+the long-read assemblies of 280 public people (HPRC release 2 and HGSVC3; the DRAGEN 4.2.7 VCF and gVCF of the
+same people), the passing records gave the assembled sequence of the exon in 149; of the 159 who carry a change of
+length, in 48. Every disagreement touched this stretch and none lay only in the rest of the exon; in 30 of the 280
+the change the VCF lacks lies on bases its gVCF calls confident reference. So here, as in PARALOG_REGIONS, a missing
+record is `unknown`, never `hom_ref`, a call carries a note (so `confident` is false), and no hint of reference is
+given. What was measured is one caller and in-frame changes: no public genome with reads carries a pathogenic
+frameshift in ORF15, so how well such a variant is called is not known. (Measured 2026-12-10; the assemblies were
+checked against each other in the 4 people both projects assembled, against 6 families and against the person's
+own reads; one assembled haplotype that is probably wrong stayed in the counts.)
+
 Reference as a hint. Between "callable" and "nothing known" lies a third case, read from the table
 `callable_weak` (`ingest.sample.ingest_callable_weak`): a base the regions leave out for the variant caller's low
 genotype quality alone, where the reads all the same show enough well-mapped depth and no allele that the VCF
@@ -49,7 +63,7 @@ variant 57 times (SNVs) and 330 times (indels) as often as callable ones (`inges
 likelier reference than not, and saying nothing would throw that away. So the result carries
 `reference_hint` ("low_gq") and a note, and a reader may word it as "probably reference, a hint only", never as a
 fact. It is set only when the whole REF span lies in callable and such bases together, never inside
-PARALOG_REGIONS or on chrM, and only for the few sites of a page or a command: a panel (`BULK_SITES` and more)
+PARALOG_REGIONS or MISREAD_REGIONS or on chrM, and only for the few sites of a page or a command: a panel (`BULK_SITES` and more)
 counts known genotypes and has no use for a hint.
 """
 
@@ -87,6 +101,21 @@ def paralog_region(chrom: str, pos: int, ref_len: int = 1) -> tuple[str, str] | 
     for start, end, gene, other in _PARALOG_BY_CHROM.get(chrom, ()):
         if pos <= end and pos + ref_len - 1 >= start:
             return gene, other
+    return None
+
+
+# (chrom, start, end, gene, what the stretch is), GRCh38, 1-based, closed: coding sequence where the variant caller's
+# records, and its confident reference, are often not the sequence the person has (measured: module docstring).
+MISREAD_REGIONS = (
+    ("chrX", 38_285_610, 38_286_888, "RPGR", "the repetitive middle of exon ORF15"),  # c.2111-c.3389, NM_001034853.2
+)
+
+
+def misread_region(chrom: str, pos: int, ref_len: int = 1) -> tuple[str, str] | None:
+    """(gene, what the stretch is) when the REF span of a site touches one of MISREAD_REGIONS."""
+    for c, start, end, gene, what in MISREAD_REGIONS:
+        if c == chrom and pos <= end and pos + ref_len - 1 >= start:
+            return gene, what
     return None
 
 
@@ -350,6 +379,7 @@ def _resolve(
                            if copies == 1 else
                            "both chromosomes lack this stretch by the read-based check (table hba)")
         paralog = paralog_region(r["chrom"], r["pos"], len(r["ref"]))
+        misread = misread_region(r["chrom"], r["pos"], len(r["ref"]))
         if r["zygosity"]:
             status = r["zygosity"]
             dosage = r["dosage"]
@@ -378,6 +408,9 @@ def _resolve(
             if paralog:
                 notes.append(f"in {paralog[0]} sequence nearly identical to {paralog[1]}: the call may rest on "
                              "reads of the other copy")
+            if misread:
+                notes.append(f"in {misread[1]} of {misread[0]}: short-read calls there often give another "
+                             "sequence than the person has")
         elif r["overlapping"]:
             status, dosage = "other_allele", 0
             notes.append(f"overlapping variant: {r['overlapping']}")
@@ -387,6 +420,10 @@ def _resolve(
             status, dosage = "unknown", None
             notes.append(f"no record, but {paralog[0]} is nearly identical to {paralog[1]} here: reads that carry "
                          "a variant can sit on the other copy, so a missing record is not reference")
+        elif r["in_callable"] and misread:
+            status, dosage = "unknown", None
+            notes.append(f"no record, but this is {misread[1]} of {misread[0]}, which short reads often misread: "
+                         "a missing record is not reference")
         elif r["in_callable"] and deleted is not None and copies == 0:
             status, dosage = "unknown", None
             notes.append("no record, and there is nothing to genotype")
@@ -394,7 +431,7 @@ def _resolve(
             status, dosage = "hom_ref", 0
         else:
             status, dosage = "unknown", None
-            if not paralog and not (deleted is not None and copies == 0):
+            if not paralog and not misread and not (deleted is not None and copies == 0):
                 hint = hints.get(r["idx"])
             notes.append(
                 WEAK_NOTE[hint]

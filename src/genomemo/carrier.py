@@ -26,7 +26,9 @@ status (one per gene)
                    unknown).
   unclear          something was seen that can be read neither as carrier nor as nothing: a P/LP call of low
                    quality (screen tier check), a P/LP call in sequence nearly identical to another copy that no
-                   module reads (SMN1 small variants, GBA1 exons 9-11 without `gba1`; any VCF call in CYP21A2), an
+                   module reads (SMN1 small variants, GBA1 exons 9-11 without `gba1`; any VCF call in CYP21A2), a
+                   P/LP call in a stretch that short reads misread (`genotype.MISREAD_REGIONS`: the middle of RPGR's
+                   exon ORF15; pattern misread_stretch_call), an
                    X-linked P/LP call with the sex not registered, a repeat allele that could not be sized, a deletion
                    of whole exons (pattern exon_deletion_seen; below, "exon copies"), or a CYP21A2 reading of the read
                    module (below, "CYP21A2"). If real, a deletion of one copy is how a carrier
@@ -89,7 +91,8 @@ Rules
                 of sites, and a VCF call there may rest on pseudogene reads. A row written before the module existed
                 has pattern no_caller: re-run `genomemo reads cyp21a2` and `genomemo carrier run`.
   coverage      per gene, on the canonical transcript: coding bases inside the callable regions
-                (`cds_callable_share`) and inside a `hard_to_map` stretch; ClinVar P/LP sites in the gene (all,
+                (`cds_callable_share`; coding bases of `genotype.MISREAD_REGIONS` never count as callable, as a
+                missing record there is unknown) and inside a `hard_to_map` stretch; ClinVar P/LP sites in the gene (all,
                 and >= 2 stars) and how many have a known genotype through `genotype_sites_from` (status other
                 than unknown: a call, or reference at a callable site). none_found needs callable data on the
                 gene's chromosome and cds_callable_share >= MIN_ASSESSABLE; coverage_level good when the coding
@@ -125,6 +128,25 @@ Rules
                 expansions (FMR1, FXN, AFF2 from `repeats` only), a near-identical
                 copy (`genotype.PARALOG_REGIONS`, `candidates.BLIND_SPOT_GENES`), hard-to-map coding sequence,
                 deep intronic and regulatory variants, variants ClinVar does not classify, rearrangements.
+                Two genes carry a sentence of their own with sourced numbers (GENE_NOT_SEEN), measured on
+                2026-12-10 before deciding against a caller for either:
+                  F8    the intron 22 and intron 1 inversions, about 45% and 2 to 5% of severe haemophilia A (Lakich
+                        1993, PMID 8275087; 167 and 10 of 374 severe Chinese cases, Feng 2021, PMID 33245802; 10 of
+                        209, Bagnall 2002, PMID 11756167). They arise between copies of a repeat of 9.5 kb and of
+                        1 kb: in 41 public 30x genomes no read pair spanned either, 80 to 100% of the reads on the
+                        longer repeat's copies had mapping quality 0, and the inversion changes no copy number. No
+                        published method reads them from ordinary short-read genomes, and none of 434 assembled X
+                        chromosomes of 290 public people carries one, so nothing could be validated. With the most
+                        common cause of the severe form out of sight, none_found is 仅是线索 for F8 whatever the
+                        coverage (MAIN_CAUSE_NOT_SEEN, reason main_cause_not_seen).
+                  RPGR  the exon ORF15, which holds most of the gene's disease-causing variants (71% in a UK cohort,
+                        Lin 2024, PMID 38219857; 29 of 41 Chinese families, Liu 2022, PMID 36276946; 66% of 80
+                        mutations, Sharon 2003, PMID 14564670). Its repetitive middle is `genotype.MISREAD_REGIONS`
+                        (numbers in the docstring of genotype.py): never reference, never callable here, and a P/LP
+                        call there is unclear. No caller: what matters are frameshifts, and no public genome with
+                        reads carries one in ORF15, so a method's sensitivity could not be measured. With the
+                        stretch taken off, at most 63% of the coding bases count as callable, so none_found is
+                        coverage_level partial and 仅是线索.
   confidence    carrier and see_findings take the report's level for the same evidence (a direct call with
                 ClinVar >= 2 stars is 确定; a read-module result 比较确定 at most). unclear is 仅是线索; none_found
                 is 比较确定 at most (good coverage or a module's called result), else 仅是线索; not_assessable
@@ -151,7 +173,13 @@ import yaml
 
 from . import config, db, i18n, staging
 from .config import ROOT, expected_copies, get_sample, sample_sex
-from .genotype import PARALOG_REGIONS, genotype_sites_from, paralog_region
+from .genotype import (
+    MISREAD_REGIONS,
+    PARALOG_REGIONS,
+    genotype_sites_from,
+    misread_region,
+    paralog_region,
+)
 from .queries import _rows, has_table
 
 PANEL_PATH = ROOT / "panels" / "carrier_screening.yaml"
@@ -196,6 +224,10 @@ NO_CALLER: dict[str, str] = {}
 # stays unclear whether or not the module ran (elsewhere the module's answer makes it a note).
 VCF_CALL_STAYS_UNCLEAR = {"CYP21A2"}
 GROUP = {"HBA1": "alpha_globin", "HBA2": "alpha_globin"}
+# A blind spot of one gene that is worded with its own numbers (NOT_SEEN; rules: module docstring).
+GENE_NOT_SEEN = {"F8": "f8_inversions", "RPGR": "rpgr_orf15"}
+# The most common cause of the gene's severe disease is out of sight: "nothing found" is a hint whatever the coverage.
+MAIN_CAUSE_NOT_SEEN = {"F8"}
 
 # Exon-level copy number (`genomemo reads exons`): the genes outside its scope (reads/exoncnv.NOT_READ).
 EXON_TABLE = "exon_copies"
@@ -232,6 +264,10 @@ NOT_SEEN = {
                            "from a source (panels/repeats.yaml)",
     "near_identical_copy": "part of the gene is nearly identical to another copy (pseudogene): short reads cannot "
                            "always tell them apart",
+    "f8_inversions": "F8: the intron 22 and intron 1 inversions, the two most common causes of severe haemophilia A, "
+                     "arise between copies of a repeat longer than a read pair and change no copy number: not seen",
+    "rpgr_orf15": "RPGR: most disease-causing variants lie in exon ORF15, whose repetitive middle short reads often "
+                  "misread: that stretch is never read as reference and counts as not assessed",
     "cyp21a2_limits": "CYP21A2 was read from the reads (copy number, and a list of known variants as leads): two intact "
                       "copies on one chromosome with none on the other, variants outside the list, and variants in the "
                       "last third of the gene, where no base tells it from the pseudogene, are not seen",
@@ -430,7 +466,11 @@ def coverage(con, sample: str, symbols: list[str]) -> dict[str, dict[str, Any]]:
     for s, p in per.items():
         cds_m = _merge(p["cds"])
         cds_bp = sum(e - b + 1 for b, e in cds_m)
-        cal = _overlap_bp(cds_m, _merge([tuple(x) for x in callable_iv.get(s, [])])) if has_callable else 0
+        cal_m = _merge([tuple(x) for x in callable_iv.get(s, [])])
+        cal = _overlap_bp(cds_m, cal_m) if has_callable else 0
+        for c, a, b, gene, _ in MISREAD_REGIONS:  # a missing record there is unknown: not callable for this purpose
+            if has_callable and gene == s and c == p["chrom"]:
+                cal -= _overlap_bp(_merge([(max(x, a), min(y, b)) for x, y in cds_m if x <= b and y >= a]), cal_m)
         hard_rows = hard_iv.get(s, [])
         hard = _overlap_bp(cds_m, _merge([(a, b) for a, b, _ in hard_rows]))
         kinds = sorted({k for a, b, k in hard_rows if _overlap_bp(cds_m, [(a, b)])})
@@ -527,6 +567,8 @@ def vcf_role(row: dict[str, Any], gene: Gene, sex: str | None, module_ran: bool)
         if module_ran and gene.symbol in MODULE_OF and gene.symbol not in VCF_CALL_STAYS_UNCLEAR:
             return "note", pattern_out, ["read_module_decides"]
         return "unclear", "near_identical_copy_call", [f"near_identical_copy:{near[1]}"]
+    if role in ("carrier", "affected") and misread_region(row["chrom"], row["pos"], len(row["ref"])):
+        return "unclear", "misread_stretch_call", ["misread_stretch"]
     return role, pattern_out, reasons
 
 
@@ -753,6 +795,9 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
             confidence = "hint"
     if gene.inheritance == "XL" and sex == "male" and status == "none_found":
         reasons.append("one_x_copy")
+    if status == "none_found" and gene.symbol in MAIN_CAUSE_NOT_SEEN:
+        reasons.append("main_cause_not_seen")
+        confidence = "hint"
 
     not_seen = []
     cn_module = gene.symbol in ("SMN1", "HBA1", "HBA2") and module_ran
@@ -773,6 +818,8 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
     near = gene.symbol in {g for *_, g, _ in PARALOG_REGIONS} or gene.symbol in _blind_spot_genes()
     if near:
         not_seen.append("near_identical_copy")
+    if gene.symbol in GENE_NOT_SEEN:
+        not_seen.append(GENE_NOT_SEEN[gene.symbol])
     if (cov.get("cds_hard_to_map_share") or 0) > 0:
         not_seen.append("hard_to_map")
     not_seen += ["deep_intronic", "unclassified", "rearrangements"]

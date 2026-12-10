@@ -924,7 +924,8 @@ GENE_VARIANT_KEYS = ["chrom", "pos", "ref", "alt", "vtype", "zygosity", "opposit
     What one sample's data says about a gene: the gene model (Ensembl 116 canonical transcript),
     how much of its coding sequence is callable (cds_callable_pct), how many ClinVar P/LP alleles
     are known in it and how many sit at callable positions (plp_known / plp_assessable; sequence nearly
-    identical to a pseudogene counts as not callable: paralog, paralog_cds_bp, plp_in_paralog), the
+    identical to a pseudogene counts as not callable: paralog, paralog_cds_bp, plp_in_paralog; so does a
+    stretch short reads misread, the middle of RPGR's exon ORF15: misread, misread_cds_bp, plp_in_misread), the
     variants the sample carries that change the protein or splicing or that ClinVar notes, the
     inheritance modes (GenCC) and the curated diseases.
     The variant list holds only carried alleles. A known P/LP allele that is not listed is
@@ -1510,6 +1511,11 @@ CARRIER_NOTES = [
      "duplication are notes (a duplication cannot be placed). A deletion needs MLPA or qPCR in a clinical laboratory. "
      "exon_status called with no event = no copy change seen in the exons read (most changes of 2+ exons are found, "
      "a single exon seldom), never 'no deletion'; no_call and not_run are not a negative."),
+    ("F8: the intron 22 and intron 1 inversions, the most common cause of severe haemophilia A, cannot be seen in "
+     "short reads, so none_found for F8 is a hint only (reason main_cause_not_seen) and says nothing about them. "
+     "RPGR: the repetitive middle of exon ORF15 (1,279 coding bases; the exon holds about two thirds of the gene's "
+     "pathogenic variants) is never read as reference and counts as not callable; a P/LP call inside it is unclear "
+     "(pattern misread_stretch_call). not_seen carries the sourced numbers; each needs its own clinical test."),
 ]
 CARRIER_ROW_KEYS = ["gene", "paper_symbol", "inheritance", "conditions", "status", "pattern", "basis", "confidence",
                     "reasons", "module", "module_status", "coverage_level", "cds_callable_share", "cds_hard_to_map_share",

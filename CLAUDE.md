@@ -53,6 +53,13 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
   CYP21A2): a read that carries the variant can sit on the pseudogene with a confident mapping quality, so there
   a missing record is `unknown`, never `hom_ref`, even inside the callable regions, and a call carries a note.
   Measured for GBA1 (carriers of c.1263del read as reference before this rule); argued, not tested, for the others.
+- A stretch that short reads misread (`genotype.MISREAD_REGIONS`: the repetitive middle of RPGR's exon ORF15,
+  chrX:38,285,610-38,286,888, 1,279 coding bases): a missing record there is `unknown`, never `hom_ref`, with no
+  `reference_hint`; a call carries a note, so it is not `confident`; gene coverage and the carrier screen count the
+  stretch as not callable. Measured on 280 public people with both chromosomes assembled (2026-12-10): the VCF gave
+  the assembled exon exactly in 149, and in 48 of the 159 who carry a change of length there; in 30 a change it
+  lacked lay on bases that a gVCF calls confident reference. One caller (DRAGEN 4.2.7), in-frame changes only: no
+  public genome with reads carries a pathogenic frameshift there. Numbers are in the docstring of `genotype.py`.
 - chrM has many copies per cell: a call is a share of reads (`vaf`), and the status follows it
   (`hom` from 95%, `het` below = heteroplasmy), whatever GT the caller wrote. What a chrM allele means
   (disease, drugs, heteroplasmy) is the `mito` module's; the screen and the leads leave chrM out.
@@ -642,7 +649,7 @@ Run `uv run genomemo tables` for the live list. Core tables:
     X-linked copy, a dominant reading): it is worded on the clinical pages and never re-worded here. `unclear` is
     something seen that is neither carrier nor nothing (a low-quality call, a call next to a near-identical copy, an
     X-linked call with no registered sex, a repeat allele that could not be sized, a deletion of whole exons, a
-    CYP21A2 carrier pattern read from the reads).
+    CYP21A2 carrier pattern read from the reads, a P/LP call in the stretch of RPGR that short reads misread).
   - `none_found` needs at least half the canonical coding bases callable and shows how many ClinVar P/LP sites could be
     assessed (`plp2_*` two stars and up, `plp_*` all). Word it "nothing found in what could be assessed", never "not a
     carrier", 比较确定 at most. No residual-risk number: the project holds no sourced detection rates.
@@ -667,6 +674,18 @@ Run `uv run genomemo tables` for the live list. Core tables:
   - Every row carries `exon_status` (called | low_confidence | no_call | not_run | not_read for the five genes
     outside the step), `exons_read`, `exons_total`, `exon_reasons`, `exon_events[]`. `none_found` then also means
     "no copy change seen in the exons read"; not_run and no_call are not a negative.
+  - F8 and RPGR (since 2026-12-10) each carry a sentence of their own in `not_seen`, with sourced numbers
+    (`carrier.GENE_NOT_SEEN`, wording in `carrier_plain.NOT_SEEN_ZH`). Both were measured before deciding against a
+    caller: no public genome with reads carries either kind of variant, so no method could be validated.
+    - F8: the intron 22 and intron 1 inversions (about 45% of families with severe haemophilia A, PMID 8275087; 167
+      and 10 of 374 Chinese patients with severe disease, PMID 33245802) arise between repeats of about 9.5 kb and
+      1 kb that no read pair spans, and change no copy number: short reads do not show them. `none_found` for F8 is
+      therefore 仅是线索 whatever the coverage (reason `main_cause_not_seen`), and the note says so.
+    - RPGR: the middle of exon ORF15 never counts as callable (`MISREAD_REGIONS`), which leaves at most 63% of the
+      coding bases, so `none_found` is coverage_level partial and 仅是线索. A P/LP call inside the stretch is
+      `unclear`, pattern `misread_stretch_call`. The `findings` screen is unchanged: there such a call reads as before.
+    - Confirmation: long-range PCR, inverse PCR or long reads for the F8 inversions; a dedicated ORF15 test for RPGR.
+      Numbers and sources are in the docstring of `carrier.py`: quote them from there.
   - FMR1 is `sensitive` once `repeats` ran: hidden on the page until the reader chooses, outside every count, withheld
     by the tool unless FMR1 is asked for by name (a status filter never lists it). The GBA1 Parkinson's statement is no
     part of this view.
@@ -1079,6 +1098,11 @@ copies are "no sign of carrier status", not "not a carrier", `αα/αα` covers 
 copy change seen in the exons read", never "no deletion", and a `cyp21a2` none_seen is "no sign of carrier status
 seen", its carrier pattern a lead and never "a carrier". PMS2 remains a blind spot, and so does CYP21A2 beyond its
 copy number and those leads.
+Two blind spots stay whatever files there are: the F8 intron 22 and intron 1 inversions (no read pair spans the
+repeats they arise between; "nothing found" for F8 says nothing about them), and the repetitive middle of RPGR's
+exon ORF15 (the exon holds about two thirds of that gene's pathogenic variants in patients; a missing record in its
+middle is `unknown`, `genotype.MISREAD_REGIONS`). Name the clinical test that answers each instead of reporting a
+negative.
 Phase is a blind spot of its own: whether two variants sit on the same copy is known only where the VCF phased
 them or, after `genomemo reads phase`, for SNVs less than 500 bases apart. Beyond that it takes the parents
 or long reads; say "unknown", never compound heterozygous and never "only a carrier".

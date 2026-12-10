@@ -354,6 +354,76 @@ def test_gene_coverage_counts_the_shared_stretch_as_not_assessable():
     assert nodata["cds_callable_pct"] is None and nodata["plp_in_paralog"] == 2
 
 
+# --- stretches that short reads misread (genotype.MISREAD_REGIONS)
+
+
+@pytest.fixture
+def orfcon(con):
+    """S1 with callable sequence over the end of RPGR, and one call in the middle of its exon ORF15."""
+    con.execute("INSERT INTO callable VALUES ('S1', 'chrX', 38280000, 38290000)")
+    con.execute("INSERT INTO calls VALUES ('S1', 'chrX', 38286200, 'T', 'C', '0/1', 'het', 1, false, 30, 99, 0.5, 'PASS')")
+    return con
+
+
+def test_no_record_in_the_middle_of_orf15_is_unknown_not_reference(orfcon):
+    r = one(orfcon, "S1", "chrX", 38286000, "A", "G")  # callable, no record
+    assert r["status"] == "unknown" and r["dosage"] is None and r["genotype"] is None and not r["confident"]
+    assert "RPGR" in r["notes"][0] and "ORF15" in r["notes"][0] and "not reference" in r["notes"][0]
+    assert r["in_callable"] is True  # the regions themselves are unchanged: only the reading of "no record" is
+
+
+def test_the_ends_of_orf15_and_the_rest_of_rpgr_are_still_reference(orfcon):
+    for pos in (38285560, 38285609, 38286889, 38287200, 38288000):  # ORF15 outside its middle; the exon before it
+        assert one(orfcon, "S1", "chrX", pos, "A", "G")["status"] == "hom_ref", pos
+    for pos in (38285610, 38286888):  # the first and the last base of the stretch
+        assert one(orfcon, "S1", "chrX", pos, "A", "G")["status"] == "unknown", pos
+
+
+def test_a_call_in_the_middle_of_orf15_is_kept_with_a_note(orfcon):
+    r = one(orfcon, "S1", "chrX", 38286200, "T", "C")
+    assert r["status"] == "het" and not r["confident"]
+    assert any("often give another sequence" in n for n in r["notes"])
+
+
+def test_a_deletion_that_reaches_into_the_middle_of_orf15_is_masked_too(orfcon):
+    assert one(orfcon, "S1", "chrX", 38285605, "ACGTACGTAC", "A")["status"] == "unknown"  # REF span ends inside it
+    assert one(orfcon, "S1", "chrX", 38285600, "ACGTACGTAC", "A")["status"] == "hom_ref"  # ends on the base before it
+
+
+def test_a_bulk_lookup_reads_the_middle_of_orf15_the_same_way(orfcon, monkeypatch):
+    from genomemo import genotype
+
+    monkeypatch.setattr(genotype, "BULK_SITES", 1)  # the as-of join a panel or the carrier screen goes through
+    sites = [Site("chrX", 38286000, "A", "G"), Site("chrX", 38287200, "A", "G"), Site("chrX", 38286200, "T", "C")]
+    assert [r["status"] for r in genotype_sites(orfcon, "S1", sites)] == ["unknown", "hom_ref", "het"]
+
+
+def test_gene_coverage_counts_the_middle_of_orf15_as_not_assessable():
+    from genomemo.genotype import MISREAD_REGIONS
+    from genomemo.queries import gene_coverage
+
+    ((chrom, start, end, gene, what),) = MISREAD_REGIONS
+    assert (chrom, gene, end - start + 1) == ("chrX", "RPGR", 1279) and "ORF15" in what
+    c = duckdb.connect()
+    c.execute("CREATE TABLE callable (sample VARCHAR, chrom VARCHAR, start_pos INTEGER, end_pos INTEGER)")
+    c.execute("INSERT INTO callable VALUES ('S1', 'chrX', 38285000, 38286500), ('S1', 'chrX', 38287000, 38289000)")
+    c.execute("CREATE TABLE cds (transcript_id VARCHAR, chrom VARCHAR, start_pos INTEGER, end_pos INTEGER)")
+    c.execute("""INSERT INTO cds VALUES ('T1', 'chrX', 38285540, 38287245),   -- ORF15: 1,706 coding bases
+                                        ('T1', 'chrX', 38287861, 38288041)   -- the exon before it: 181""")
+    c.execute("CREATE TABLE clinvar (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, is_plp BOOLEAN, genes VARCHAR[])")
+    c.execute("""INSERT INTO clinvar VALUES ('chrX', 38286000, 'A', 'G', true, ['RPGR']),          -- in the stretch
+                                            ('chrX', 38285605, 'ACGTACGTAC', 'A', true, ['RPGR']),  -- reaches into it
+                                            ('chrX', 38285560, 'C', 'T', true, ['RPGR']),          -- ORF15, outside it
+                                            ('chrX', 38286950, 'C', 'T', true, ['RPGR']),          -- ORF15, not callable
+                                            ('chrX', 38288000, 'C', 'T', true, ['RPGR'])""")
+    r = gene_coverage(c, {"symbol": "RPGR", "canonical_transcript": "T1"}, "S1")
+    assert r["paralog"] is None and r["paralog_cds_bp"] == 0
+    assert "ORF15" in r["misread"] and r["misread_cds_bp"] == 1279 and r["plp_in_misread"] == 2
+    # callable coding bases: 38285540-38286500 (961) + 38287000-38287245 (246) + 181, less 38285610-38286500 (891)
+    assert r["cds_bp"] == 1887 and r["cds_callable_pct"] == round(100 * (961 + 246 + 181 - 891) / 1887, 2)
+    assert r["plp_known"] == 5 and r["plp_assessable"] == 2
+
+
 def test_the_two_callable_lookups_agree(monkeypatch):
     """The as-of form used for panels must give what the plain join gives, also where intervals overlap, repeat,
     share a start, nest, touch, or lie on another chromosome or in another sample."""
@@ -458,6 +528,14 @@ def test_a_record_on_a_weak_base_is_read_as_before(weakcon):
 def test_no_hint_where_a_pseudogene_can_hide_the_variant(weakcon):
     r = one(weakcon, "S1", "chr1", 155235252, "A", "G")  # weak base inside GBA1 exons 9-11
     assert r["status"] == "unknown" and r["reference_hint"] is None
+
+
+def test_no_hint_in_a_stretch_that_short_reads_misread(weakcon):
+    weakcon.execute("INSERT INTO callable_weak VALUES ('S1', 'chrX', 38286000, 38286100, 'low_gq')")
+    r = one(weakcon, "S1", "chrX", 38286050, "A", "G")  # weak base in the middle of RPGR's exon ORF15
+    assert r["status"] == "unknown" and r["reference_hint"] is None
+    weakcon.execute("INSERT INTO callable_weak VALUES ('S1', 'chrX', 38287100, 38287100, 'low_gq')")
+    assert one(weakcon, "S1", "chrX", 38287100, "A", "G")["reference_hint"] == "low_gq"  # the same exon, outside it
 
 
 def test_a_panel_gets_no_hints_unless_it_asks(weakcon, monkeypatch):

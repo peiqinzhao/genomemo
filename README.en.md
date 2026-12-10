@@ -40,12 +40,15 @@ not any user's genome.*
   is "cannot tell". Every result in this project keeps the two apart, and "cannot tell" is never written as "normal".
 - **Some things it cannot see**: large deletions and duplications (the structural-variant files a sequencing company
   provides can be imported and read for leads worth a look, but short reads find only about half of the real events),
-  the exact length of a very long repeat expansion, and genes with a near-identical copy (such as PMS2).
+  the exact length of a very long repeat expansion, genes with a near-identical copy (such as PMS2), the two
+  inversions of F8 (the most common cause of severe haemophilia A), and variants in the middle of RPGR's exon ORF15
+  (a long repetitive stretch that short reads often misread).
   With a variant list (VCF) only and no raw reads (CRAM), it also cannot see CYP2D6 and HLA types, SMN1 copy number,
   the alpha-thalassaemia deletions, the GBA1 variants hidden by its pseudogene, the copy number of CYP21A2,
   whole-gene deletions of CYP2A6 and three other genes, or repeat expansions such as Huntington's disease and
   fragile X. Nothing found in these places does not mean nothing is wrong: in the stretches of GBA1, PMS2 and
-  CYP21A2 that are almost identical to a pseudogene, a missing record is always read as "cannot tell". Even with the
+  CYP21A2 that are almost identical to a pseudogene, and in that stretch of RPGR, a missing record is always read as
+  "cannot tell". Even with the
   reads, CYP21A2 gives only a copy number and leads to carrier status. See the [roadmap](ROADMAP.md) (in Chinese).
 - **Risk is a statement about a population, not a prediction about you.** Carrying a variant, or sitting at some
   percentile, mostly does not mean you will get the disease.

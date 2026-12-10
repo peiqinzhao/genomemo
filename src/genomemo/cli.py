@@ -294,6 +294,10 @@ def gene(
     if first.get("paralog"):
         print(f"# {first['paralog_cds_bp']} coding bases and {first['plp_in_paralog']} ClinVar P/LP alleles lie in sequence "
               f"nearly identical to {first['paralog']}: no record there is unknown, not reference (counted as not callable).")
+    if first.get("misread"):
+        print(f"# {first['misread_cds_bp']} coding bases and {first['plp_in_misread']} ClinVar P/LP alleles lie in "
+              f"{first['misread']}, which short reads often misread: no record there is unknown, not reference "
+              "(counted as not callable).")
     var_cols = ["pos", "ref", "alt", "zygosity", "consequence", "impact", "aa_change", "rsid", "clinvar_sig",
                 "clinvar_stars", "clinvar_conditions", "gq", "in_callable"]  # fmt: skip
     for s in report["samples"]:

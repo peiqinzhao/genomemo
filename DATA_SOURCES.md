@@ -129,12 +129,21 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
   清单由 ACMG 决定，从 ClinGen 的 Secondary Findings 页面链接的表格读取。它是给**临床实验室**报告次要发现用的清单，
   这个项目借用它不代表 ACMG 认可用它做自我筛查。
 - **ACMG 携带者筛查清单**：Gregg AR et al., Genet Med 2021;23(10):1793-1806（doi:10.1038/s41436-021-01203-z，PMID 34285390），勘误 PMID 34453133。取第 3 级（Tier 3）的表 1 到表 6。
+  它是给美国的临床服务提供者用的实践资源；这个项目借用它的基因清单，不代表 ACMG 认可用它做自我筛查。
 - **罕见变异线索里「编码序列之前的起始信号」一类的定义**：Whiffin N et al., Nat Commun 2020;11:2523
   （doi:10.1038/s41467-019-10717-9，PMID 32461616，PMC7253449）。定义读自论文的方法部分和作者公开的 VEP 注释插件的源码
   （一个 Perl 模块）；这里的分类程序 `src/genomemo/utr5.py` 是按这些定义另写的 Python，仓库里没有插件的代码和论文的数据表。
   测试里的 16 个已发表的致病例子取自论文的补充表 1、2 和正文，坐标换算到了 GRCh38。题录核对过 PubMed；全文和补充表是在做
   测量时读的，取下来的文件只留在 `data/`。
-  它是给美国的临床服务提供者用的实践资源；这个项目借用它的基因清单，不代表 ACMG 认可用它做自我筛查。
+- **携带者筛查里 F8 和 RPGR 两处盲区的数字**（2026-12-10 测量；卡片上的句子在 `src/genomemo/carrier_plain.py`）：
+  - F8 倒位占多大比例：Lakich D et al., Nat Genet 1993;5(3):236-241（PMID 8275087）；Feng Y et al., Haemophilia
+    2021;27(1):e88-e92（PMID 33245802，PMC7898705）。模块说明里另引 Bagnall RD et al., Blood 2002;99(1):168-174（PMID 11756167）。
+  - RPGR 的致病变异有多少在 ORF15：Lin S et al., Ophthalmol Retina 2024;8(7):699-709（PMID 38219857）；Liu X et al.,
+    Front Genet 2022;13:999695（PMID 36276946）；Sharon D et al., Am J Hum Genet 2003;73(5):1131-1146（PMID 14564670）。
+    用长读长重查的研究：Fabard M et al., Hum Genet 2026;145(1):20（PMID 41686256）。
+  - 读了多少：Feng 2021 读的是 PubMed Central 的全文，表里的例数逐个核对过；其余只核对了 PubMed 的题录和摘要里的数字。
+  - 测量用的公开数据：HPRC 第 2 版和 HGSVC3 的组装序列（使用条款见下面 CYP21A2 一条），以及 1000 Genomes 的 DRAGEN
+    再分析里这两个基因区段的读段和变异记录。取下来的文件只留在 `data/`，仓库里只有汇总数字，没有任何一个样本的结果。
 - **PharmCAT**：软件为 MPL-2.0，引用它 README 里列出的论文。PharmCAT 自己的声明：
   "PharmCAT is a research tool and that they are using PharmCAT at their own risk."
 - **PGS Catalog**：Lambert et al., Nat Genet 2021;53:420 和 2024（doi:10.1038/s41588-024-01937-x），以及每个评分自己的论文。

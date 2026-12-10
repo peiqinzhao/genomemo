@@ -426,6 +426,61 @@ def test_cyp21a2_cannot_tell_and_no_call_are_no_verdict():
     assert "genomemo reads cyp21a2" in _note(old)
 
 
+def test_f8_and_rpgr_say_what_this_data_cannot_see_with_their_own_sentence():
+    from genomemo import carrier_plain as cp
+    from genomemo.i18n import use_lang
+
+    f8_row = classify(g("F8", "XL"))
+    assert "f8_inversions" in f8_row["not_seen"]
+    # the most common cause of the severe form is out of sight: nothing found is a hint, however good the coverage
+    assert (f8_row["status"], f8_row["coverage_level"], f8_row["confidence"]) == ("none_found", "good", "hint")
+    assert "main_cause_not_seen" in f8_row["reasons"] and "倒位" in _note(f8_row) and "线索" in _note(f8_row)
+    assert classify(g("GENEX", "XL"))["confidence"] == "fairly"
+    assert "rpgr_orf15" in classify(g("RPGR", "XL"))["not_seen"]
+    other = classify(g("GENEX", "XL"))["not_seen"]
+    assert "f8_inversions" not in other and "rpgr_orf15" not in other
+    for lang, nothing, record in (("zh", "没有发现", "没有记录"), ("en", "nothing found", "no record")):
+        with use_lang(lang):
+            f8, rpgr = cp._not_seen("f8_inversions"), cp._not_seen("rpgr_orf15")
+        # a negative says nothing about the inversions, and the stretch is never read as reference
+        assert nothing in f8 and "PMID 8275087" in f8 and "PMID 33245802" in f8 and "167" in f8
+        assert record in rpgr and "ORF15" in rpgr and "PMID 38219857" in rpgr and "1,279" in rpgr
+
+
+def test_a_call_in_the_middle_of_orf15_is_unclear_and_the_rest_of_the_exon_reads_as_usual():
+    rpgr = g("RPGR", "XL")
+    inside = classify(rpgr, findings=[f(gene="RPGR", chrom="chrX", pos=38_286_000)])
+    assert (inside["status"], inside["pattern"], inside["confidence"]) == ("unclear", "misread_stretch_call", "hint")
+    assert "misread_stretch" in inside["reasons"]
+    man = classify(rpgr, sex="male", findings=[f(gene="RPGR", chrom="chrX", pos=38_286_000, zygosity="hemi")])
+    assert (man["status"], man["pattern"]) == ("unclear", "misread_stretch_call")
+    outside = classify(rpgr, findings=[f(gene="RPGR", chrom="chrX", pos=38_287_200)])  # ORF15, beside the stretch
+    assert (outside["status"], outside["pattern"]) == ("carrier", "x_linked_carrier")
+    assert "专门检测 ORF15" in _note(inside) and "不一样" in _note(inside)
+
+
+def test_coverage_never_counts_the_middle_of_orf15_as_callable():
+    con = duckdb.connect()
+    con.execute("CREATE TABLE genes AS SELECT 'RPGR' AS symbol, 'chrX' AS chrom, 'T1' AS canonical_transcript")
+    con.execute("""CREATE TABLE cds AS SELECT * FROM (VALUES ('T1', 'chrX', 38285540, 38287245),
+                   ('T1', 'chrX', 38287861, 38288041)) t(transcript_id, chrom, start_pos, end_pos)""")
+    con.execute("""CREATE TABLE callable AS SELECT * FROM (VALUES ('S1', 'chrX', 38280000, 38286500),
+                   ('S1', 'chrX', 38287000, 38290000), ('S2', 'chr1', 1, 1000)) t(sample, chrom, start_pos, end_pos)""")
+    con.execute("""CREATE TABLE clinvar AS SELECT * FROM (VALUES ('RPGR', 'chrX', 38286000, 'A', 'G', true, 2),
+                   ('RPGR', 'chrX', 38285560, 'A', 'G', true, 2), ('RPGR', 'chrX', 38288000, 'A', 'G', true, 1))
+                   t(gene, chrom, pos, ref, alt, is_plp, stars)""")
+    con.execute("""CREATE TABLE calls (sample VARCHAR, chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, gt VARCHAR,
+                   zygosity VARCHAR, dosage TINYINT, phased BOOLEAN, dp INTEGER, gq INTEGER, vaf FLOAT, filter VARCHAR)""")
+    cov = carrier.coverage(con, "S1", ["RPGR"])["RPGR"]
+    # coding bases 1,706 + 181; callable 961 + 246 + 181, less the 891 callable bases of the stretch
+    assert cov["cds_bp"] == 1887 and cov["cds_callable_bp"] == 961 + 246 + 181 - 891
+    assert cov["cds_callable_share"] == round(497 / 1887, 4)
+    assert (cov["plp_sites"], cov["plp_sites_assessable"]) == (3, 2)  # the site in the stretch is unknown
+    assert (cov["plp2_sites"], cov["plp2_sites_assessable"]) == (2, 1)
+    nothing = carrier.coverage(con, "S2", ["RPGR"])["RPGR"]  # no callable data on chrX: nothing to take off
+    assert nothing["cds_callable_bp"] == 0 and not nothing["chrom_has_callable"]
+
+
 def test_dmd_says_what_the_small_variant_data_cannot_see_and_what_the_sv_files_add():
     plain = classify(g("DMD", "XL"), sex="female")
     assert "exon_cnv_dmd" in plain["not_seen"] and "copy_number" in plain["not_seen"]
@@ -960,6 +1015,7 @@ def test_every_gene_note_and_sentence_in_english_has_no_chinese():
     statuses = ["carrier", "see_findings", "unclear", "none_found", "not_assessable"]
     patterns = ["x_linked_carrier", "carrier", "hemizygous", "two_variants_phase_unknown", "dominant_or_recessive",
                 "dominant", "repeat_and_small_variant", "biallelic", "low_quality_call", "near_identical_copy_call",
+                "misread_stretch_call",
                 "sex_unknown", "unsized_allele", "other", "smn1_two_or_more", "no_deletion_found", "gba1_none_found",
                 "no_expansion_seen", "intermediate_allele", "nothing_found", "module_not_run", "module_no_call",
                 "no_caller", "no_callable", "no_data_on_chromosome", "low_coverage", "screen_not_run",
@@ -972,7 +1028,8 @@ def test_every_gene_note_and_sentence_in_english_has_no_chinese():
                           {"role": "note", "source": "findings", "ref": "r2", "pattern": "review"}]}
             for st, pat, basis, level, reasons in itertools.product(
                 statuses, patterns, [None, "smn", "findings", "repeats"], [None, "good", "partial"],
-                [[], ["small_variants_not_assessed"], ["sex_unknown"], ["near_identical_copy:GENEB"]])]  # fmt: skip
+                [[], ["small_variants_not_assessed"], ["sex_unknown"], ["near_identical_copy:GENEB"],
+                 ["main_cause_not_seen"]])]  # fmt: skip
     pf = [None, {}, {"value": "U"}, {"value": "0.119837", "kind": "max_gnomad"}, {"value": "1/32", "kind": "published",
           "population": "AJ"}, {"value": "1/32", "kind": "published", "population": "SEA and others"}]  # fmt: skip
     counted = [{"gene": f"G{i}", "status": s, "sensitive": i in (3, 8)} for i, s in enumerate(statuses * 2)]

@@ -226,6 +226,25 @@ function GeneBody({ r }: { r: GeneReport }) {
                 : ""}
           </p>
         ) : null}
+        {r.misread ? (
+          <p className="callout callout-unknown">
+            <Icon name="unknown" />{" "}
+            {t(
+              <>
+                这个基因的 ORF15 外显子中段是很长的重复序列（编码区 {fmt.int(r.misread_cds_bp ?? 0)} bp，ClinVar 已知的致病/可能致病变异{" "}
+                {fmt.int(r.plp_in_misread ?? 0)} 个），短读长测序在这里经常读错：变异列表给出的序列常常和本人实际的不一样。所以这一段里“没有记录”一律算无法评估，已计入上面的“不可评估”；这一段里读到的变异也要由临床实验室专门检测
+                ORF15 才能确定。
+              </>,
+              <>
+                The middle of this gene's exon ORF15 is a long repetitive stretch ({fmt.int(r.misread_cds_bp ?? 0)} bp of coding region,{" "}
+                {fmt.int(r.plp_in_misread ?? 0)} pathogenic/likely pathogenic {r.plp_in_misread === 1 ? "variant" : "variants"} known to ClinVar)
+                that short-read sequencing often misreads: the variant list often gives another sequence than the person really has. So
+                in this stretch “no record” always counts as could not be assessed, and is already included in “Could not be assessed”
+                above; a variant read in this stretch also needs a dedicated ORF15 test in a clinical laboratory to be sure.
+              </>,
+            )}
+          </p>
+        ) : null}
       </Section>
 
       <Section

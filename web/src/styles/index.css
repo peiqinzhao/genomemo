@@ -5528,6 +5528,12 @@ a.gene-sym:hover {
   min-width: 96px;
 }
 
+/* The label of a hidden row ("Assessed, hidden by default" in English) may wrap: on one line it widened the
+   result column until the notes, the last column, ran out of view at 1280 px. */
+.carrier-genes .carrier-hidden .pill {
+  white-space: normal;
+}
+
 .carrier-genes td:nth-child(2) {
   min-width: 200px;
 }

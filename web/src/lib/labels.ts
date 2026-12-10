@@ -2098,6 +2098,7 @@ export const CARRIER_PATTERN: Record<string, string> = {
   repeat_and_small_variant: t("重复变长加一个致病小变异", "A repeat expansion plus a disease-causing small variant"),
   low_quality_call: t("检测质量不足", "Call quality not sufficient"),
   near_identical_copy_call: t("落在与假基因几乎相同的一段", "In a stretch nearly identical to a pseudogene"),
+  misread_stretch_call: t("落在短读长经常读错的一段", "In a stretch short reads often misread"),
   sex_unknown: t("没有登记性别", "No sex registered"),
   unsized_allele: t("重复长度量不准", "Repeat length could not be measured accurately"),
   nothing_found: t("没有发现", "Nothing found"),

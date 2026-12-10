@@ -95,6 +95,36 @@ NOT_SEEN_ZH = {
     "near_identical_copy": ("基因的一部分与另一个几乎相同的拷贝（[[pseudogene|假基因]]）很像，短读长测序不一定分得开",
                             ("Part of the gene closely resembles another, almost identical copy (a [[pseudogene|pseudogene]]), "
                             "and short-read sequencing cannot always tell them apart")),
+    "f8_inversions": (("F8 最常见的两种致病变异在这里看不到：22 号内含子倒位和 1 号内含子倒位。重型血友病 A 的家系里约 45% 是前一种"
+                       "（PMID 8275087；中国 374 例重型患者里 167 例，44.7%，PMID 33245802），后一种在同一批 374 例里有 10 例（2.7%）；"
+                       "中型和轻型里少见（同一研究：72 例中型里 3 例，32 例轻型里 0 例）。两种倒位都发生在几乎相同的重复序列之间"
+                       "（约 9.5 kb 和 1 kb），一对读段跨不过去，也不改变拷贝数，所以短读长测序看不到；这里的“没有发现”对它们什么也没有说。"
+                       "家里有血友病 A 患者的女性，可以在临床实验室专门检测这两种倒位（长片段 PCR、反向 PCR 或长读长测序）"),
+                      ("The two most common disease-causing changes in F8 cannot be seen here: the intron 22 inversion and "
+                       "the intron 1 inversion. About 45% of families with severe haemophilia A have the first (PMID "
+                       "8275087; 167 of 374 Chinese patients with severe disease, 44.7%, PMID 33245802), and 10 of the "
+                       "same 374 (2.7%) had the second; both are rare in moderate and mild disease (same study: 3 of 72 "
+                       "moderate cases, 0 of 32 mild cases). Both inversions arise between copies of an almost identical "
+                       "repeat (about 9.5 kb and 1 kb) that a pair of reads cannot span, and they change no copy number, "
+                       "so short-read sequencing does not show them; \"nothing found\" here says nothing about them. A "
+                       "woman with a relative who has haemophilia A can be tested for both inversions in a clinical "
+                       "laboratory (long-range PCR, inverse PCR or long-read sequencing)")),
+    "rpgr_orf15": (("RPGR 的致病变异多数在最后一个外显子 ORF15 里：英国一个大型队列里是 71%（PMID 38219857），中国 41 个家系里有 29 个"
+                    "（PMID 36276946），另一项研究的 80 个变异里是 66%（PMID 14564670）。这个外显子的中段是很长的重复序列，短读长测序经常读错："
+                    "在 280 位有长读长组装可以对照的公开样本里，变异列表与组装完全一致的是 149 位；其中 159 位在这个外显子里带有长度变化，"
+                    "一致的只有 48 位。所以这一段（1,279 个编码碱基）一律算没有评估，“没有记录”不等于没有变异。"
+                    "一项研究用长读长测序重查了 194 位第一轮基因检测阴性的视网膜病变患者，在 27 位里找到了 ORF15 的致病变异（PMID 41686256）。"
+                    "家里有 X 连锁视网膜色素变性患者的人，应当请临床实验室专门检测 ORF15"),
+                   ("Most disease-causing changes in RPGR lie in its last exon, ORF15: 71% in a large UK cohort (PMID "
+                    "38219857), 29 of 41 Chinese families (PMID 36276946), and 66% of the 80 variants of another study "
+                    "(PMID 14564670). The middle of that exon is a long repetitive stretch that short-read sequencing "
+                    "often misreads: among 280 public genomes that have a long-read assembly to compare with, the "
+                    "variant list matched the assembly exactly in 149; 159 of these people carry a change of length in "
+                    "this exon, and for them it matched in only 48. So this stretch (1,279 coding bases) always counts as "
+                    "not assessed, and \"no record\" does not mean no variant. One study used long-read sequencing to "
+                    "re-test 194 patients with retinal disease whose first-line gene test was negative, and found a "
+                    "disease-causing ORF15 variant in 27 (PMID 41686256). Someone with a relative who has X-linked "
+                    "retinitis pigmentosa should ask a clinical laboratory for a dedicated ORF15 test")),
     "cyp21a2_limits": (("CYP21A2 是从原始测序读段读的（拷贝数，以及一份已知变异清单上的线索）。它看不到：两份完好的拷贝在同一条染色体上、"
                         "另一条上一份都没有；清单以外的变异；基因最后三分之一里的变异（那里没有能把基因和[[pseudogene|假基因]]分开的碱基）"),
                        ("CYP21A2 was read from the raw sequencing reads (the copy number, and leads from a list of known "
@@ -309,6 +339,12 @@ def gene_note(r: dict[str, Any], command: str) -> str:
             return T(f"读到一个被报告为致病的变异，但它所在的一段与 {other} 几乎相同，读段可能来自那里：需要专门的检测才能确定。",
                      f"A variant reported as pathogenic was read, but the stretch it lies in is almost identical to "
                      f"{other}, and the reads may come from there: a dedicated test is needed to be sure.")  # fmt: skip
+        if pattern == "misread_stretch_call":
+            return T("读到一个被报告为致病的变异，但它落在 ORF15 外显子的中段：短读长测序在这一段给出的序列经常和本人实际的不一样，"
+                     "需要临床实验室专门检测 ORF15 才能确定。",
+                     "A variant reported as pathogenic was read, but it lies in the middle of exon ORF15, where "
+                     "short-read sequencing often gives another sequence than the person really has: a dedicated ORF15 "
+                     "test in a clinical laboratory is needed to be sure.")  # fmt: skip
         if pattern == "sex_unknown":
             return T("X 连锁基因上读到致病变异，但没有登记性别，无法判断它意味着携带还是本人受影响。",
                      "A pathogenic variant was read in an X-linked gene, but no sex is registered, so it cannot be told "
@@ -352,6 +388,10 @@ def gene_note(r: dict[str, Any], command: str) -> str:
                       " But only part of this gene could be measured, so the confidence is lower.")
         elif level == "partial" and r["gene"] in _vcf_also_counts():
             base += T("基因内的小变异只有一部分测得到。", " Small variants inside the gene could be measured over only part of it.")
+        if "main_cause_not_seen" in reasons:
+            base += T("但这种病重型里最常见的病因（两种倒位）这份数据看不到，所以这个“没有发现”只能当作线索。",
+                      " But the most common cause of the severe form of this condition (the two inversions) cannot be "
+                      "seen in this data, so this \"nothing found\" can only be taken as a hint.")
         if "sex_unknown" in reasons:
             base += T("没有登记性别，X 连锁基因的结果只能当作线索。",
                       " No sex is registered, so the result for an X-linked gene can only be taken as a hint.")

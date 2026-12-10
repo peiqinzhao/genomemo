@@ -9,7 +9,7 @@ from typing import Any
 
 import duckdb
 
-from .genotype import PARALOG_REGIONS
+from .genotype import MISREAD_REGIONS, PARALOG_REGIONS
 
 # Frequency columns shown next to a variant; NULL means "not observed in that source".
 FREQ_COLS = "f.af AS af_gnomad, f.af_eas AS af_gnomad_eas, f.an_eas AS an_gnomad_eas, f.nhomalt AS nhomalt_gnomad, f.af_wbbc"
@@ -49,6 +49,8 @@ def gene_coverage(con: duckdb.DuckDBPyConnection, gene: dict[str, Any], sample: 
     Sequence nearly identical to a pseudogene (`genotype.PARALOG_REGIONS`) counts as not assessable in both
     numbers, as `genotype_sites` reads a missing record there as unknown. `paralog` names the gene's copy,
     `paralog_cds_bp` and `plp_in_paralog` say how much of the gene that concerns (whatever the callable regions).
+    A stretch that short reads misread (`genotype.MISREAD_REGIONS`: the middle of RPGR's exon ORF15) counts the
+    same way: `misread` says what the stretch is, `misread_cds_bp` and `plp_in_misread` how much it concerns.
     """
     has_callable = has_table(con, "callable") and con.execute(
         "SELECT count(*) > 0 FROM callable WHERE sample = ?", [sample]
@@ -63,18 +65,31 @@ def gene_coverage(con: duckdb.DuckDBPyConnection, gene: dict[str, Any], sample: 
         "SELECT count(*) FROM clinvar WHERE is_plp AND list_contains(genes, ?)", [gene["symbol"]]
     ).fetchone()[0]
     out["plp_known"] = plp_known
+    def spans(regions: list[tuple[str, int, int, str]]) -> str:
+        sql = " UNION ALL ".join(f"SELECT '{c}' AS chrom, {a} AS start_pos, {b} AS end_pos" for c, a, b, _ in regions)
+        return sql or "SELECT NULL::VARCHAR AS chrom, 0 AS start_pos, 0 AS end_pos WHERE false"
+
+    def concerns(regions: list[tuple[str, int, int, str]]) -> tuple[int, int]:
+        """Coding bases and ClinVar P/LP alleles of the gene inside the regions (whatever the callable regions)."""
+        cds_in = con.execute(
+            f"""SELECT coalesce(sum(least(c.end_pos, m.end_pos) - greatest(c.start_pos, m.start_pos) + 1), 0)
+                FROM cds c JOIN ({spans(regions)}) m
+                  ON m.chrom = c.chrom AND m.start_pos <= c.end_pos AND m.end_pos >= c.start_pos
+                WHERE c.transcript_id = ?""", [gene["canonical_transcript"]]).fetchone()[0]  # fmt: skip
+        plp_in = con.execute(
+            f"""SELECT count(*) FROM clinvar v WHERE v.is_plp AND list_contains(v.genes, ?) AND EXISTS (
+                  SELECT 1 FROM ({spans(regions)}) m WHERE m.chrom = v.chrom
+                    AND m.start_pos <= v.pos + length(v.ref) - 1 AND m.end_pos >= v.pos)""",
+            [gene["symbol"]]).fetchone()[0]  # fmt: skip
+        return cds_in, plp_in
+
     mask = [(c, a, b, other) for c, a, b, g, other in PARALOG_REGIONS if g == gene["symbol"]]
-    masked = " UNION ALL ".join(f"SELECT '{c}' AS chrom, {a} AS start_pos, {b} AS end_pos" for c, a, b, _ in mask)
-    masked = masked or "SELECT NULL::VARCHAR AS chrom, 0 AS start_pos, 0 AS end_pos WHERE false"
+    misread = [(c, a, b, what) for c, a, b, g, what in MISREAD_REGIONS if g == gene["symbol"]]
     out["paralog"] = mask[0][3] if mask else None
-    out["paralog_cds_bp"] = con.execute(
-        f"""SELECT coalesce(sum(least(c.end_pos, m.end_pos) - greatest(c.start_pos, m.start_pos) + 1), 0)
-            FROM cds c JOIN ({masked}) m ON m.chrom = c.chrom AND m.start_pos <= c.end_pos AND m.end_pos >= c.start_pos
-            WHERE c.transcript_id = ?""", [gene["canonical_transcript"]]).fetchone()[0]  # fmt: skip
-    out["plp_in_paralog"] = con.execute(
-        f"""SELECT count(*) FROM clinvar v WHERE v.is_plp AND list_contains(v.genes, ?) AND EXISTS (
-              SELECT 1 FROM ({masked}) m WHERE m.chrom = v.chrom AND m.start_pos <= v.pos + length(v.ref) - 1
-                                           AND m.end_pos >= v.pos)""", [gene["symbol"]]).fetchone()[0]  # fmt: skip
+    out["paralog_cds_bp"], out["plp_in_paralog"] = concerns(mask)
+    out["misread"] = misread[0][3] if misread else None
+    out["misread_cds_bp"], out["plp_in_misread"] = concerns(misread)
+    masked = spans(mask + misread)  # no gene has both; they would have to be merged first if one ever did
     if not has_callable:
         out.update(cds_callable_pct=None, plp_assessable=None)
         return out
