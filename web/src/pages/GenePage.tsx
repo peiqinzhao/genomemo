@@ -218,7 +218,12 @@ function GeneBody({ r }: { r: GeneReport }) {
                   "GBA1 的这类变异另有从原始读段做的专项分析，结果在报告的“携带者状态”一节。",
                   " For GBA1, variants of this kind have a separate analysis from the raw sequencing reads; the result is in the report's “Carrier status” section.",
                 )
-              : ""}
+              : r.gene.symbol === "CYP21A2"
+                ? t(
+                    "CYP21A2 另有从原始读段做的专项分析（拷贝数比较可靠，是否携带只能给线索），结果在报告的“携带者状态”一节。",
+                    " CYP21A2 has a separate analysis from the raw sequencing reads (the copy number is fairly reliable, carrier status is a hint only); the result is in the report's “Carrier status” section.",
+                  )
+                : ""}
           </p>
         ) : null}
       </Section>

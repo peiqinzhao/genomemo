@@ -40,12 +40,13 @@ not any user's genome.*
   is "cannot tell". Every result in this project keeps the two apart, and "cannot tell" is never written as "normal".
 - **Some things it cannot see**: large deletions and duplications (the structural-variant files a sequencing company
   provides can be imported and read for leads worth a look, but short reads find only about half of the real events),
-  the exact length of a very long repeat expansion, and genes with a near-identical copy (such as PMS2 and CYP21A2).
+  the exact length of a very long repeat expansion, and genes with a near-identical copy (such as PMS2).
   With a variant list (VCF) only and no raw reads (CRAM), it also cannot see CYP2D6 and HLA types, SMN1 copy number,
-  the alpha-thalassaemia deletions, the GBA1 variants hidden by its pseudogene, whole-gene deletions of CYP2A6 and
-  three other genes, or repeat expansions such as Huntington's disease and fragile X. Nothing found in these places
-  does not mean nothing is wrong: in the stretches of GBA1, PMS2 and CYP21A2 that are almost identical to a
-  pseudogene, a missing record is always read as "cannot tell". See the [roadmap](ROADMAP.md) (in Chinese).
+  the alpha-thalassaemia deletions, the GBA1 variants hidden by its pseudogene, the copy number of CYP21A2,
+  whole-gene deletions of CYP2A6 and three other genes, or repeat expansions such as Huntington's disease and
+  fragile X. Nothing found in these places does not mean nothing is wrong: in the stretches of GBA1, PMS2 and
+  CYP21A2 that are almost identical to a pseudogene, a missing record is always read as "cannot tell". Even with the
+  reads, CYP21A2 gives only a copy number and leads to carrier status. See the [roadmap](ROADMAP.md) (in Chinese).
 - **Risk is a statement about a population, not a prediction about you.** Carrying a variant, or sitting at some
   percentile, mostly does not mean you will get the disease.
 - **Do not start, stop or adjust any medicine because of a result here.** Anything that could change a medical
@@ -232,6 +233,7 @@ uv pip install --python data/tools/spliceai/venv/bin/python spliceai==1.3.1 tens
 | `genomemo reads smn <id>` | How many copies of SMN1 and SMN2: carrier screening for spinal muscular atrophy (SMA) | SMNCopyNumberCaller | half a minute |
 | `genomemo reads hba <id>` | The alpha-thalassaemia gene deletions: -α3.7, -α4.2, --SEA and others | samtools only | 1 second |
 | `genomemo reads gba1 <id>` | GBA1 (Gaucher disease): pathogenic variants hidden by the pseudogene GBAP1 that a VCF often misses (L444P, the recombinant alleles and others) | Gauchian | about 1 minute |
+| `genomemo reads cyp21a2 <id>` | CYP21A2 (congenital adrenal hyperplasia): how many copies of the gene and its pseudogene CYP21A1P together, and whether there is a sign of carrier status (a hint only) | samtools only | 1 second |
 | `genomemo reads genedel <id>` | Copy number of four genes that are often deleted outright in East Asians: CYP2A6 (\*4), GSTM1, GSTT1, UGT2B17 | samtools only | 2 seconds |
 | `genomemo reads repeats <id>` | Repeat expansions: repeat counts at 24 loci such as Huntington's disease, fragile X syndrome and myotonic dystrophy | ExpansionHunter | 13 seconds |
 | `genomemo reads exons <id>` | Deletions and duplications of whole exons in 108 carrier-screening genes (for example DMD, Duchenne muscular dystrophy) | samtools only | 5 seconds |
@@ -246,6 +248,10 @@ listed as carrier status; what was not found is written as "nothing found" toget
 out; what cannot be settled is "cannot tell", never "normal". A pathogenic GBA1 variant is also a risk factor for
 Parkinson's disease; that statement is a separate item, hidden by default, for the reader to decide whether to see,
 and it gives population figures only, never a personal probability.
+The CYP21A2 result is in the same section but is read differently: the copy number is fairly reliable; "a sign of
+carrier status" is a hint only, worded "if real, this is how a carrier looks" and never as carrier status, to be
+confirmed by a clinical laboratory with sequencing plus MLPA; for about 1 person in 8 the copy number is read and
+carrier status cannot be told; and "no sign seen" is not the same as not being a carrier.
 The four whole-gene deletions are listed at the end of the report's drug section as information only and are not
 counted: these deletions are common in East Asians and are not a disease. Only one case, both copies of UGT2B17
 deleted, carries a note for doctors (the cancer drug belzutifan, from the FDA table and the US label).
@@ -275,12 +281,15 @@ Accuracy was measured on public samples and is written at the top of each module
 the callable regions computed from the reads are close to what reading the gVCF gives for SNVs and behind it for insertions and deletions (so a gVCF is preferred when there is one);
 CYP2D6 and HLA were each compared with published reference types; SMN1 with laboratory results (MLPA) for public
 samples; the alpha-thalassaemia deletions with long-read sequencing of the same people; GBA1 with complete assemblies
-of public samples and with results confirmed by long reads in a paper; the whole-gene deletions with complete
+of public samples and with results confirmed by long reads in a paper; CYP21A2 with complete assemblies of 280 public
+samples (the copy number agrees for 279; the sign of carrier status is much weaker: with the rules fixed first and
+then run on the half kept for testing, 8 of 10 carriers were found and 1 of 145 non-carriers was called a carrier,
+and no laboratory-confirmed carrier was available); the whole-gene deletions with complete
 assemblies of public samples and GeT-RM's laboratory types; the repeat counts with long-read assemblies of public
 samples and with trios. For the deletions and duplications of whole exons the rules were fixed first and then tested
 on public genomes that took no part in setting them: among 165 people the confident level gave no false result and
 the weak level 2, and among 66 newly fetched people 0 and 1; no carrier confirmed by a laboratory (MLPA) was
-available, and an extra copy has no independent answer at all. The last six were each run on data from two aligners (DRAGEN, BWA-MEM). Read-backed phasing
+available, and an extra copy has no independent answer at all. The last seven were each run on data from two aligners (DRAGEN, BWA-MEM). Read-backed phasing
 was compared with the parents' genotypes in one public trio.
 
 You install the outside tools yourself; this project neither bundles nor modifies them (Cyrius's licence allows

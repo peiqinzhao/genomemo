@@ -75,7 +75,7 @@ data/lake/<table>/   Parquet, the source of truth; each directory is a DuckDB vi
 data/lake/_meta/     one JSON per dataset: version, source, row count (view: `sources`)
 data/lake/_<name>/   files a module needs that are not a table (a folder starting with `_` is no view);
                      `_staging/` is where the next version of a table is written before it is swapped in
-data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions from the reads and `callable_gvcf` from a gVCF, CYP2D6, HLA, SMN, HBA, GBA1, genedel, repeats, exoncnv, phase, haplogroups, mito)
+data/results/<module>/<sample>/   what a tool wrote for one sample (PharmCAT, callable regions from the reads and `callable_gvcf` from a gVCF, CYP2D6, HLA, SMN, HBA, GBA1, CYP21A2, genedel, repeats, exoncnv, phase, haplogroups, mito)
 data/tools/<name>/   outside tools the user installed (Cyrius, PyPGx, T1K, SMNCopyNumberCaller, Gauchian, ExpansionHunter, WhatsHap, Haplogrep 3, Yleaf): never bundled or committed
 data/samples.toml    sample registry (`vcf`, `sex`, and at least one of `callable_bed`, `gvcf`, `cram`; optional `sv_vcf`, `cnv_vcf`)
 data/notebook/       one Markdown file per question answered (see below)
@@ -119,6 +119,8 @@ uv run genomemo reads hla <id>               HLA class I and II, from the CRAM (
 uv run genomemo reads smn <id>               SMN1 / SMN2 copy number, from the CRAM (SMNCopyNumberCaller) -> smn
 uv run genomemo reads hba <id>               alpha-thalassaemia deletions in HBA1/HBA2, from the CRAM (samtools only) -> hba
 uv run genomemo reads gba1 <id>              GBA1 variants that the pseudogene GBAP1 hides, from the CRAM (Gauchian) -> gba1
+uv run genomemo reads cyp21a2 <id>           CYP21A2 beside its pseudogene CYP21A1P: copy number, and leads to carrier status of congenital
+                                             adrenal hyperplasia, from the CRAM (samtools only) -> cyp21a2; before `carrier run`
 uv run genomemo reads genedel <id>           copy number of CYP2A6, GSTM1, GSTT1, UGT2B17 (whole-gene deletions), from the CRAM (samtools only) -> gene_copies
 uv run genomemo reads repeats <id>           repeat expansions (HTT, FMR1, DMPK and 21 more loci of panels/repeats.yaml), from the CRAM
                                              (ExpansionHunter) -> repeats; prints counts only, most loci are sensitive
@@ -333,8 +335,34 @@ Run `uv run genomemo tables` for the live list. Core tables:
     statement (odds ratios and cumulative risk with their PMIDs are in `report.py` and the module docstring),
     never a personal probability, and it is sensitive: not shown or said unprompted.
   - Rules, validation and the Parkinson's sources are in the docstring of `reads/gba1.py`: quote the numbers from
-    there. An inferred genotype, never a clinical result: 比较确定 at most. CYP21A2 and PMS2 have no caller here
-    (why is in ROADMAP.md).
+    there. An inferred genotype, never a clinical result: 比较确定 at most. PMS2 has no caller here (why is in
+    ROADMAP.md); CYP21A2 has its own module (next bullet).
+- `cyp21a2` (one row per sample, `genomemo reads cyp21a2 <id>`): CYP21A2 (21-hydroxylase; congenital adrenal
+  hyperplasia) from the reads, by this project's own method (samtools only, about a second): depth over the repeated
+  unit that holds the gene and its pseudogene CYP21A1P, counting the reads of both copies together, and read counts at
+  the bases that tell the two apart (`reads/cyp21a2_sites.tsv`: 179 sites, aggregate numbers only).
+  - `status` called | low_confidence | no_call with `reasons[]` and `flags[]`; `copies` (gene plus pseudogene, 4 in
+    most people, 2 to 8 seen) and `gene_like_copies`. A no_call row carries no copy number and no finding.
+  - `finding` none_seen | carrier_pattern | no_intact_copy_pattern | cannot_tell. The copy number is the solid part,
+    比较确定 at most. Every carrier reading is a lead: `carrier_pattern` and `no_intact_copy_pattern` are 仅是线索
+    whatever the status, worded "if real", never "you are a carrier", and never in the top list; the second is
+    always low_confidence.
+  - `cannot_tell` is no verdict: the copy number was read, but the reads with a disease base cannot be placed on the
+    gene or the pseudogene, or the variant sits beside two or more other gene-like copies. About one genome in eight
+    (one in six East Asians). It and no_call are 无法判断, never a negative and never "probably a carrier".
+  - `none_seen` is "no sign of carrier status in what was assessed", never "not a carrier". Not seen
+    (`not_assessed[]`, in every row): two intact copies on one chromosome with none on the other, variants outside
+    the list, and variants in the last third of the gene, where no base tells the copies apart.
+  - `variants[]` are ClinVar's names on NM_000500.9 with `legacy_names[]`; `variant_classes[]` classic | non_classic |
+    mixed | not_listed is the EMQN guideline's label of the variant (PMID 32616876), never a statement about the person.
+  - Confirmation: sequencing together with MLPA in a clinical laboratory, with the parents' samples (the EMQN
+    guideline); for a no-intact-copy reading also a 17-hydroxyprogesterone blood test.
+  - The module changes no genotype: a VCF record or a missing record in CYP21A2 stays what `PARALOG_REGIONS` makes it.
+  - Rules and validation (280 public people with both chromosomes assembled, split into two halves before the rules
+    were frozen; two aligners; 3,202 genomes; trios) are in the docstring of `reads/cyp21a2.py`: quote the numbers
+    from there, and the independent row first (frozen rules on the test half: 8 of 10 carriers found, 1 of 145
+    non-carriers called a carrier). No laboratory-confirmed carrier was in any data. An inferred result, never a
+    clinical result.
 - `gene_copies` (one row per sample and gene, `genomemo reads genedel <id>`): copy number of four genes that are often
   deleted outright, most of all in East Asians, read from depth by this project's own method (samtools only): CYP2A6
   (the deletion is *4), GSTM1, GSTT1, UGT2B17.
@@ -388,7 +416,7 @@ Run `uv run genomemo tables` for the live list. Core tables:
     the docstring of `reads/repeats.py`: quote the numbers from there. An inferred size, never a clinical result.
 - `exon_copies` (one row per sample and gene, `genomemo reads exons <id>`): deletions and duplications of whole coding
   exons in 108 of the 113 carrier-screening genes, read from depth by this project's own method (samtools only; about
-  5 seconds a genome). Not read: SMN1, HBA1, HBA2, GBA1 (their own modules answer copy number) and CYP21A2 (no caller).
+  5 seconds a genome). Not read: SMN1, HBA1, HBA2, GBA1 and CYP21A2 (their own modules answer copy number).
   - Fragments at mapping quality 20 or more are counted per exon window and held against a calibration from 100
     public genomes (`reads/exoncnv_calibration.tsv`: aggregate numbers only, rebuilt with `reads exons-count` and
     `reads exons-calibrate`); a per-gene model reports runs of exons at another copy number, each with a score.
@@ -584,20 +612,26 @@ Run `uv run genomemo tables` for the live list. Core tables:
 - `carrier_screen` (one row per sample and gene; `genomemo carrier run <id>`, last analysis step of the pipeline): carrier
   status for the 113 genes of `panels/carrier_screening.yaml`, the ACMG Tier 3 list (Gregg et al. 2021, PMID 34285390:
   97 autosomal recessive, 16 X-linked; read from the PubMed Central full text, twice, by two routes that agree).
-  - It decides nothing the other tables have not: it reads `findings`, `smn`, `hba`, `gba1`, `repeats`, `exon_copies` and the leads, and
+  - It decides nothing the other tables have not: it reads `findings`, `smn`, `hba`, `gba1`, `cyp21a2`, `repeats`, `exon_copies` and the leads, and
     adds per gene how much could be assessed. `status` carrier | see_findings | unclear | none_found | not_assessable,
     with `pattern`, `basis`, `confidence`, `reasons[]`, `evidence[]`, `not_seen[]`, the coverage columns and `sensitive`.
   - `see_findings` is every pattern that may affect the person (both copies, two variants with phase unknown, a man's one
     X-linked copy, a dominant reading): it is worded on the clinical pages and never re-worded here. `unclear` is
     something seen that is neither carrier nor nothing (a low-quality call, a call next to a near-identical copy, an
-    X-linked call with no registered sex, a repeat allele that could not be sized, a deletion of whole exons).
+    X-linked call with no registered sex, a repeat allele that could not be sized, a deletion of whole exons, a
+    CYP21A2 carrier pattern read from the reads).
   - `none_found` needs at least half the canonical coding bases callable and shows how many ClinVar P/LP sites could be
     assessed (`plp2_*` two stars and up, `plp_*` all). Word it "nothing found in what could be assessed", never "not a
     carrier", 比较确定 at most. No residual-risk number: the project holds no sourced detection rates.
-  - SMN1, HBA1 / HBA2, GBA1, FMR1, FXN and AFF2 take their status from the read modules; without that step they are
+  - SMN1, HBA1 / HBA2, GBA1, CYP21A2, FMR1, FXN and AFF2 take their status from the read modules; without that step they are
     not_assessable, never a negative (a `repeats` run made before a locus joined the panel: reason
-    `locus_not_in_run`). FXN and AFF2 read the repeat from that step and small variants from the VCF. CYP21A2 is always not_assessable. A woman's heterozygous X-linked P/LP allele is
+    `locus_not_in_run`). FXN and AFF2 read the repeat from that step and small variants from the VCF. A woman's heterozygous X-linked P/LP allele is
     carrier here while the screen keeps it as a health item; the card says both.
+  - CYP21A2 (`cyp21a2`, since 2026-12-09) never becomes `carrier` from its module: none_seen is none_found (pattern
+    cyp21a2_none_seen, with what the method cannot see), a carrier pattern is `unclear` and 仅是线索
+    (cyp21a2_carrier_pattern; cyp21a2_no_intact_copy with reason `may_affect_person`), cannot_tell is not_assessable
+    (module_cannot_tell). A VCF P/LP call in the gene stays `unclear` whether or not the module ran. A row written
+    before the module existed has pattern no_caller: run the step and the screen again.
   - Leads (`candidates`, `sv_leads`) and disputed ClinVar records are notes on a gene, never a status, with one
     exception: a deletion of whole exons.
   - Whole-exon deletions (since 2026-12-09) make a gene `unclear`, pattern `exon_deletion_seen`, 仅是线索, from two
@@ -841,6 +875,12 @@ rules: no LLM, offline, the same every time, printable for a doctor.
   Parkinson's statement: `sensitive`, in the health section, hidden until the reader chooses to see it, kept out
   of the counts and the top list, with the odds ratios and the 10-30% cumulative risk by about age 80 next to
   "most carriers never develop it" and "nothing to do about it". The carrier item itself does not mention it.
+- CYP21A2 (`cyp21a2`, item `reads:cyp21a2`) follows its own rule. Nothing seen is listed as checked, 比较确定 at
+  most, with the three things the method cannot see, and is not counted. A carrier pattern is an item of the carrier
+  section and a no-intact-copy pattern an item of the health section: both 仅是线索 whatever the row's status,
+  counted as hints, never in the top list, each with the validation numbers and the clinical test that confirms it.
+  `cannot_tell` and no_call are 无法判断. A variant's class (classic, non-classic) is said as a fact about the
+  variant, next to "this is not a statement about you".
 - Repeat expansions (`repeats`) are a block at the end of the health section (`report["repeats"]`): a locus read as
   normal is listed as "no expansion seen" with what that does not rule out; anything else is an item and 仅是线索
   (finding | unclear | info | unknown), an unsized allele is "at least N" and never a number, an intermediate allele is
@@ -1002,17 +1042,20 @@ or an empty `sv_leads` is never "no deletion"), HLA types, repeat
 expansions (and, even with the reads, the size of one longer than a read), low-level mitochondrial heteroplasmy (below 10% of reads) and large mtDNA deletions, and genes
 with close pseudogenes (GBA1, PMS2, CYP21A2, CYP2D6). These need the reads (CRAM) and a targeted tool; say
 so instead of reporting a negative. Heteroplasmy from 10% up is read by `genomemo mito run` (check the `mito`
-row: `no_data` and never-run are not a negative). Eight of them have that tool now: CYP2D6 (`genomemo reads cyp2d6`), HLA
+row: `no_data` and never-run are not a negative). Nine of them have that tool now: CYP2D6 (`genomemo reads cyp2d6`), HLA
 (`genomemo reads hla`), SMN1 copy number (`genomemo reads smn`), the alpha-thalassaemia deletions
-(`genomemo reads hba`), GBA1 (`genomemo reads gba1`), the whole-gene deletions of CYP2A6, GSTM1, GSTT1 and UGT2B17
+(`genomemo reads hba`), GBA1 (`genomemo reads gba1`), CYP21A2 (`genomemo reads cyp21a2`: the copy number, and leads to
+carrier status only), the whole-gene deletions of CYP2A6, GSTM1, GSTT1 and UGT2B17
 (`genomemo reads genedel`), 24 repeat loci (`genomemo reads repeats`) and deletions and duplications of whole
 exons in 108 carrier-screening genes (`genomemo reads exons`: most changes of two or more exons, seldom a single
 one). Check `pgx_genes.call_from`, or the `smn` /
-`hba` / `gba1` / `gene_copies` / `repeats` / `exon_copies` row, before saying which case a sample is in; a repeat locus read as normal is
+`hba` / `gba1` / `cyp21a2` / `gene_copies` / `repeats` / `exon_copies` row, before saying which case a sample is in; a repeat locus read as normal is
 "no expansion seen", and a sensitive one is not brought up unprompted; an HLA allele is "not found" only for a gene that was typed, two SMN1
 copies are "no sign of carrier status", not "not a carrier", `αα/αα` covers only the assessed deletions, and
 `gba1` none_found only the tool's list of known variants, and an `exon_copies` row with nothing reported is "no
-copy change seen in the exons read", never "no deletion". PMS2 and CYP21A2 remain blind spots.
+copy change seen in the exons read", never "no deletion", and a `cyp21a2` none_seen is "no sign of carrier status
+seen", its carrier pattern a lead and never "a carrier". PMS2 remains a blind spot, and so does CYP21A2 beyond its
+copy number and those leads.
 Phase is a blind spot of its own: whether two variants sit on the same copy is known only where the VCF phased
 them or, after `genomemo reads phase`, for SNVs less than 500 bases apart. Beyond that it takes the parents
 or long reads; say "unknown", never compound heterozygous and never "only a carrier".

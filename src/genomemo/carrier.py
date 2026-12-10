@@ -5,7 +5,7 @@ Output: lake table `carrier_screen` (per sample), one row per gene of `panels/ca
 Tier 3 list: Gregg et al. 2021, PMID 34285390; 97 autosomal recessive and 16 X-linked genes). Command:
 `genomemo carrier run <id>`, in the pipeline after `screen`, the read-based steps, `candidates run` and
 `candidates sv`. It decides nothing the other modules have not: it reads `findings` (the ClinVar screen), the
-read-based checks (`smn`, `hba`, `gba1`, `repeats`), the leads (`candidates`, `sv_leads`), and the coverage of
+read-based checks (`smn`, `hba`, `gba1`, `cyp21a2`, `repeats`), the leads (`candidates`, `sv_leads`), and the coverage of
 each gene (`callable`, `cds`, `clinvar` through `genotype_sites_from`, `hard_to_map`), and says per gene which of
 five answers applies and what supports it. The wording is composed when the result is read (`view`), from the
 same helpers the report uses, so the two never disagree.
@@ -26,9 +26,10 @@ status (one per gene)
                    unknown).
   unclear          something was seen that can be read neither as carrier nor as nothing: a P/LP call of low
                    quality (screen tier check), a P/LP call in sequence nearly identical to another copy that no
-                   module reads (CYP21A2, SMN1 small variants, GBA1 exons 9-11 without `gba1`), an X-linked P/LP call
-                   with the sex not registered, a repeat allele that could not be sized, or a deletion of whole exons
-                   (pattern exon_deletion_seen; below, "exon copies"). If real, a deletion of one copy is how a carrier
+                   module reads (SMN1 small variants, GBA1 exons 9-11 without `gba1`; any VCF call in CYP21A2), an
+                   X-linked P/LP call with the sex not registered, a repeat allele that could not be sized, a deletion
+                   of whole exons (pattern exon_deletion_seen; below, "exon copies"), or a CYP21A2 reading of the read
+                   module (below, "CYP21A2"). If real, a deletion of one copy is how a carrier
                    looks; both copies, or a man's only X copy, may affect the person (reason may_affect_person).
   none_found       nothing found in what could be assessed: no P/LP allele the screen accepts, and the coverage
                    that supports it (below). Never "not a carrier": a negative lowers the chance and does not
@@ -36,10 +37,10 @@ status (one per gene)
                    is given.
   not_assessable   the gene cannot be read from this data: no callable regions, no data on its chromosome, less
                    than MIN_ASSESSABLE of its coding bases callable, a gene whose answer belongs to a read module
-                   that did not run or gave no call (SMN1 `smn`; HBA1, HBA2 `hba`; GBA1 `gba1`; FMR1, FXN, AFF2
+                   that did not run or gave no call (SMN1 `smn`; HBA1, HBA2 `hba`; GBA1 `gba1`; CYP21A2 `cyp21a2`,
+                   whose "cannot tell" also lands here, pattern module_cannot_tell; FMR1, FXN, AFF2
                    `repeats`; a `repeats` run made before AFF2 was in the catalogue has no AFF2 row and counts as not
-                   run, reason locus_not_in_run), or a gene with no caller at all (CYP21A2). Never worded as a
-                   negative.
+                   run, reason locus_not_in_run). Never worded as a negative.
 
 Rules
   evidence      a `findings` row counts when its sig is P/LP or conflicting with a P/LP submitter (risk,
@@ -70,6 +71,23 @@ Rules
                 an expanded repeat plus a P/LP small variant see_findings (phase unknown). Like FXN, the gene is
                 not_assessable without `repeats` unless the VCF alone gives a result: its main cause is the repeat.
                 Not sensitive.
+  CYP21A2       (added 2026-12-09) read only by `cyp21a2` (reads/cyp21a2.py): its copy number is the solid part, and
+                every carrier reading is a lead, so the module never makes the gene `carrier`:
+                  none_seen              -> none_found (pattern cyp21a2_none_seen; 比较确定 when the row is called,
+                                            仅是线索 when low_confidence), with NOT_SEEN cyp21a2_limits
+                  carrier_pattern        -> unclear, pattern cyp21a2_carrier_pattern, 仅是线索: "if real, this is how
+                                            a carrier looks"
+                  no_intact_copy_pattern -> unclear, pattern cyp21a2_no_intact_copy, reason may_affect_person, 仅是线索
+                  cannot_tell            -> not_assessable, pattern module_cannot_tell (the copy number was read; the
+                                            variant reads cannot be placed, or a variant sits beside two or more other
+                                            gene-like copies): about one person in eight, and no more a sign of
+                                            carrier status than not having run the step
+                  no_call, not run       -> not_assessable (module_no_call, module_not_run)
+                Basis: the module's validation (its docstring): frozen rules found 8 of 10 test-half carriers and
+                called 1 of 145 non-carriers; no laboratory-confirmed carrier was available. A VCF P/LP call in the
+                gene stays unclear (near_identical_copy_call) whether or not the module ran: the module reads a list
+                of sites, and a VCF call there may rest on pseudogene reads. A row written before the module existed
+                has pattern no_caller: re-run `genomemo reads cyp21a2` and `genomemo carrier run`.
   coverage      per gene, on the canonical transcript: coding bases inside the callable regions
                 (`cds_callable_share`) and inside a `hard_to_map` stretch; ClinVar P/LP sites in the gene (all,
                 and >= 2 stars) and how many have a known genotype through `genotype_sites_from` (status other
@@ -81,7 +99,7 @@ Rules
                 an `sv_leads` deletion that removes at least one whole coding exon of the gene.
   exon copies   (added 2026-12-09) whole-exon deletions and duplications, from two routes, both 仅是线索 here:
                 - read depth (`exon_copies`, `genomemo reads exons`; 108 genes, all but SMN1, HBA1, HBA2, GBA1 and
-                  CYP21A2): a confident deletion (module docstring of reads/exoncnv.py) makes the gene unclear;
+                  CYP21A2, which their own modules read): a confident deletion (module docstring of reads/exoncnv.py) makes the gene unclear;
                 - the SV route: a per-gene `sv_leads` reading of tier lead, look or carrier for a deletion that removes
                   at least one whole coding exon of the canonical transcript (`cds`) makes the gene unclear too (until
                   2026-12-09 it was a note). Tier weak is not read, as before; other SV leads stay notes. Basis, from
@@ -154,23 +172,29 @@ STATUS_MEANING = {
     "see_findings": "not a carrier result: a pattern that may affect the person (both copies, two variants with "
                     "unknown phase, a man's only X copy, a dominant reading); read it on the clinical findings",
     "unclear": "something was seen that cannot be read as carrier or as nothing (low-quality call, a call in "
-               "sequence nearly identical to another copy, sex not registered, an unsized repeat allele)",
+               "sequence nearly identical to another copy, sex not registered, an unsized repeat allele, a deletion "
+               "of whole exons, a CYP21A2 carrier pattern read from the reads: a hint only)",
     "none_found": "no known pathogenic variant found in what could be assessed (see coverage and not_seen); lowers "
                   "the chance of being a carrier, never removes it",
     "not_assessable": "the gene cannot be read from this data; never a negative",
 }  # fmt: skip
 
 # Genes whose answer belongs to a read-based module, and the command that writes it.
-MODULE_OF = {"SMN1": "smn", "HBA1": "hba", "HBA2": "hba", "GBA1": "gba1", "FMR1": "repeats", "FXN": "repeats",
-             "AFF2": "repeats"}
+MODULE_OF = {"SMN1": "smn", "HBA1": "hba", "HBA2": "hba", "GBA1": "gba1", "CYP21A2": "cyp21a2", "FMR1": "repeats",
+             "FXN": "repeats", "AFF2": "repeats"}
 MODULE_COMMAND = {"smn": "genomemo reads smn", "hba": "genomemo reads hba", "gba1": "genomemo reads gba1",
-                  "repeats": "genomemo reads repeats"}  # fmt: skip
+                  "cyp21a2": "genomemo reads cyp21a2", "repeats": "genomemo reads repeats"}  # fmt: skip
+MODULE_TABLES = ("smn", "hba", "gba1", "cyp21a2")  # one row per sample each; `repeats` has one per locus
 # The read module reads the copy number or the repeat; the VCF still sees small variants in these genes.
 VCF_ALSO_COUNTS = {"HBA1", "HBA2", "GBA1", "FXN", "AFF2"}
 # Small-variant calls that rest on reads which may belong to a near-identical copy, beyond PARALOG_REGIONS.
 VCF_UNRELIABLE_GENES = {"SMN1": "SMN2"}
-# A near-identical copy over the whole gene and no read-based caller in this project.
-NO_CALLER = {"CYP21A2": "CYP21A1P"}
+# A near-identical copy over the whole gene and no read-based caller in this project: none since `cyp21a2`
+# (2026-12-09). The pattern no_caller stays readable for rows written before that.
+NO_CALLER: dict[str, str] = {}
+# The module reads a list of sites only, and a VCF call in the gene may rest on the pseudogene's reads: such a call
+# stays unclear whether or not the module ran (elsewhere the module's answer makes it a note).
+VCF_CALL_STAYS_UNCLEAR = {"CYP21A2"}
 GROUP = {"HBA1": "alpha_globin", "HBA2": "alpha_globin"}
 
 # Exon-level copy number (`genomemo reads exons`): the genes outside its scope (reads/exoncnv.NOT_READ).
@@ -208,6 +232,9 @@ NOT_SEEN = {
                            "from a source (panels/repeats.yaml)",
     "near_identical_copy": "part of the gene is nearly identical to another copy (pseudogene): short reads cannot "
                            "always tell them apart",
+    "cyp21a2_limits": "CYP21A2 was read from the reads (copy number, and a list of known variants as leads): two intact "
+                      "copies on one chromosome with none on the other, variants outside the list, and variants in the "
+                      "last third of the gene, where no base tells it from the pseudogene, are not seen",
     "hard_to_map": "part of the coding sequence lies where short reads cannot be placed with certainty",
     "deep_intronic": "deep intronic and regulatory variants",
     "unclassified": "variants ClinVar does not classify as pathogenic (only as leads, never a carrier result)",
@@ -497,7 +524,7 @@ def vcf_role(row: dict[str, Any], gene: Gene, sex: str | None, module_ran: bool)
     near = paralog_region(row["chrom"], row["pos"], len(row["ref"])) or (
         (gene.symbol, VCF_UNRELIABLE_GENES[gene.symbol]) if gene.symbol in VCF_UNRELIABLE_GENES else None)
     if near and role in ("carrier", "affected"):
-        if module_ran and gene.symbol in MODULE_OF:
+        if module_ran and gene.symbol in MODULE_OF and gene.symbol not in VCF_CALL_STAYS_UNCLEAR:
             return "note", pattern_out, ["read_module_decides"]
         return "unclear", "near_identical_copy_call", [f"near_identical_copy:{near[1]}"]
     return role, pattern_out, reasons
@@ -517,6 +544,15 @@ def module_reading(module: str, row: dict[str, Any] | None, gene: Gene, sex: str
         item = report._hba_check(row)
     elif module == "gba1":
         item = report._gba1_checks(row)[0]  # the Gaucher item; the Parkinson's statement is never used here
+    elif module == "cyp21a2":  # every carrier reading is a lead: never role carrier or affected (docstring, "CYP21A2")
+        item = report._cyp21a2_check(row)
+        role, pattern, conf, why = {
+            "none_seen": ("clear", "cyp21a2_none_seen", item["confidence"], []),
+            "carrier_pattern": ("unclear", "cyp21a2_carrier_pattern", "hint", []),
+            "no_intact_copy_pattern": ("unclear", "cyp21a2_no_intact_copy", "hint", ["may_affect_person"]),
+            "cannot_tell": ("unknown", "cyp21a2_cannot_tell", "unknown", []),
+        }.get(row.get("finding") if row.get("status") != "no_call" else None, ("unknown", "no_call", "unknown", []))
+        return {"role": role, "confidence": conf, "pattern": pattern, "reasons": why, "item": item}
     else:
         item = report._repeat_item(row)
         if item is None:
@@ -639,7 +675,7 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
                 reasons.append("both_routes_agree")
         elif ranks & depth_read and "depth_saw_two_copies" not in reasons:
             reasons.append("depth_saw_two_copies")
-    if no_copy_left:
+    if no_copy_left and "may_affect_person" not in reasons:
         reasons.append("may_affect_person")
 
     level = coverage_level(cov)
@@ -671,7 +707,9 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
         if len({r[1] for r in carriers}) > 1 and module == "hba" and "read_together" not in reasons:
             reasons.append("read_together")
     elif unclear:
-        first = exon_del[0] if exon_del else unclear[0]
+        # CYP21A2: the module's own reading names the gene's state, also beside a VCF call that stays unclear
+        own = [r for r in unclear if r[2] == "cyp21a2"]
+        first = exon_del[0] if exon_del else own[0] if own else unclear[0]
         status, pattern, basis, confidence = "unclear", first[1], first[2], "hint"
     elif module is not None:
         basis = module
@@ -680,6 +718,9 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
             reasons.append(f"module_not_run:{module}")
             if locus_not_in_run:
                 reasons.append("locus_not_in_run")
+        elif reading["role"] == "unknown" and reading["pattern"] == "cyp21a2_cannot_tell":
+            status, pattern = "not_assessable", "module_cannot_tell"
+            reasons.append(f"module_cannot_tell:{module}")
         elif reading["role"] == "unknown":
             status, pattern = "not_assessable", "module_no_call"
             reasons.append(f"module_no_call:{module}")
@@ -717,6 +758,8 @@ def classify_gene(gene: Gene, *, sex: str | None, findings: list[dict[str, Any]]
     cn_module = gene.symbol in ("SMN1", "HBA1", "HBA2") and module_ran
     if cn_module:
         not_seen.append("copy_number_read" if gene.symbol == "SMN1" else "rare_deletions")
+    elif module == "cyp21a2" and module_ran:
+        not_seen.append("cyp21a2_limits")
     elif exon_status in ("called", "low_confidence"):
         not_seen.append("copy_number_exons")
     else:
@@ -815,7 +858,7 @@ def _with_confidence(con, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _module_rows(con, sample: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    for table in ("smn", "hba", "gba1"):
+    for table in MODULE_TABLES:
         if has_table(con, table):
             rows = _rows(con, f'SELECT * FROM "{table}" WHERE sample = ?', [sample])
             out[table] = rows[0] if rows else None
@@ -929,7 +972,7 @@ def evaluate(con, sample: str, panel: Panel, sex: str | None) -> tuple[list[dict
             sensitive_locus=g.symbol in sensitive_genes))  # fmt: skip
     inputs = {"findings": findings_ran, "candidates": _source_ran(con, f"candidates_{sample}"), "sv": sv,
               "exon_copies": exon_ran,
-              **{m: modules.get(m) is not None for m in ("smn", "hba", "gba1", "repeats")},
+              **{m: modules.get(m) is not None for m in (*MODULE_TABLES, "repeats")},
               "callable": any(c.get("has_callable") for c in cov.values()), "hard_to_map": has_table(con, "hard_to_map")}  # fmt: skip
     return rows, inputs
 

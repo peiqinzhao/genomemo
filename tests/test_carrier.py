@@ -356,13 +356,74 @@ def test_aff2_small_variants_still_count_and_without_the_repeat_step_the_gene_is
     assert "还没有运行" in gene_note(not_run, "uv run genomemo carrier run F1")
 
 
-def test_cyp21a2_has_no_caller_and_a_call_there_is_unclear():
+def _note(row: dict) -> str:
+    from genomemo.carrier_plain import gene_note
+
+    return gene_note(row, "uv run genomemo carrier run F1")
+
+
+def _cyp21(**over) -> dict:
+    return {"status": "called", "finding": "none_seen", "reasons": [], "flags": [], "copies": 4, "gene_like_copies": 2,
+            "variants": [], "legacy_names": [], "variant_classes": [], "method": "genomemo cyp21a2", **over}  # fmt: skip
+
+
+def test_cyp21a2_is_read_by_its_module_and_a_vcf_call_there_stays_unclear():
     cyp = g("CYP21A2")
-    r = classify(cyp)
-    assert (r["status"], r["pattern"]) == ("not_assessable", "no_caller")
-    call = classify(cyp, findings=[f(gene="CYP21A2", chrom="chr6", pos=32_039_000)])
-    assert (call["status"], call["pattern"]) == ("unclear", "near_identical_copy_call")
-    assert "near_identical_copy" in r["not_seen"]
+    assert carrier.MODULE_OF["CYP21A2"] == "cyp21a2" and not carrier.NO_CALLER
+    r = classify(cyp, module="cyp21a2")  # the step never ran
+    assert (r["status"], r["pattern"]) == ("not_assessable", "module_not_run")
+    assert "near_identical_copy" in r["not_seen"] and "cyp21a2_limits" not in r["not_seen"]
+    assert "genomemo reads cyp21a2" in _note(r)
+    # a VCF call in the gene may rest on the pseudogene's reads: unclear whether or not the module ran
+    vcf = f(gene="CYP21A2", chrom="chr6", pos=32_039_000)
+    for row in (None, _cyp21()):
+        call = classify(cyp, module="cyp21a2", row=row, findings=[vcf])
+        assert (call["status"], call["pattern"]) == ("unclear", "near_identical_copy_call")
+
+
+def test_cyp21a2_nothing_seen_is_never_more_than_fairly_certain_and_says_what_it_cannot_see():
+    cyp = g("CYP21A2")
+    clear = classify(cyp, module="cyp21a2", row=_cyp21())
+    assert (clear["status"], clear["pattern"], clear["confidence"]) == ("none_found", "cyp21a2_none_seen", "fairly")
+    assert "cyp21a2_limits" in clear["not_seen"] and "copy_number" not in clear["not_seen"]
+    weak = classify(cyp, module="cyp21a2", row=_cyp21(status="low_confidence", reasons=["weak_dip"]))
+    assert (weak["status"], weak["confidence"]) == ("none_found", "hint")
+    assert "不等于不是携带者" in _note(clear)
+
+
+def test_a_cyp21a2_carrier_pattern_is_a_lead_and_never_a_carrier_result():
+    cyp = g("CYP21A2")
+    one = classify(cyp, module="cyp21a2", row=_cyp21(finding="carrier_pattern", variants=["c.518T>A"],
+                                                     legacy_names=["I172N"], variant_classes=["classic"]))  # fmt: skip
+    assert (one["status"], one["pattern"], one["confidence"], one["basis"]) == (
+        "unclear", "cyp21a2_carrier_pattern", "hint", "cyp21a2")
+    assert "may_affect_person" not in one["reasons"]
+    assert "只能给线索" in _note(one)
+    both = classify(cyp, module="cyp21a2", row=_cyp21(status="low_confidence", finding="no_intact_copy_pattern",
+                                                      reasons=["no_intact_copy_pattern"], variants=["c.844G>T"],
+                                                      legacy_names=["V281L"], variant_classes=["non_classic"]))  # fmt: skip
+    assert (both["status"], both["pattern"], both["confidence"]) == ("unclear", "cyp21a2_no_intact_copy", "hint")
+    assert both["reasons"].count("may_affect_person") == 1
+    # beside a VCF call the module's own reading names the row
+    vcf = f(gene="CYP21A2", chrom="chr6", pos=32_039_000)
+    assert classify(cyp, module="cyp21a2", row=_cyp21(finding="carrier_pattern"), findings=[vcf])["pattern"] == (
+        "cyp21a2_carrier_pattern")
+
+
+def test_cyp21a2_cannot_tell_and_no_call_are_no_verdict():
+    cyp = g("CYP21A2")
+    ct = classify(cyp, module="cyp21a2", row=_cyp21(status="low_confidence", finding="cannot_tell",
+                                                    reasons=["variant_unplaced"]))  # fmt: skip
+    assert (ct["status"], ct["pattern"], ct["confidence"]) == ("not_assessable", "module_cannot_tell", "unknown")
+    assert "module_cannot_tell:cyp21a2" in ct["reasons"]
+    note = _note(ct)
+    assert "既不是“携带者”，也不是“没有”" in note
+    nc = classify(cyp, module="cyp21a2", row=_cyp21(status="no_call", finding=None, copies=None, gene_like_copies=None,
+                                                    reasons=["flank_depth_low"]))  # fmt: skip
+    assert (nc["status"], nc["pattern"]) == ("not_assessable", "module_no_call")
+    # a row written before the module existed says how to refresh it, and never "no tool"
+    old = {**ct, "pattern": "no_caller", "module": None}
+    assert "genomemo reads cyp21a2" in _note(old)
 
 
 def test_dmd_says_what_the_small_variant_data_cannot_see_and_what_the_sv_files_add():
@@ -626,6 +687,28 @@ def test_a_sample_without_callable_regions_is_never_nothing_found(lake):
     assert n["GENEB"]["status"] == "not_assessable" and n["GENEB"]["pattern"] == "no_callable"
 
 
+def test_a_cyp21a2_carrier_pattern_reaches_the_view_as_a_hint_and_never_as_a_carrier(lake):
+    con = duckdb.connect()
+    _write(con, lake / "lake", "cyp21a2", "SELECT 'M1' AS sample, 'called' AS status, 'carrier_pattern' AS finding, "
+           "[]::VARCHAR[] AS reasons, []::VARCHAR[] AS flags, 4 AS copies, 2 AS gene_like_copies, ['c.518T>A'] AS variants, "
+           "['I172N'] AS legacy_names, ['classic'] AS variant_classes, 'genomemo cyp21a2' AS method", per_sample=True)  # fmt: skip
+    con.close()
+    row = _run("M1")["CYP21A2"]
+    assert (row["status"], row["pattern"], row["confidence"], row["basis"]) == (
+        "unclear", "cyp21a2_carrier_pattern", "hint", "cyp21a2")
+    v = carrier.view(db.connect(), "M1")
+    assert v["summary"]["counts"]["unclear"] == 1 and "CYP21A2" not in str(v["summary"]["counts"].get("carrier"))
+    card = next(c for c in v["cards"] if c["id"] == "carrier:cyp21a2:cyp21a2")
+    assert card["confidence"] == "hint" and "如果属实" in card["what"] and "MLPA" in card["todo"]
+    gene = next(x for x in v["genes"] if x["gene"] == "CYP21A2")
+    assert "只能给线索" in gene["note"] and gene["link"]["to"] == "/#carrier"
+    assert "uv run genomemo reads cyp21a2 M1" not in v["missing_steps"]  # the step ran for this sample
+    _run("F1")
+    assert "uv run genomemo reads cyp21a2 F1" in carrier.view(db.connect(), "F1")["missing_steps"]
+    with_tool = tools.run_tool("carrier_screening", {"sample": "M1", "gene": "CYP21A2"})
+    assert "carrier_pattern" in json.dumps(with_tool, ensure_ascii=False) and "unclear" in json.dumps(with_tool)
+
+
 def test_the_view_hides_nothing_it_counts_and_counts_nothing_it_hides(lake):
     _run("F1")
     v = carrier.view(db.connect(), "F1")
@@ -879,7 +962,9 @@ def test_every_gene_note_and_sentence_in_english_has_no_chinese():
                 "dominant", "repeat_and_small_variant", "biallelic", "low_quality_call", "near_identical_copy_call",
                 "sex_unknown", "unsized_allele", "other", "smn1_two_or_more", "no_deletion_found", "gba1_none_found",
                 "no_expansion_seen", "intermediate_allele", "nothing_found", "module_not_run", "module_no_call",
-                "no_caller", "no_callable", "no_data_on_chromosome", "low_coverage", "screen_not_run", None]  # fmt: skip
+                "no_caller", "no_callable", "no_data_on_chromosome", "low_coverage", "screen_not_run",
+                "cyp21a2_carrier_pattern", "cyp21a2_no_intact_copy", "cyp21a2_none_seen", "module_cannot_tell",
+                None]  # fmt: skip
     rows = [{"gene": "GENEA", "status": st, "pattern": pat, "basis": basis, "coverage_level": level,
              "reasons": reasons, "module": "smn" if basis == "smn" else None, "cds_callable_share": 0.37,
              "inheritance": "AR", "condition_zh": "Synthetic disease", "not_seen": list(cp.NOT_SEEN_ZH),

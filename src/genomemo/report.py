@@ -1628,11 +1628,227 @@ def _gba1_checks(row: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+# --- CYP21A2 from the reads (reads/cyp21a2.py; the numbers are that module's validation, recounted 2026-12-09) ---
+
+CYP21A2_NAME = ("先天性肾上腺皮质增生症（21-羟化酶缺乏症）", "congenital adrenal hyperplasia (21-hydroxylase deficiency)")
+CYP21A2_METHOD = (("结果是本项目自己的方法从原始测序读段推断的：CYP21A2 和它的假基因 CYP21A1P 几乎一样，"
+                  "所以把两者的读段放在一起数拷贝数，再看能把两者分开的碱基。"),
+                  ("The result was inferred from the raw sequencing reads by this project's own method: CYP21A2 and its "
+                  "pseudogene CYP21A1P are almost identical, so the reads of both are counted together for the copy "
+                  "number, and the bases that tell the two apart are then read."))
+CYP21A2_VALIDATED = (("检验用的是 280 位两条染色体都有完整组装序列的公开样本：拷贝数有 279 位与组装一致。"
+                     "携带的迹象要弱得多：规则先定下来、再去看留作检验的 155 人，10 位携带者找到 8 位，"
+                     "145 位非携带者里有 1 位被错判成携带者。没有实验室确诊的携带者可以对照。"),
+                     ("It was checked on 280 public samples with both chromosomes fully assembled: the copy number "
+                     "agreed with the assembly for 279. A sign of carrier status is much weaker: with the rules fixed "
+                     "first and then run on the 155 people kept aside for testing, 8 of 10 carriers were found, and 1 of "
+                     "145 non-carriers was wrongly read as a carrier. No laboratory-confirmed carrier was available to "
+                     "compare against."))
+CYP21A2_CONFIRM = (("确认要靠临床实验室的 CYP21A2 基因检测：按专业指南，基因测序和 MLPA 要一起做，"
+                   "最好同时检测父母的样本（EMQN 指南，PMID 32616876）。"),
+                   ("Confirmation takes a clinical laboratory's CYP21A2 genetic test: by the professional guideline, gene "
+                   "sequencing and MLPA are done together, preferably with the parents' samples tested alongside (EMQN "
+                   "guideline, PMID 32616876)."))
+CYP21A2_BLIND = (("这个方法看不到三种情况：两份完好的拷贝都在同一条染色体上、另一条上一份都没有；评估清单以外的变异；"
+                 "基因最后三分之一里的变异（那里没有能把基因和假基因分开的碱基）。"),
+                 ("This method cannot see three cases: both intact copies on the same chromosome and none on the other; "
+                 "variants outside the assessed list; and variants in the last third of the gene (where no base tells the "
+                 "gene from the pseudogene)."))
+CYP21A2_NO_CALL = {  # reason -> why no call was made
+    "flank_depth_low": ("这一段的测序深度太低", "the sequencing depth over this stretch is too low"),
+    "flank_balance": ("基因两侧的测序深度不一致，找不到可靠的参照",
+                      ("the sequencing depth on the two sides of the gene disagrees, and no reliable reference level "
+                       "could be found")),
+    "mapq_filtered": ("这份比对文件删掉了同时匹配基因和假基因的读段，拷贝数读不出来",
+                      ("this alignment file dropped the reads that match both the gene and the pseudogene, so the copy "
+                       "number cannot be read")),
+    "reads_on_alt_contig": ("这一段有不少读段被放到了参考基因组的备用序列上，主染色体上的深度不完整",
+                            ("many reads of this stretch were placed on alternate sequences of the reference genome, so "
+                             "the depth on the main chromosome is incomplete")),
+    "no_block": ("能把基因和假基因分开的位置上没有读段", "no reads cover the positions that tell the gene from the pseudogene"),
+}  # fmt: skip
+CYP21A2_DOUBT = {  # low_confidence reason -> plain wording
+    "copy_number_between_integers": ("拷贝数落在两个整数之间", "the copy number falls between two whole numbers"),
+    "copy_number_below_two": ("拷贝数少于两份，这在检验用的样本里没有出现过",
+                              ("the copy number is below two, which did not occur in the samples used to check this "
+                               "method")),
+    "aligner_not_validated": ("这份文件的比对软件不在检验过的两种之内",
+                              "this file's alignment program is not one of the two that were checked"),
+    "gene_like_copies_uncertain": ("像基因的拷贝有几份，把握不足", "how many copies look like the gene is not settled"),
+    "weak_dip": ("有的位点上有微弱的变异迹象，不足以算数",
+                 "some positions show a faint sign of a variant, too weak to count"),
+    "variant_unplaced": ("有带致病碱基的读段说不出来自基因还是假基因",
+                         "some reads with a disease base cannot be placed on the gene or on the pseudogene"),
+    "variant_placement_weak": ("落在基因上的变异读段太少", "too few variant reads fall on the gene"),
+    "variant_copies_uncertain": ("带变异的拷贝有几份定不下来", "how many copies carry the variant is not settled"),
+}  # fmt: skip
+CYP21A2_CLASS = {  # the EMQN guideline's label of a variant (never a statement about the person)
+    "classic": ("指南把这个变异归在“经典型”一类", "The guideline lists this variant under the \"classic\" form"),
+    "non_classic": ("指南把这个变异归在“非经典型”一类（较轻的一型，有的人没有症状）",
+                    ("The guideline lists this variant under the \"non-classic\" form (the milder one; some people have no "
+                     "symptoms)")),
+    "mixed": ("指南里这个变异在经典型和非经典型里都出现过",
+              "In the guideline this variant appears under both the classic and the non-classic form"),
+}  # fmt: skip
+
+
+def _cyp21a2_names(variants: list[str], legacy: list[str]) -> str:
+    out = []
+    for i, v in enumerate(variants):
+        old = legacy[i] if i < len(legacy) and legacy[i] else ""
+        out.append(T(f"{v}（旧称 {old}）", f"{v} (legacy name {old})") if old else v)
+    return _join(out)
+
+
+def _cyp21a2_check(row: dict[str, Any]) -> dict[str, Any]:
+    """One `cyp21a2` row as a report item. `state`: carrier (a carrier pattern: an item of the carrier section) |
+    finding (no intact copy seen: a health item) | clear | unknown (no call, or the copy number was read and carrier
+    status cannot be told). Both items are a hint only whatever the row's status, and neither can enter the top list
+    (tier weak): the carrier reading rests on a small truth set and no laboratory-confirmed carrier."""
+    status, finding = row.get("status"), row.get("finding")
+    reasons, flags = row.get("reasons") or [], row.get("flags") or []
+    copies, g = row.get("copies"), row.get("gene_like_copies")
+    variants, legacy = list(row.get("variants") or []), list(row.get("legacy_names") or [])
+    nc = T(*READS_NOT_CLINICAL)
+    method = _sentences(T(*CYP21A2_METHOD), T(f"它{nc}。", f"{_cap(nc)}."))
+    validated, confirm, disease = T(*CYP21A2_VALIDATED), T(*CYP21A2_CONFIRM), T(*CYP21A2_NAME)
+    item: dict[str, Any] = {
+        "id": "reads:cyp21a2", "kind": "reads_carrier", "section": "carrier", "sensitive": False, "caveats": [],
+        "links": [], "facts": {"gene": "CYP21A2", "tool": row.get("method") or "genomemo cyp21a2", "status": status,
+                               "finding": finding, "copies": copies, "gene_like_copies": g, "variants": variants},
+    }  # fmt: skip
+    need = T("需要知道时（例如有生育计划，或者家族里有患者），", "When you need to know (for example when planning "
+                                                                "children, or when someone in your family is affected), ")
+    if status == "no_call" or finding is None:
+        why = _cap(_join([T(*CYP21A2_NO_CALL[r]) for r in reasons if r in CYP21A2_NO_CALL], "；", "; ")
+                   or T("没有得到可靠的结果", "no reliable result was obtained"))
+        return {**item, "state": "unknown", "confidence": "unknown",
+                "title": T("先天性肾上腺皮质增生症（CYP21A2）：没能判定",
+                           "Congenital adrenal hyperplasia (CYP21A2): could not be called"),
+                "what": T(f"{why}。这不是“没有致病变异”，也不是“不是携带者”，只能算不知道。",
+                          f"{why}. This is not \"no disease-causing variant\", and not \"not a carrier\": it can only "
+                          "count as not known."),
+                "sure": T("试过从原始测序读段判定，没有得到可靠的结果。",
+                          "A call from the raw sequencing reads was tried and gave no reliable result."),
+                "todo": T(f"{need}{confirm}", f"{need}{confirm[:1].lower() + confirm[1:]}")}  # fmt: skip
+    counted = T(f"基因和假基因合计 {copies} 份（多数人是 4 份），其中像基因的有 {g} 份",
+                f"{plural(copies, 'copy', 'copies')} of the gene and the pseudogene together (most people have 4), of "
+                f"which {g} look like the gene")
+    doubts = [T(*CYP21A2_DOUBT[r]) for r in reasons if r in CYP21A2_DOUBT]
+    if finding == "cannot_tell":
+        if "variant_beside_two_or_more_gene_like_copies" in flags:
+            why = T("读段里有带致病碱基的片段，但这份基因组里像基因的拷贝有 3 份以上：这个变异可能和一份完好的拷贝在同一条染色体上"
+                    "（那就不算携带者），也可能不是，短读长分不开",
+                    "Some reads carry a disease base, but this genome has 3 or more copies that look like the gene: the "
+                    "variant may sit on the same chromosome as an intact copy (which would not make a carrier) or it "
+                    "may not, and short reads cannot tell the two apart")
+        elif "variant_tracts_phase_unknown" in flags:
+            why = T("看到了两处变异，说不出它们在同一份拷贝上，还是各在一份上",
+                    "Two variants were seen, and it cannot be told whether they are on the same copy or on one each")
+        elif "variant_copies_uncertain" in reasons:
+            why = T("看到了变异，但带它的拷贝有几份定不下来",
+                    "A variant was seen, but how many copies carry it could not be settled")
+        else:
+            why = T("读段里有带致病碱基的片段，但说不出它们来自基因还是假基因（假基因上本来就带着这些碱基）",
+                    "Some reads carry a disease base, but it cannot be told whether they come from the gene or from the "
+                    "pseudogene (which carries these bases anyway)")
+        return {**item, "state": "unknown", "confidence": "unknown",
+                "title": T("先天性肾上腺皮质增生症（CYP21A2）：读到了拷贝数，是否携带判断不了",
+                           "Congenital adrenal hyperplasia (CYP21A2): the copy number was read, carrier status cannot "
+                           "be told"),
+                "what": T(f"{why}。这种结果很常见：3,202 个公开基因组里大约每 8 人有 1 人（东亚人大约每 6 人有 1 人）；"
+                          "其中有组装序列可以对照的 33 人里，1 人是携带者。它不是“携带者”，也不是“不是携带者”。"
+                          f"拷贝数本身读到了：{counted}。",
+                          f"{why}. This result is common: about 1 in 8 of 3,202 public genomes (about 1 in 6 East "
+                          "Asians); of the 33 such people with an assembly to compare against, 1 was a carrier. It is "
+                          "neither \"a carrier\" nor \"not a carrier\". The copy number itself was read: "
+                          f"{counted}."),
+                "sure": _sentences(method, validated),
+                "todo": T(f"{need}{confirm}", f"{need}{confirm[:1].lower() + confirm[1:]}")}  # fmt: skip
+    kinds = {c for c in row.get("variant_classes") or [] if c in CYP21A2_CLASS}
+    about_class = ""
+    if len(kinds) == 1:
+        about_class = T(*CYP21A2_CLASS[next(iter(kinds))]) + T(
+            "；这说的是两份拷贝都受影响时的病情类型，是变异的属性，不是对你的判断。",
+            "; this is about the form of the disease when both copies are affected, a property of the variant and not "
+            "a statement about you.")
+    elif kinds:
+        about_class = T("这几个变异在指南里分属不同的类型（经典型、非经典型）；那是变异的属性，不是对你的判断。",
+                        "The guideline lists these variants under different forms (classic, non-classic); that is a "
+                        "property of the variants, not a statement about you.")
+    hint = T("这一条只能算线索：", "This counts only as a hint: ")
+    if finding == "no_intact_copy_pattern":
+        if doubts:
+            item["caveats"].append(_not_confident(doubts))
+        seen = (T("读段里没有看到像基因的拷贝", "The reads show no copy that looks like the gene") if not g else
+                T(f"读段显示，{g} 份像基因的拷贝都带有 {_cyp21a2_names(variants, legacy)}，没有读段显示那里是正常的碱基",
+                  f"The reads show {_cyp21a2_names(variants, legacy)} on every copy that looks like the gene ({g}), and no "
+                  "read shows the normal base there"))
+        return {**item, "state": "finding", "section": "health", "tier": "weak", "confidence": "hint",
+                "title": T("CYP21A2：读段里没有看到完好的拷贝，需要临床确认",
+                           "CYP21A2: the reads show no intact copy; to be confirmed clinically"),
+                "what": _sentences(
+                    T(f"{seen}。如果属实，两份拷贝都受影响，这是{disease}患者的基因型。",
+                      f"{seen}. If real, both copies are affected, which is the genotype of people with {disease}."),
+                    about_class,
+                    T("它也可能是方法的假象：这种结果在 3,202 个公开基因组里出现过 2 次，都没有组装序列或实验室结果可以对照。",
+                      "It may also be an artefact of the method: this result occurred 2 times in 3,202 public genomes, "
+                      "and neither had an assembly or a laboratory result to compare against.")),
+                "sure": _sentences(method, T(f"{hint}这种结果的可靠程度没有被检验过。",
+                                             f"{hint}how reliable this result is has not been tested.")),
+                "todo": T("带着这份报告咨询医生（内分泌科或遗传咨询）：先做血液检查（17-羟孕酮），"
+                          f"再做临床的基因检测。{confirm}确认之前不要据此下任何结论。",
+                          "Take this report to a doctor (endocrinology or genetic counselling): a blood test first "
+                          f"(17-hydroxyprogesterone), then a clinical genetic test. {confirm} Do not draw any conclusion "
+                          "from it before it is confirmed.")}  # fmt: skip
+    if finding == "carrier_pattern":
+        if doubts:
+            item["caveats"].append(T("这次判定另有把握不足的地方：" + _join(doubts, "；", "; ") + "。",
+                                     "This call has further doubts: " + _join(doubts, "；", "; ") + "."))
+        seen = (T("读段里只看到 1 份像基因的拷贝（多数人有 2 份）：另一份可能整段缺失，或者和假基因融合了",
+                  "The reads show only 1 copy that looks like the gene (most people have 2): the other may be deleted "
+                  "outright, or fused with the pseudogene") if not variants else
+                T(f"读段显示，{g} 份像基因的拷贝里有 1 份带有 {_cyp21a2_names(variants, legacy)}",
+                  f"The reads show {_cyp21a2_names(variants, legacy)} on 1 of the {g} copies that look like the gene"))
+        return {**item, "state": "carrier", "tier": "weak", "confidence": "hint",
+                "title": T("CYP21A2：读段里有携带一个致病变异的迹象",
+                           "CYP21A2: the reads show a sign of carrying one disease-causing variant"),
+                "what": _sentences(
+                    T(f"{seen}。如果属实，这就是{disease}携带者的样子：携带者自己不会因此得病，它只与生育有关——"
+                      "伴侣也是携带者时，每个孩子大约有四分之一的可能患病。",
+                      f"{seen}. If real, this is how a carrier of {disease} looks: carriers do not become ill from it "
+                      "themselves; it matters only for children: if your partner is also a carrier, each child has "
+                      "about a one in four chance of being affected."),
+                    about_class),
+                "sure": _sentences(method, validated, T("所以这一条只能算线索。", "So this counts only as a hint.")),
+                "todo": T(f"有生育计划时，把这一条告诉医生或遗传咨询师。{confirm}确认之后，再安排伴侣做 CYP21A2 的携带者检测。",
+                          "If you are planning children, tell a doctor or genetic counsellor about this. "
+                          f"{confirm} Once it is confirmed, arrange a CYP21A2 carrier test for your partner.")}  # fmt: skip
+    if doubts:
+        item["caveats"].append(_not_confident(doubts))
+    return {**item, "state": "clear", "confidence": _group(2 if status == "called" else 1),
+            "title": T("先天性肾上腺皮质增生症（CYP21A2）：在能评估的范围内没有发现携带的迹象",
+                       "Congenital adrenal hyperplasia (CYP21A2): no sign of carrier status found in what could be "
+                       "assessed"),
+            "what": _sentences(T(f"{counted}，评估的位点上没有看到致病变异。这不能读成“不是携带者”。",
+                                 f"{_cap(counted)}, and no disease-causing variant was seen at the assessed positions. "
+                                 "This cannot be read as \"not a carrier\"."), T(*CYP21A2_BLIND)),
+            "sure": _sentences(method, validated,
+                               T("留作检验的那一半里，读成“没有发现”的 125 人中有 1 人按组装序列是携带者。",
+                                 "In the half kept aside for testing, 1 of the 125 people read as \"nothing found\" was "
+                                 "a carrier by the assembly.")),
+            "todo": T(f"如果伴侣是携带者，或者家族里有患者，仍然建议做临床检测。{confirm}",
+                      "If your partner is a carrier, or someone in your family is affected, a clinical test is still "
+                      f"advised. {confirm}")}  # fmt: skip
+
+
 # (lake table, name, row -> item or items)
-READS_CHECKS = (("smn", "SMN1", _smn_check), ("hba", "HBA", _hba_check), ("gba1", "GBA1", _gba1_checks))
+READS_CHECKS = (("smn", "SMN1", _smn_check), ("hba", "HBA", _hba_check), ("gba1", "GBA1", _gba1_checks),
+                ("cyp21a2", "CYP21A2", _cyp21a2_check))
 READS_CHECK_NAMES = {"SMN1": ("脊髓性肌萎缩症 SMN1", "SMN1 for spinal muscular atrophy"),
                      "HBA": ("α-地中海贫血的大片段缺失", "the large deletions of α-thalassaemia"),
-                     "GBA1": ("戈谢病 GBA1 被假基因遮住的变异", "the GBA1 variants of Gaucher disease that the pseudogene hides")}
+                     "GBA1": ("戈谢病 GBA1 被假基因遮住的变异", "the GBA1 variants of Gaucher disease that the pseudogene hides"),
+                     "CYP21A2": ("先天性肾上腺皮质增生症 CYP21A2", "CYP21A2 for congenital adrenal hyperplasia")}
 
 
 def _reads_checks(con, sample: str) -> list[dict[str, Any]]:
@@ -1684,12 +1900,13 @@ def _add_reads_checks(fparts: dict[str, Any], checks: list[dict[str, Any]]) -> N
         carrier["empty"] = T("在能评估的范围内，没有发现隐性遗传病的致病变异。" + (
             f"有些常见的携带者检测项目（例如{'、'.join(missing)}）在变异列表里看不到，要回到原始测序读段去查，"
             f"这份数据还没有做。{done}"
-            if missing else f"变异列表里看不到的三个常见项目（SMN1、α-地中海贫血的缺失、GBA1）{done}"),
+            if missing else "变异列表里看不到的四个常见项目（SMN1、α-地中海贫血的缺失、GBA1、CYP21A2）已经从原始测序读段补查，"
+                            "结果见下面。"),
             "Nothing found in what could be assessed: no disease-causing variant for a recessive disease." + (
             f" Some common carrier tests (such as {_and(missing)}) cannot be seen in the variant list (VCF) and need "
             f"the raw sequencing reads, which has not been done for these data yet.{done}"
-            if missing else " The three common checks that the variant list (VCF) cannot show (SMN1, the deletions "
-            "of α-thalassaemia, GBA1) were checked further from the raw sequencing reads; see below."))
+            if missing else " The four common checks that the variant list (VCF) cannot show (SMN1, the deletions "
+            "of α-thalassaemia, GBA1, CYP21A2) were checked further from the raw sequencing reads; see below."))
 
 
 # --------------------------------------------------------------------------- mitochondrial DNA
@@ -4648,7 +4865,9 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                    "PMS2（与林奇综合征有关）的第 9 和第 11 到 15 外显子、CYP21A2（与先天性肾上腺皮质增生症有关）的整个基因，"
                    "和各自的假基因几乎相同：那里的变异没有评估，没有看到变异也只算“无法判断”。"
                    + ("GBA1 已经用专门工具从原始测序读段单独分析（见“携带者状态”一节），但只覆盖已知的致病变异。"
-                      if "GBA1" in from_reads else ""),
+                      if "GBA1" in from_reads else "")
+                   + ("其中 CYP21A2 另外从原始测序读段单独分析过（见“携带者状态”一节）：拷贝数比较可靠，是否携带只能给线索。"
+                      if "CYP21A2" in from_reads else ""),
                    f"For example {pseudo_en}: short-read sequencing has difficulty telling the real gene from the "
                    "pseudogene, so results in these genes are unreliable or missing. Exons 9 and 11 to 15 of PMS2 (linked "
                    "to Lynch syndrome) and the whole of CYP21A2 (linked to congenital adrenal hyperplasia) are almost "
@@ -4656,7 +4875,10 @@ def _blind_spots(cov: dict[str, Any], leads_ran: bool = False, from_reads: froze
                    "counts only as \"cannot tell\"."
                    + (" GBA1 has been analysed separately from the raw sequencing reads with a dedicated tool (see the "
                       "\"Carrier status\" section), but this covers only the known disease-causing variants."
-                      if "GBA1" in from_reads else ""))},
+                      if "GBA1" in from_reads else "")
+                   + (" CYP21A2 was, in addition, analysed separately from the raw sequencing reads (see the \"Carrier status\" "
+                      "section): the copy number is fairly reliable, and carrier status can only be given as a hint."
+                      if "CYP21A2" in from_reads else ""))},
         _phase_spot(phase, sample),
         mito_spot,
         {"kind": "method", "title": T("还没有被报道过的变异", "Variants never reported before"),
@@ -4752,6 +4974,7 @@ def _next_steps(health: dict, carrier: dict, drugs: dict, modules: dict, sample:
         ("SMN1" in checked, ("SMN1 拷贝数", "SMN1 copy number")),
         ("HBA" in checked, ("α-地中海贫血的缺失", "α-thalassaemia deletions")),
         ("GBA1" in checked, ("GBA1（戈谢病）", "GBA1 (Gaucher disease)")),
+        ("CYP21A2" in checked, ("CYP21A2（先天性肾上腺皮质增生症）", "CYP21A2 (congenital adrenal hyperplasia)")),
         ("GENE_COPIES" in checked, ("CYP2A6 等四个基因的整基因缺失", "whole-gene deletions of CYP2A6 and the three other genes")),
         ("PHASE" in checked, ("相距很近的两个变异是否在同一份拷贝上", "whether two variants close together are on the same copy")),
         ("REPEATS" in checked, ("亨廷顿病、脆性 X 综合征等重复序列扩增",

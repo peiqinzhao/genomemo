@@ -619,9 +619,93 @@ def test_every_read_based_check_done_leaves_nothing_to_add_in_the_next_steps(con
     _table(con, "gba1", [gba1()])
     r = build_report(con, S)
     assert [c["id"] for c in r["carrier"]["checks"]] == ["reads:smn", "reads:hba", "reads:gba1"]
-    assert "三个常见项目" in r["carrier"]["empty"]
+    assert "CYP21A2" in r["carrier"]["empty"] and "还没有做" in r["carrier"]["empty"]  # one check is still missing
+    assert any("CYP21A2（先天性肾上腺皮质增生症）" in s["text"] for s in r["next_steps"])
+    _table(con, "cyp21a2", [cyp21a2()])
+    r = build_report(con, S)
+    assert [c["id"] for c in r["carrier"]["checks"]] == ["reads:smn", "reads:hba", "reads:gba1", "reads:cyp21a2"]
+    assert "四个常见项目" in r["carrier"]["empty"]
     assert not any("SMN1 拷贝数" in s["text"] or "α-地中海贫血的缺失" in s["text"] or "GBA1（戈谢病）" in s["text"]
-                   for s in r["next_steps"])
+                   or "CYP21A2（先天性肾上腺皮质增生症）" in s["text"] for s in r["next_steps"])
+
+
+def cyp21a2(**over) -> dict:
+    base = {"sample": S, "status": "called", "finding": "none_seen", "reasons": [], "flags": [], "copies": 4,
+            "gene_like_copies": 2, "variants": [], "legacy_names": [], "variant_classes": [],
+            "method": "genomemo cyp21a2"}
+    return {**base, **over}
+
+
+def test_cyp21a2_nothing_seen_is_listed_as_checked_and_never_as_not_a_carrier(con):
+    _screened(con)
+    _table(con, "cyp21a2", [cyp21a2()])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert (check["id"], check["state"], check["confidence"]) == ("reads:cyp21a2", "clear", "fairly")
+    assert "不能读成“不是携带者”" in check["what"] and "279" in check["sure"] and "MLPA" in check["todo"]
+    assert sum(r["summary"]["counts"].values()) == 0  # checked and clear is not counted
+    pseudo = next(b for b in r["blind_spots"] if "假基因" in b["title"])
+    assert "CYP21A2 另外从原始测序读段单独分析过" in pseudo["text"] and "例如 GBA1、PMS2、CYP2D6" in pseudo["text"]
+
+
+def test_a_cyp21a2_carrier_pattern_is_an_item_that_is_only_a_hint_and_stays_out_of_the_top_list(con):
+    _screened(con)
+    _table(con, "cyp21a2", [cyp21a2(finding="carrier_pattern", variants=["c.518T>A"], legacy_names=["I172N"],
+                                    variant_classes=["classic"])])  # fmt: skip
+    r = build_report(con, S)
+    (item,) = r["carrier"]["items"]
+    assert (item["id"], item["state"], item["confidence"]) == ("reads:cyp21a2", "carrier", "hint")  # called, still a hint
+    assert "如果属实" in item["what"] and "c.518T>A（旧称 I172N）" in item["what"] and "不是对你的判断" in item["what"]
+    assert "只能算线索" in item["sure"] and "MLPA" in item["todo"]
+    assert "reads:cyp21a2" not in r["summary"]["top"] and r["summary"]["counts"]["hint"] == 1
+    # one gene-like copy and no named variant: a deletion or a fusion with the pseudogene
+    one = report._cyp21a2_check(cyp21a2(finding="carrier_pattern", copies=3, gene_like_copies=1))
+    assert "只看到 1 份像基因的拷贝" in one["what"]
+
+
+def test_cyp21a2_without_an_intact_copy_is_a_health_item_that_asks_for_confirmation(con):
+    _screened(con)
+    _table(con, "cyp21a2", [cyp21a2(status="low_confidence", finding="no_intact_copy_pattern",
+                                    reasons=["no_intact_copy_pattern"], variants=["c.844G>T"], legacy_names=["V281L"],
+                                    variant_classes=["non_classic"])])  # fmt: skip
+    r = build_report(con, S)
+    (item,) = r["health"]["items"]
+    assert (item["id"], item["confidence"], item["tier"]) == ("reads:cyp21a2", "hint", "weak")
+    assert "如果属实" in item["what"] and "方法的假象" in item["what"] and "17-羟孕酮" in item["todo"]
+    assert "reads:cyp21a2" not in r["summary"]["top"]
+
+
+@pytest.mark.parametrize("over", [
+    {"status": "low_confidence", "finding": "cannot_tell", "reasons": ["variant_unplaced"]},
+    {"status": "low_confidence", "finding": "cannot_tell", "flags": ["variant_beside_two_or_more_gene_like_copies"],
+     "copies": 5, "gene_like_copies": 3, "variants": ["c.844G>T"]},
+    {"status": "no_call", "finding": None, "copies": None, "gene_like_copies": None, "reasons": ["mapq_filtered"]},
+])
+def test_cyp21a2_cannot_tell_and_no_call_are_unknown_and_never_a_negative(con, over):
+    _screened(con)
+    _table(con, "cyp21a2", [cyp21a2(**over)])
+    r = build_report(con, S)
+    (check,) = r["carrier"]["checks"]
+    assert check["state"] == "unknown" and check["confidence"] == "unknown" and r["carrier"]["items"] == []
+    assert "不是携带者”" in check["what"]  # neither "a carrier" nor "not a carrier"
+    assert r["summary"]["counts"]["unknown"] == 1
+    assert "CYP21A2 另外从原始测序读段单独分析过" not in next(b for b in r["blind_spots"] if "假基因" in b["title"])["text"]
+
+
+def test_the_cyp21a2_item_reads_the_same_in_english():
+    from genomemo import i18n
+
+    with i18n.use_lang("en"):
+        items = [report._cyp21a2_check(cyp21a2(**over)) for over in (
+            {}, {"finding": "carrier_pattern", "variants": ["c.518T>A"], "legacy_names": ["I172N"],
+                 "variant_classes": ["classic"]},
+            {"status": "low_confidence", "finding": "no_intact_copy_pattern", "variants": ["c.844G>T"],
+             "variant_classes": ["non_classic"], "reasons": ["no_intact_copy_pattern", "weak_dip"]},
+            {"status": "low_confidence", "finding": "cannot_tell", "reasons": ["variant_copies_uncertain"]},
+            {"status": "no_call", "finding": None, "reasons": ["flank_balance"]})]
+    text = " ".join(str(i[k]) for i in items for k in ("title", "what", "sure", "todo", "caveats"))
+    assert not re.search(r"[一-鿿]", text)
+    assert "never" not in items[1]["what"] and "If real" in items[1]["what"] and "a hint" in items[1]["sure"]
 
 
 @pytest.mark.parametrize(("status", "ran"), [(None, False), ("failed", False), ("ok", True), ("partial", True)])

@@ -95,6 +95,12 @@ NOT_SEEN_ZH = {
     "near_identical_copy": ("基因的一部分与另一个几乎相同的拷贝（[[pseudogene|假基因]]）很像，短读长测序不一定分得开",
                             ("Part of the gene closely resembles another, almost identical copy (a [[pseudogene|pseudogene]]), "
                             "and short-read sequencing cannot always tell them apart")),
+    "cyp21a2_limits": (("CYP21A2 是从原始测序读段读的（拷贝数，以及一份已知变异清单上的线索）。它看不到：两份完好的拷贝在同一条染色体上、"
+                        "另一条上一份都没有；清单以外的变异；基因最后三分之一里的变异（那里没有能把基因和[[pseudogene|假基因]]分开的碱基）"),
+                       ("CYP21A2 was read from the raw sequencing reads (the copy number, and leads from a list of known "
+                        "variants). It cannot see: two intact copies on one chromosome and none on the other; variants "
+                        "outside the list; variants in the last third of the gene (where no base tells the gene from the "
+                        "[[pseudogene|pseudogene]])")),
     "hard_to_map": ("编码区有一部分落在短读长难以准确定位的区域",
                     "Part of the coding region lies where short reads are hard to place accurately"),
     "sex_unknown": ("没有登记性别：X 染色体上的结果无法解读", "No sex registered: results on the X chromosome cannot be interpreted"),
@@ -284,6 +290,15 @@ def gene_note(r: dict[str, Any], command: str) -> str:
     if status == "unclear":
         if pattern in ("exon_deletion_seen", "exon_deletion_and_variant"):
             return exon_unclear_note(r)
+        if pattern == "cyp21a2_carrier_pattern":
+            return T("原始测序读段里有携带一个致病变异的迹象。如果属实，这就是携带者的样子；但这个方法在这一点上只能给线索，不能算携带者结果。见上面的卡片。",
+                     "The raw sequencing reads show a sign of carrying one disease-causing variant. If real, this is how "
+                     "a carrier looks; but on this point the method can only give a hint, and it is not counted as a "
+                     "carrier result. See the card above.")  # fmt: skip
+        if pattern == "cyp21a2_no_intact_copy":
+            return T("原始测序读段里没有看到完好的拷贝。如果属实，可能与你本人的健康有关；这种结果的可靠程度没有被检验过，只能算线索。见上面的卡片。",
+                     "The raw sequencing reads show no intact copy. If real, this may matter for your own health; how "
+                     "reliable this result is has not been tested, so it is only a hint. See the card above.")  # fmt: skip
         if pattern == "low_quality_call":
             return T("读到一个被报告为致病的变异，但检测质量不足，可能是测序假象：既不能说是携带者，也不能说没有。",
                      "A variant reported as pathogenic was read, but the quality of the call is too low and it may be a "
@@ -314,6 +329,10 @@ def gene_note(r: dict[str, Any], command: str) -> str:
             "no_deletion_found": ("没有发现评估过的几种 α 基因缺失；α 基因内的点突变由小变异列表负责。",
                                   ("None of the assessed α-gene deletions was found; point mutations inside the α genes "
                                   "are covered by the small-variant list (VCF).")),
+            "cyp21a2_none_seen": ("从原始测序读段读了拷贝数和一份已知变异的清单，没有看到携带的迹象（不等于不是携带者：看不到的情况见“看不到的”一栏）。",
+                                  ("The copy number and a list of known variants were read from the raw sequencing reads, "
+                                  "and no sign of carrier status was seen (this is not the same as not being a carrier: "
+                                  "what cannot be seen is in the \"not seen\" column).")),
             "gba1_none_found": ("读段工具列出的已知致病变异一个都没有找到（只覆盖它名单上的变异）。",
                                 ("None of the known pathogenic variants on the read-based tool's list was found (it covers "
                                 "only the variants on its list).")),
@@ -351,12 +370,21 @@ def gene_note(r: dict[str, Any], command: str) -> str:
         return T("试过从原始测序读段判断，工具没有给出可靠的结果。不是“没有”。",
                  "Reading it from the raw sequencing reads was tried, and the tool gave no reliable result. This does "
                  "not mean \"none\".")  # fmt: skip
-    if pattern == "no_caller":
-        return T(("CYP21A2 与几乎相同的假基因 CYP21A1P 紧挨着，基因转换、融合和拷贝数变化都读不出来，本项目也没有专门的工具。"
-                  "先天性肾上腺皮质增生症的携带者状态需要临床检测。"),
-                 ("CYP21A2 sits right next to the almost identical pseudogene CYP21A1P; gene conversions, fusions and "
-                  "copy-number changes cannot be read, and this project has no dedicated tool. Carrier status for "
-                  "congenital adrenal hyperplasia needs a clinical test."))  # fmt: skip
+    if pattern == "module_cannot_tell":
+        return T(("从原始测序读段读到了拷贝数，但是否携带判断不了：带致病碱基的读段说不出来自基因还是假基因，或者变异旁边另有两份以上像基因的拷贝。"
+                  "这种结果很常见（公开基因组里大约每 8 人有 1 人），既不是“携带者”，也不是“没有”。"),
+                 ("The copy number was read from the raw sequencing reads, but carrier status cannot be told: the reads "
+                  "with a disease base cannot be placed on the gene or on the pseudogene, or the variant sits beside two "
+                  "or more other copies that look like the gene. This result is common (about 1 in 8 public genomes), "
+                  "and it is neither \"a carrier\" nor \"none\"."))  # fmt: skip
+    if pattern == "no_caller":  # a row written before `genomemo reads cyp21a2` existed
+        cmd = _module_command("cyp21a2", command)
+        return T((f"CYP21A2 与几乎相同的假基因 CYP21A1P 紧挨着，小变异列表读不了它，要从原始测序读段判断（{cmd}）。"
+                  "这一行是在那一步加入之前生成的：运行那一步，再重新运行携带者筛查。不是“没有”。"),
+                 ("CYP21A2 sits right next to the almost identical pseudogene CYP21A1P; the small-variant list (VCF) "
+                  f"cannot read it, and it has to be read from the raw sequencing reads ({cmd}). This row was made "
+                  "before that step existed: run the step, then run the carrier screen again. This does not mean "
+                  "\"none\"."))  # fmt: skip
     if pattern == "no_callable":
         return T("这个样本没有可评估区域的信息，没有记录不能当作没有变异。",
                  "This sample has no information on callable regions, so no record cannot be taken as no variant.")
@@ -594,12 +622,13 @@ def cards(con, sample: str, rows: list[dict[str, Any]], command: str) -> list[di
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for r in sorted(want, key=lambda x: x["status"] != "carrier"):
-        if r["status"] == "unclear" and not any(e["role"] == "unclear" and e["source"] == "repeats" for e in r.get("evidence") or []):
+        if r["status"] == "unclear" and not any(e["role"] == "unclear" and e["source"] in ("repeats", "cyp21a2")
+                                                for e in r.get("evidence") or []):
             out.append(_unclear_card(r, command))
             continue
         for e in r.get("evidence") or []:
             # a low-quality call beside a carrier result is said in the table's note, not carded
-            if not (e["role"] == "carrier" or (e["role"] == "unclear" and e["source"] == "repeats")):
+            if not (e["role"] == "carrier" or (e["role"] == "unclear" and e["source"] in ("repeats", "cyp21a2"))):
                 continue
             key = f"{e['source']}:{e['ref']}"
             if key in seen:  # HBA1 and HBA2 share the cluster's evidence
@@ -611,11 +640,12 @@ def cards(con, sample: str, rows: list[dict[str, Any]], command: str) -> list[di
                 item = report._finding_item(dict(f), f.get("n_plp_in_gene") or 1)
                 if e.get("pattern") == "x_linked_carrier":
                     item = _xl_carrier(item, r["gene"], r["condition_zh"])
-            elif e["source"] in ("smn", "hba", "gba1", "repeats"):
+            elif e["source"] in ("smn", "hba", "gba1", "cyp21a2", "repeats"):
                 mrow = module_rows.get(key) or _module_row(con, sample, e["source"], e["ref"])
                 if mrow is not None:
                     item = (report._gba1_checks(mrow)[0] if e["source"] == "gba1" else report._smn_check(mrow) if e["source"] == "smn"
-                            else report._hba_check(mrow) if e["source"] == "hba" else report._repeat_item(mrow))  # fmt: skip
+                            else report._hba_check(mrow) if e["source"] == "hba"
+                            else report._cyp21a2_check(mrow) if e["source"] == "cyp21a2" else report._repeat_item(mrow))  # fmt: skip
             if item is None:
                 continue
             item = {**item, "id": f"carrier:{key}", "sensitive": bool(item.get("sensitive") or r.get("sensitive")),
@@ -747,6 +777,9 @@ def _where(r: dict[str, Any]) -> dict[str, str] | None:
         return {"to": "/#repeats", "label": T("报告的“重复序列扩增”一节", "the Repeat expansions section of the report")}
     if r.get("basis") == "sv_leads":
         return {"to": "/leads#sv", "label": T("“大片段变化”一节里的这一条", "this item in the Large DNA changes section")}
+    if r.get("basis") == "cyp21a2":  # the no-intact-copy reading is a health item of the report, the other a carrier item
+        return {"to": "/#health" if r.get("pattern") == "cyp21a2_no_intact_copy" else "/#carrier",
+                "label": T("报告里的这一条", "this item in the report")}  # fmt: skip
     if r.get("basis") in ("smn", "hba", "gba1"):
         return {"to": "/#health" if r["status"] == "see_findings" else "/#carrier",
                 "label": T("报告里的这一条", "this item in the report")}  # fmt: skip
@@ -783,7 +816,8 @@ def compose(con, sample: str, rows: list[dict[str, Any]], run: dict[str, Any]) -
                       "daughter (who would be a carrier) and not to sons."))  # fmt: skip
     inputs = run.get("inputs_present") or {}
     missing = [f"uv run {c} {sample}" for m, c in (("smn", "genomemo reads smn"), ("hba", "genomemo reads hba"),
-                                                    ("gba1", "genomemo reads gba1"), ("repeats", "genomemo reads repeats"),
+                                                    ("gba1", "genomemo reads gba1"), ("cyp21a2", "genomemo reads cyp21a2"),
+                                                    ("repeats", "genomemo reads repeats"),
                                                     ("exon_copies", "genomemo reads exons"))
                if not inputs.get(m)]  # fmt: skip
     listed = {r["gene"] for r in rows}

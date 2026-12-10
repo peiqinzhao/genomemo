@@ -151,7 +151,24 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
   这六篇只核对了 PubMed 上的摘要。
   检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析（含它自带的 GBA 调用结果）、纽约基因组中心的 BWA-MEM 比对、
   人类泛基因组参考联盟（HPRC）第 2 版的组装序列，以及同一批人的 Oxford Nanopore 长读长数据（1KG_ONT_VIENNA）。
-  模块里只写了汇总数字，没有任何一个样本的结果。HPRC 数据的使用条款没有单独查。
+  模块里只写了汇总数字，没有任何一个样本的结果。HPRC 数据的使用条款见下面 CYP21A2 一条。
+- **CYP21A2（`genomemo reads cyp21a2`）**：方法是本项目自己写的，不用外部工具（只调用 samtools）。
+  随代码发布的位点表 `src/genomemo/reads/cyp21a2_sites.tsv` 有 179 行：GRCh38 参考序列里基因和假基因 CYP21A1P 不同的 88 个碱基，
+  和 ClinVar（2026-11-29 版）里 CYP21A2 另外 91 个致病单碱基变异；变异名称按 NM_000500.9，旧称取自 ClinVar 记录自己的别名，
+  表型分类取自 EMQN 指南的表 6（Baumgartner-Parzer et al., Eur J Hum Genet 2020;28:1341-1367，PMID 32616876；核对了 PMC 上的全文）。
+  表里每个位点另有两个比例：公开组装序列里，基因拷贝和假基因拷贝各有多大比例带着各自的碱基（260 份基因拷贝、259 份假基因拷贝）。
+  这是汇总数字，不含任何一个人的序列、结果或样本编号。
+  检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析（3,202 人各取这一段的读段）、纽约基因组中心的 BWA-MEM 比对（55 人）、
+  人类泛基因组参考联盟（HPRC）第 2 版和 HGSVC3 的组装序列。模块里只写了汇总数字，没有任何一个样本的结果。
+  这两套组装数据的条款，2026-12-09 读了原文：
+  - HPRC 的数据使用说明（humanpangenome.org/data-use，日期 2025-04-14）写明数据属于公有领域，不受专利和版权限制；
+    要求使用者不做任何可能重新识别参与者的事，不出售泛基因组参考；并请使用者致谢。按它给的原文：
+    "We would like to acknowledge the Human Pangenome Reference Consortium (BioProject ID: PRJNA730823) and its funder,
+    the National Human Genome Research Institute (NHGRI)."
+  - HGSVC 的数据再利用声明（internationalgenome.org 上的 README_hgsvc_datareuse_statement）按 Fort Lauderdale 原则：
+    数据可以使用，全局分析由联盟先发表，联盟的第一篇主要论文发表之后不再有这条限制；声明里没有写许可名称，也没有区分 HGSVC 的各期。
+    HGSVC3 的论文已经发表：Logsdon et al., Nature 2025;644:430-441（PMID 40702183）。
+  这里用到的只是每个位点上的汇总比例和逐人对照后的汇总数字；别的模块用到这两套数据时同样按这两条处理。
 - **整基因缺失（`genomemo reads genedel`）**：方法是本项目自己写的，不用外部工具。等位基因的名字来自 PharmVar 的 CYP2A6 存档表
   （页面注明 2014-01-21 更新）和 PyPGx 0.28.0 的等位基因表；指南情况查的是 FDA 的 Table of Pharmacogenetic Associations、
   DailyMed 上 belzutifan 和 lazertinib 的美国说明书、CPIC 和 ClinPGx 的公开接口（查询日期写在每一行的 `guideline` 里）。
@@ -164,13 +181,13 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
   检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析、纽约基因组中心的 BWA-MEM 比对、
   人类泛基因组参考联盟（HPRC）第 2 版和 HGSVC3 的组装序列与结构变异结果、GeT-RM 的共识分型（Pratt et al., J Mol Diagn 2016，
   PMID 26621101）、1000 Genomes 的 aCGH 探针数据（GEO GSE70188）。模块里只写了汇总数字，没有任何一个样本的结果。
-  HPRC 和 HGSVC3 数据的使用条款没有单独查。
+  HPRC 和 HGSVC3 数据的使用条款见上面 CYP21A2 一条。
 - **整段外显子的缺失和重复（`genomemo reads exons`）**：方法是本项目自己写的，不用外部工具。统计量文件的来源见上面
   「1000 Genomes 的 DRAGEN 重分析」一节。页面上关于 DMD 的一句引用 Bladen et al., Hum Mutat 2015（PMID 25604253）和
   Kong et al., BMC Med Genet 2019（PMID 31412794），两篇都核对了 PubMed 上的摘要。
   检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析（331 人各取基因外显子处的读段片段）、
   纽约基因组中心的 BWA-MEM 比对（30 人）、1000 Genomes 高覆盖度数据的结构变异结果、HGSVC3 和 HPRC 的组装变异结果、
-  gnomAD v4.1 的结构变异位点文件。模块里只写了汇总数字，没有任何一个样本的结果。HGSVC3 和 HPRC 数据的使用条款没有单独查。
+  gnomAD v4.1 的结构变异位点文件。模块里只写了汇总数字，没有任何一个样本的结果。HGSVC3 和 HPRC 数据的使用条款见上面 CYP21A2 一条。
 - **读 gVCF 的检验**（`genomemo ingest gvcf`）：检验用的数据只在本机读取、不进仓库，模块里只写了汇总数字。
   - GIAB v4.2.1 的 HG001 和 HG003 标准答案（NIST），条款同上表的 GIAB 一行。
   - DeepVariant 1.10.0 的示例输出（Google，`storage.googleapis.com/deepvariant/case-study-outputs/`）：数据桶里没有许可文件；程序本身是 BSD-3-Clause。
@@ -185,7 +202,7 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
   按上表同一行的条款处理，没有再单独查各文件自己的说明。
   检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析自带的 SV 和 CNV 文件（91 人，另有 1,126 人只读了几个基因处的记录）、
   HGSVC3 的长读长组装变异结果（1.0 版，63 人）、1000 Genomes 结构变异结果里同一批人的基因型。模块里只写了汇总数字，没有任何一个样本的结果。
-  HGSVC3 数据的使用条款没有单独查。
+  HGSVC3 数据的使用条款见上面 CYP21A2 一条。
 - **结构变异线索**（`genomemo candidates sv`）：只读已经导入的表，以及上表已有的 ClinGen、GenCC、gnomAD 和 1000 Genomes 数据；
   不下载新数据，不调用外部工具。检验用的也是上一条列出的那些公开数据，模块里只写了汇总数字。
 - **α-地中海贫血缺失的断点坐标**：ITHANET（IthaGenes）收录的各缺失类型，条目编号写在 `src/genomemo/reads/hba.py` 里。

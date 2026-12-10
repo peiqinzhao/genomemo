@@ -89,9 +89,10 @@ BLIND_SPOT_GENES = {
     "PMS2": "close pseudogene (PMS2CL): exons 12-15 are identical or nearly identical to it, exons 9 and 11 share "
             "sequence in part. A missing record there reads unknown; Lynch-syndrome variants in those exons are "
             "not assessed. Exons 1-8 and 10 are read normally",
-    "CYP21A2": "in the RCCX repeat with its pseudogene CYP21A1P: copy changes, fusions and gene conversions cannot "
-               "be read from short reads, so congenital adrenal hyperplasia carrier status is not assessed; a "
-               "missing record in the gene reads unknown",
+    "CYP21A2": "in the RCCX repeat with its pseudogene CYP21A1P: copy changes, fusions and gene conversions are not "
+               "in the VCF, and a missing record in the gene reads unknown. Table cyp21a2 (when `genomemo reads "
+               "cyp21a2` ran) gives the copy number and leads to carrier status of congenital adrenal hyperplasia, "
+               "a hint only",
     "CYP2D6": "pseudogenes and copy-number changes (deletions, duplications, hybrids)",
     "CYP2A6": "whole-gene deletion (*4), duplications and CYP2A6/CYP2A7 hybrids are not in the VCF; table gene_copies "
               "holds the copy number when the reads were analysed (run_sql), an inferred result",
@@ -217,6 +218,15 @@ TABLE_NOTES = {
            "not_assessed. no_call or no row is unknown, never 'four genes'. αα/αα means none of the assessed "
            "deletions was found; point mutations and rare deletions are not covered. Not a clinical test: confirm "
            "with a blood count, haemoglobin analysis and gap-PCR or MLPA.",
+    "cyp21a2": "Per sample, CYP21A2 (congenital adrenal hyperplasia) from the reads by this project's own method: "
+               "status called|low_confidence|no_call, copies (CYP21A2 + pseudogene CYP21A1P units, 4 is usual), "
+               "gene_like_copies, finding none_seen|carrier_pattern|no_intact_copy_pattern|cannot_tell, variants "
+               "(ClinVar names on NM_000500.9; legacy_names; variant_classes classic|non_classic belong to the "
+               "variant, never to the person), reasons, flags, not_assessed. Copy number is fairly certain at most; "
+               "carrier_pattern and no_intact_copy_pattern are a hint only (frozen rules found 8 of 10 carriers and "
+               "called 1 of 145 non-carriers; no laboratory-confirmed carrier was tested): say 'if real' and name "
+               "the clinical test (sequencing plus MLPA, with the parents). cannot_tell and no_call are no verdict; "
+               "none_seen is 'no sign seen in what was assessed', never 'not a carrier'.",
     "gba1": "Per sample, GBA1 from the reads (Gauchian), for the Gaucher-disease variants that the pseudogene GBAP1 "
             "hides from a VCF: status called|low_confidence|no_call, gaucher none_found|carrier|biallelic|"
             "phase_unknown, variants (tool names; legacy_names give the old numbering, L483P = L444P), "
@@ -1505,8 +1515,10 @@ CARRIER_ROW_KEYS = ["gene", "paper_symbol", "inheritance", "conditions", "status
     both copies, two variants with unknown phase, a man's only X copy, or a dominant reading; word it
     from clinical_findings) | unclear | none_found (nothing found in what could be assessed; coverage
     and not_seen say what supports it and what was not seen) | not_assessable (never a negative).
-    X-linked genes follow the registered sex. SMN1, HBA1/HBA2, GBA1, FMR1, FXN and AFF2 take their status
-    from the reads (tables smn, hba, gba1, repeats). Deletions and duplications of whole exons (the other
+    X-linked genes follow the registered sex. SMN1, HBA1/HBA2, GBA1, CYP21A2, FMR1, FXN and AFF2 take their
+    status from the reads (tables smn, hba, gba1, cyp21a2, repeats). CYP21A2: only its copy number is fairly
+    certain; a carrier pattern is unclear and a hint only (confirm by sequencing plus MLPA), "cannot tell"
+    (about 1 person in 8) is not_assessable, none_found is never "not a carrier". Deletions and duplications of whole exons (the other
     108 genes, from read depth: exon_status, exon_events) are read as the notes say: a deletion makes
     the gene unclear, a duplication is a note. FMR1 is sensitive: its status is withheld unless
     gene='FMR1' is asked. Unless one gene is asked, none_found genes come as a compact list.

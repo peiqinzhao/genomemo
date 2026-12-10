@@ -376,8 +376,8 @@ function BlindSpots({ s }: { s: Summary | undefined }) {
       id="blind-spots"
       title={t("这份数据看不到什么", "What these data cannot see")}
       sub={t(
-        "短读长测序的小变异 VCF 有固定的盲区。下面这些情况，“没有发现”只能说明没有检测，不能当作阴性结果。其中几类在有原始读段（CRAM）时由专门的步骤另外去看：CYP2D6、HLA、SMN1、α-地中海贫血的缺失、GBA1、几个整基因缺失、重复扩增和线粒体 DNA；那一步有没有运行、结果如何，以报告页和各结果页为准。",
-        'A small-variant VCF from short-read sequencing has fixed blind spots. In the cases below, "nothing found" only means it was not tested and cannot be taken as a negative result. Several of them are looked at separately by dedicated steps when the raw reads (CRAM) are available: CYP2D6, HLA, SMN1, the alpha-thalassaemia deletions, GBA1, a few whole-gene deletions, repeat expansions and mitochondrial DNA; whether such a step ran, and what it found, is on the report page and the result pages.',
+        "短读长测序的小变异 VCF 有固定的盲区。下面这些情况，“没有发现”只能说明没有检测，不能当作阴性结果。其中几类在有原始读段（CRAM）时由专门的步骤另外去看：CYP2D6、HLA、SMN1、α-地中海贫血的缺失、GBA1、CYP21A2、几个整基因缺失、重复扩增和线粒体 DNA；那一步有没有运行、结果如何，以报告页和各结果页为准。",
+        'A small-variant VCF from short-read sequencing has fixed blind spots. In the cases below, "nothing found" only means it was not tested and cannot be taken as a negative result. Several of them are looked at separately by dedicated steps when the raw reads (CRAM) are available: CYP2D6, HLA, SMN1, the alpha-thalassaemia deletions, GBA1, CYP21A2, a few whole-gene deletions, repeat expansions and mitochondrial DNA; whether such a step ran, and what it found, is on the report page and the result pages.',
       )}
     >
       <ul className="blind-list">

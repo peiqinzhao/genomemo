@@ -6,7 +6,7 @@ reads from 300 bases over coding sequence, and neither file comes with every gen
 every coding exon of 108 of the 113 genes of panels/carrier_screening.yaml, compares each count with what a panel of
 public genomes gives for two copies (one on a man's chrX), and reports runs of exons at another copy number. The five
 genes left out have their own answer (NOT_READ): SMN1 (`reads smn`), HBA1 and HBA2 (`reads hba`), GBA1 (`reads
-gba1`); CYP21A2 has none. FMR1, FXN and AFF2 are read here: their repeat module sizes only the repeat. One row per
+gba1`), CYP21A2 (`reads cyp21a2`). FMR1, FXN and AFF2 are read here: their repeat module sizes only the repeat. One row per
 sample and gene goes to the lake table `exon_copies`; the counts and a summary go to data/results/exoncnv/<sample>/.
 samtools only, no outside tool.
 
@@ -202,7 +202,7 @@ METHOD = "genomemo exoncnv"
 METHOD_VERSION = "1"
 
 # The genes of panels/carrier_screening.yaml this step does not read, and what answers them instead.
-NOT_READ = {"SMN1": "smn", "HBA1": "hba", "HBA2": "hba", "GBA1": "gba1", "CYP21A2": "no_caller"}
+NOT_READ = {"SMN1": "smn", "HBA1": "hba", "HBA2": "hba", "GBA1": "gba1", "CYP21A2": "cyp21a2"}
 
 # --- counting and the panel's exon checks (the study's, unchanged) --------------------------------------------------
 MIN_MAPQ = 20  # a fragment counts when one of its reads over the window has at least this mapping quality

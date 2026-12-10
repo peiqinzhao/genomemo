@@ -540,13 +540,13 @@ def _haplogroup_step(sample_id: str) -> list[tuple[str, list[str]]]:
 
 def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
     """The callers that read the CRAM: for a pharmacogene (CYP2D6, HLA; they run before PharmCAT, which
-    takes their result), for carrier status (SMN1 copy number, alpha-thalassaemia deletions, GBA1), for the
+    takes their result), for carrier status (SMN1 copy number, alpha-thalassaemia deletions, GBA1, CYP21A2), for the
     whole-gene deletions (CYP2A6, GSTM1, GSTT1, UGT2B17), for repeat expansions, for phase (which variants
     share a copy; the longest step, about an hour) and, last, for exon deletions and duplications of the carrier genes
     (before `carrier run`, which reads them). One whose tool is not installed is skipped with a line saying so: its
     result then stays "not called", never negative."""
     from .config import LAKE
-    from .reads import cyp2d6, exoncnv, gba1, genedel, hba, hla, phase, repeats, smn
+    from .reads import cyp2d6, cyp21a2, exoncnv, gba1, genedel, hba, hla, phase, repeats, smn
     from .vcftools import require
 
     steps = []
@@ -556,6 +556,8 @@ def _read_callers(sample_id: str) -> list[tuple[str, list[str]]]:
                                         ("alpha-thalassaemia deletions from the reads", "hba",
                                          lambda: require("samtools"), hba.TABLE),
                                         ("GBA1 from the reads", "gba1", gba1.find_tool, gba1.TABLE),
+                                        ("CYP21A2 from the reads", "cyp21a2", lambda: require("samtools"),
+                                         cyp21a2.TABLE),
                                         ("whole-gene deletions from the reads", "genedel",
                                          lambda: require("samtools"), genedel.TABLE),
                                         ("repeat expansions from the reads", "repeats", repeats.find_tool, repeats.TABLE),

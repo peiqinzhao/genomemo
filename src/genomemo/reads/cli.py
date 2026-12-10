@@ -14,6 +14,9 @@ hba <sample>        alpha-thalassaemia deletions in the HBA1/HBA2 cluster (-α3.
                     triplications, from depth and read pairs on chr16 -> table hba (a few seconds).
 gba1 <sample>       Gaucher-disease variants of GBA1 that its pseudogene GBAP1 hides from a VCF (p.Leu483Pro = L444P,
                     the recombinant alleles) and GBA1/GBAP1 copy changes (Gauchian) -> table gba1 (about 1 minute).
+cyp21a2 <sample>    CYP21A2 (congenital adrenal hyperplasia), which its pseudogene CYP21A1P hides from a VCF: the copy
+                    number, and leads to carrier status from the bases that tell the two apart (samtools only)
+                    -> table cyp21a2 (about a second).
 genedel <sample>    copy number of four genes that are often deleted outright, most of all in East Asians: CYP2A6
                     (the *4 deletion), GSTM1, GSTT1 and UGT2B17, from depth (samtools only) -> table gene_copies
                     (a few seconds).
@@ -170,6 +173,26 @@ def gba1(sample_id: str) -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     console.print(f"[dim]Not a clinical test: a variant found here needs confirmation in a clinical lab (long-range "
                   f"PCR and sequencing, MLPA). Raw output: data/results/gba1/{sample_id}/[/dim]")
+
+
+@app.command()
+def cyp21a2(sample_id: str) -> None:
+    """CYP21A2 of one sample from its reads, by this project's own method: the copy number of the gene and its
+    pseudogene CYP21A1P, and leads to carrier status of congenital adrenal hyperplasia -> table cyp21a2 (about a
+    second)."""
+    from ..config import get_sample
+    from .callable import ReferenceMismatch
+    from .cyp21a2 import build_cyp21a2
+
+    try:
+        summary = build_cyp21a2(get_sample(sample_id))
+    except (ReferenceMismatch, RuntimeError, ValueError, FileNotFoundError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    console.print("[dim]Not a clinical test. The copy number is the solid part; a carrier pattern is a hint only, "
+                  "\"cannot tell\" and no_call are no verdict, and none_seen is never \"not a carrier\". Confirmation: "
+                  f"sequencing plus MLPA in a clinical laboratory. Raw output: data/results/cyp21a2/{sample_id}/[/dim]")
 
 
 @app.command()
