@@ -159,6 +159,11 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
     HPRC 第 2 版和 HGSVC3 的组装序列（590 条单倍型这一段的序列；使用条款见下面 CYP21A2 一条）、1000 Genomes 的 DRAGEN 4.2.7
     重分析（281 人这一段的读段和变异记录）、纽约基因组中心的 BWA-MEM 比对（50 人）、1000 Genomes 的外显子组测序比对
     （IGSR 的 GRCh38 版，17 人）。逐人的表只留在 `data/`，模块说明里只有汇总数字。
+- **「带一份不读成只是携带者」的规则**（2026-12-10；规则和数字在 `src/genomemo/screen.py` 的说明里）：规则本身只读已有的表（ClinVar、GenCC、ClinGen 的剂量评分）。
+  - 测量时另外读了两份公开文件，只在本机读取、不进仓库，规则运行时不需要它们：ClinGen Evidence Repository 的导出文件
+    （2026-12-10 下载，34 MB；专家组对每个变异写明的遗传方式，用来对照；它的使用条款没有查），和 ClinVar 的
+    `submission_summary.txt.gz`（2026-12-08 版，409 MB）。仓库里只有汇总数字。
+  - ATM 截短变异与乳腺癌风险：Breast Cancer Association Consortium, N Engl J Med 2021;384(5):428-439（PMID 33471991），只读了摘要。
 - **携带者筛查里 F8 和 RPGR 两处盲区的数字**（2026-12-10 测量；卡片上的句子在 `src/genomemo/carrier_plain.py`）：
   - F8 倒位占多大比例：Lakich D et al., Nat Genet 1993;5(3):236-241（PMID 8275087）；Feng Y et al., Haemophilia
     2021;27(1):e88-e92（PMID 33245802，PMC7898705）。模块说明里另引 Bagnall RD et al., Blood 2002;99(1):168-174（PMID 11756167）。

@@ -750,6 +750,29 @@ export function reasonText(r: string): string {
       `人群频率 ${fmtAf(m[1])} 对完全外显的显性疾病来说偏高`,
       `Population frequency ${fmtAf(m[1])} is high for a fully penetrant dominant condition`,
     );
+  if (r.includes("the record names a recessive condition only, but")) {
+    const head = r.startsWith("two variants on the same copy")
+      ? t("两个变异在同一份拷贝上，相当于一份拷贝受影响", "Two variants on the same copy, so one affected copy")
+      : t("发现一份拷贝", "One copy found");
+    const why = r.includes("haploinsufficient")
+      ? t(
+          "ClinGen 的评估认为这个基因只剩一份正常拷贝就可能不够",
+          "ClinGen scores this gene as haploinsufficient (one working copy can be too little)",
+        )
+      : r.includes("this is a loss-of-function variant")
+        ? t(
+            "这是一个让基因失去功能的变异，而 ClinVar 里这个基因另有同类变异只记在显性遗传的病名下",
+            "this is a loss-of-function variant, and ClinVar holds another one of this gene under a dominant condition only",
+          )
+        : t(
+            "ClinVar 里这个基因另有同类变异（不让基因失去功能的那一类）只记在显性遗传的病名下",
+            "ClinVar holds another variant of this gene that is not a loss of function, as this one, under a dominant condition only",
+          );
+    return t(
+      `${head}；ClinVar 的记录只写了隐性遗传的病，但${why}：没有读成“只是携带者”`,
+      `${head}; the record names a recessive condition only, but ${why}: not read as carrier status only`,
+    );
+  }
   if (r.startsWith("one copy found; the gene has both dominant and recessive conditions"))
     return t(
       "发现一份拷贝；该基因既有显性也有隐性遗传的疾病，可能只是携带者——需确认此变异导致的是哪一种疾病",

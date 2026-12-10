@@ -43,6 +43,33 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                (no `hba` row) such a variant stays "biallelic": the VCF alone cannot tell.
   inheritance  taken from GenCC for the variant's own condition when ClinVar's MONDO id matches
                a curated gene-disease pair, otherwise from everything curated for the gene.
+               A record's conditions name what its submitters looked at, not everything the allele does:
+               conditions that GenCC does not hold for the gene are ignored, so "recessive" read this way
+               can be wrong. In a gene that also has a dominant condition, one copy is therefore not read
+               as carrier status only (`moi_guard`; pattern dominant_or_recessive, tier look, with the
+               reason) when (a) ClinGen scores the gene as haploinsufficient (score 3), or (b) ClinVar
+               holds a P/LP record with one star or more, of the same kind of allele in that gene (loss
+               of function, or not), whose matched conditions are all dominant. A loss of function is
+               ClinVar's own consequence (nonsense, frameshift, splice donor or acceptor; where it gives
+               none, a change of length that shifts the frame) or this project's HIGH impact. The guard
+               only lifts a carrier reading: both copies, and two variants in trans or of unknown phase,
+               keep theirs; a listed mild allele is read by its entry. Measured on all of ClinVar
+               (2026-12-10; 630 genes with both modes, 105,359 P/LP records): 15,097 records read as
+               recessive from their conditions, of which 1,410 are loss-of-function alleles of a gene
+               with score 3 (ATM above all: its truncating alleles raise the risk of breast cancer in
+               carriers, PMID 33471991, abstract read). Rule (b) alone, which does not read the scores,
+               sets all 1,410 aside; the two together send 8,221 of the 15,097 back to "dominant or
+               recessive" (1,519 by the score, 5,269 and 1,433 by a record of the same kind, loss of
+               function and not), and 6,876 in 180 genes stay recessive. Against the mode of inheritance
+               that ClinGen's expert panels state for their own classifications (Evidence Repository,
+               export of 2026-12-10; 299 of these records): the old reading was right 298 times and
+               called one dominant allele recessive (in KCNQ1, an ACMG gene, so tier act either way);
+               the guard sets that one aside, and with it 168 of the 298 that were right, which is
+               its price. Not measured: genes where one broken copy causes a dominant condition that
+               ClinGen has not scored and ClinVar barely records (ClinGen scores 172 of the 630 genes,
+               57 of them at 3). The other direction stays open: an allele that is recessive but
+               whose record lists a dominant condition of the gene too (GJB2 c.235delC) still reads
+               "dominant or recessive".
   zygosity     het in a recessive-only gene = carrier. hom / hemi, or two different P/LP hets in
                the same gene, = possible biallelic. Phase is unknown without reads or parents,
                so two hets are reported as "two variants, phase not determined".
@@ -156,6 +183,24 @@ DOMINANT_MAX_AF = 1e-4
 MIN_AN_EAS = 2000
 RECESSIVE = {"AR"}
 DOMINANT_LIKE = {"AD", "SD", "XL", "MT"}
+# The modes GenCC gives for the conditions of ClinVar record `{a}` that it holds for the record's gene.
+MOI_CONDITION_SQL = """(SELECT list_sort(list(DISTINCT d.moi)) FROM gene_disease d
+                WHERE d.gene = {a}.gene AND d.moi IS NOT NULL
+                  AND d.classification IN ('Definitive', 'Strong', 'Moderate', 'Supportive')
+                  AND list_contains(regexp_extract_all(coalesce({a}.disease_ids, ''), 'MONDO:(MONDO:[0-9]+)', 1),
+                                    d.disease_id))"""
+# ClinVar record `{a}` is a loss of function: by ClinVar's own consequence, or, where it gives none, by a change
+# of length that shifts the reading frame.
+LOF_SQL = ("(regexp_matches(coalesce({a}.consequence, ''), 'nonsense|frameshift|splice_donor|splice_acceptor') "
+           "OR (coalesce({a}.consequence, '') = '' AND (length({a}.ref) - length({a}.alt)) % 3 <> 0))")
+# Why one copy is not read as carrier status only (`_recessive_guard`), as the reason says it.
+GUARD_WHY = {
+    "haploinsufficient": "ClinGen scores this gene as haploinsufficient (one working copy can be too little)",
+    "dominant_lof_records": "this is a loss-of-function variant, and ClinVar holds another one of this gene under a "
+                            "dominant condition only",
+    "dominant_other_records": "ClinVar holds another variant of this gene that is not a loss of function, as this "
+                              "one, under a dominant condition only",
+}
 
 
 CALL_COLUMNS = "c.vtype, c.zygosity, c.gt, c.phased, c.ps, c.dp, c.gq, c.vaf, c.filter, c.in_callable"
@@ -191,11 +236,7 @@ def _candidates(con, sample: str, keys: list[tuple[str, int, str, str]] | None =
                v.af_max_legacy, {af_cols},
                q.consequence, q.impact, q.aa_change, q.dna_change, q.transcript_id,
                m.moi_set, coalesce(m.in_acmg_sf, false) AS in_acmg_sf, m.acmg_rules, m.acmg_conditions,
-               (SELECT list_sort(list(DISTINCT d.moi)) FROM gene_disease d
-                WHERE d.gene = v.gene AND d.moi IS NOT NULL
-                  AND d.classification IN ('Definitive', 'Strong', 'Moderate', 'Supportive')
-                  AND list_contains(regexp_extract_all(coalesce(v.disease_ids, ''), 'MONDO:(MONDO:[0-9]+)', 1),
-                                    d.disease_id)) AS moi_condition
+               {MOI_CONDITION_SQL.format(a="v")} AS moi_condition, {LOF_SQL.format(a="v")} AS clinvar_lof
         FROM {source}
         JOIN clinvar v USING (chrom, pos, ref, alt)
         LEFT JOIN (
@@ -224,6 +265,9 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     mild = row.get("mild")  # the entry of panels/mild_alleles.yaml this row stands for (`_mild_alleles`), or None
     if mild is not None:
         moi_source, moi = "mild_allele_list", {mild.inheritance}
+    guard = None  # why one copy is not read as carrier status only (`_recessive_guard`), in a gene with both modes
+    if mild is None and moi_source == "condition" and set(row["moi_set"] or []) & DOMINANT_LIKE:
+        guard = row.get("moi_guard")
     af = _af(row)
     # `copies`: how many copies of this position the sample has (1 on a man's chrX and chrY).
     copies = row.get("copies", 2)
@@ -234,6 +278,7 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     phase = row.get("phase") if multi_het else None  # in_trans | in_cis | unknown, set by `_phase_pairs`
     over = row.get("over_deletion") if row["zygosity"] == "hemi" else None  # (deletion name, its kind)
 
+    guarded = None  # the pattern a guarded row had by its conditions
     if row["is_plp"]:
         if not moi:
             pattern = "unknown_inheritance"
@@ -242,6 +287,11 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
             # allele, which is recessive, so the two are read as a pair
             pattern = "biallelic" if two_copies else ("two_variants_phase_unknown" if multi_het else "carrier")
             pattern = {"in_trans": "two_variants_in_trans", "in_cis": "two_variants_in_cis"}.get(phase or "", pattern)
+            if guard and pattern in ("carrier", "two_variants_in_cis"):
+                # one affected copy, and the record names a recessive condition only: yet one copy may not be
+                # harmless in this gene, so the reading is the gene's (`_recessive_guard`)
+                guarded, pattern = pattern, "dominant_or_recessive"
+                moi_source, moi = "gene", set(row["moi_set"] or [])
         elif moi & RECESSIVE:
             pattern = "biallelic" if two_copies else "dominant_or_recessive"
         elif moi == {"SD"}:
@@ -257,7 +307,8 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
 
     recessive_pattern = pattern in ("carrier", "biallelic", "two_variants_phase_unknown", "two_variants_in_trans",
                                     "two_variants_in_cis", "over_alpha0_deletion", "over_alpha_plus_deletion")
-    common_cutoff = COMMON_AF_RECESSIVE if recessive_pattern else COMMON_AF
+    # a guarded row keeps the recessive cut-off: its record names a recessive condition, and founder alleles are real
+    common_cutoff = COMMON_AF_RECESSIVE if recessive_pattern or guarded else COMMON_AF
     # a listed mild allele was classified by people who knew its frequency
     common = mild is None and af is not None and af > common_cutoff
 
@@ -346,6 +397,11 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
             reasons.append("single-submitter classification")
         if too_frequent:
             reasons.append(f"population frequency {af:.3g} is high for a fully penetrant dominant condition")
+    elif pattern == "dominant_or_recessive" and guarded:
+        tier = "look"
+        head = "one copy found" if guarded == "carrier" else "two variants on the same copy, so one affected copy"
+        reasons.append(f"{head}; the record names a recessive condition only, but {GUARD_WHY[guard]}: not read as "
+                       "carrier status only")
     elif pattern == "dominant_or_recessive":
         tier = "look"
         reasons.append("one copy found; the gene has both dominant and recessive conditions, so this may be "
@@ -402,6 +458,7 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         "consequence": row["consequence"] or row["clinvar_consequence"],
         "moi": ",".join(sorted(moi)) or None,
         "moi_source": moi_source if moi else None,
+        "moi_guard": guard if guarded else None,
         "acmg_conditions": row["acmg_conditions"],
         "acmg_rule_met": acmg_met,
         "af_max": af,
@@ -722,11 +779,49 @@ def _alpha_globin(con, sample: str, rows: list[dict[str, Any]]) -> None:
             r["deletion_hint"] = hint["genotype"]
 
 
-def _findings(con, sample: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _recessive_guard(con, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Mark the rows whose record names a recessive condition only, in a gene where one copy may not be harmless
+    (rule: module docstring, "inheritance"): `moi_guard` haploinsufficient | dominant_lof_records |
+    dominant_other_records. `_classify` then does not read one copy as carrier status only. Returns the run's
+    details; `dosage` false means the ClinGen scores are not in the lake and rule (a) was not applied."""
+    need = [r for r in rows if r["is_plp"] and r.get("mild") is None and r.get("moi_condition")
+            and set(r["moi_condition"]) <= RECESSIVE and set(r.get("moi_set") or []) & DOMINANT_LIKE]  # fmt: skip
+    details: dict[str, Any] = {"dosage": has_table(con, "gene_dosage"), "checked": len(need), "guarded": 0, "by": {}}
+    if not need:
+        return details
+    genes = sorted({r["gene"] for r in need})
+    scored: set[str] = set()
+    if details["dosage"]:
+        scored = {g for (g,) in con.execute(
+            "SELECT DISTINCT gene FROM gene_dosage WHERE hi_score = 3 AND gene IN (SELECT unnest($genes))",
+            {"genes": genes}).fetchall()}  # fmt: skip
+    seen: set[tuple[str, bool]] = set()
+    if has_table(con, "clinvar") and has_table(con, "gene_disease"):
+        seen = {(g, bool(lof)) for g, lof in con.execute(f"""
+            SELECT DISTINCT gene, lof FROM (
+              SELECT e.gene, {LOF_SQL.format(a="e")} AS lof, {MOI_CONDITION_SQL.format(a="e")} AS m
+              FROM clinvar e WHERE e.is_plp AND e.stars >= 1 AND e.gene IN (SELECT unnest($genes)))
+            WHERE len(m) > 0 AND NOT list_has_any(m, $recessive)""",
+            {"genes": genes, "recessive": sorted(RECESSIVE)}).fetchall()}  # fmt: skip
+    for r in need:
+        lof = bool(r.get("clinvar_lof")) or r.get("impact") == "HIGH"
+        if r["gene"] in scored:
+            r["moi_guard"] = "haploinsufficient"
+        elif (r["gene"], lof) in seen:
+            r["moi_guard"] = "dominant_lof_records" if lof else "dominant_other_records"
+        else:
+            continue
+        details["guarded"] += 1
+        details["by"][r["moi_guard"]] = details["by"].get(r["moi_guard"], 0) + 1
+    return details
+
+
+def _findings(con, sample: str, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """The candidate rows (each with its `copies`) through the pre-passes and the classification, in the order
-    the rules need; returns the findings and the details of the mild-allele pass."""
+    the rules need; returns the findings, the details of the mild-allele pass and those of the recessive guard."""
     _alpha_globin(con, sample, rows)
     mild_details = _mild_alleles(con, sample, rows)  # before the pairs: it decides which rows are P/LP alleles
+    guard_details = _recessive_guard(con, rows)  # after the list: a listed allele is read by its entry
     _phase_pairs(con, sample, rows)
     per_gene: dict[str, int] = {}
     for r in rows:
@@ -734,7 +829,7 @@ def _findings(con, sample: str, rows: list[dict[str, Any]]) -> tuple[list[dict[s
             per_gene[r["gene"]] = per_gene.get(r["gene"], 0) + 1
     findings = [_classify(r, per_gene.get(r["gene"], 0)) for r in rows]
     findings.sort(key=lambda f: (TIER_ORDER.index(f["tier"]), -(f["stars"] or 0), f["gene"] or ""))
-    return findings, mild_details
+    return findings, mild_details, guard_details
 
 
 def run_screen(sample: str) -> dict[str, Any]:
@@ -743,11 +838,12 @@ def run_screen(sample: str) -> dict[str, Any]:
     sex = sample_sex(sample)
     for r in rows:
         r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
-    findings, mild_details = _findings(con, sample, rows)
+    findings, mild_details, guard_details = _findings(con, sample, rows)
     out_dir = staging.stage(LAKE / "findings" / f"sample={sample}")
     schema_hint = {"af_gnomad": pa.float64(), "af_gnomad_eas": pa.float64(), "af_wbbc": pa.float64(),
                    "af_max": pa.float64(), "phase": pa.string(), "phase_partner": pa.string(),
-                   "phase_source": pa.string(), "phase_hint": pa.string(), "mild_allele": pa.string(),
+                   "phase_source": pa.string(), "phase_hint": pa.string(), "moi_guard": pa.string(),
+                   "mild_allele": pa.string(),
                    "mild_case": pa.string(), "mild_partner": pa.string(), "mild_evidence": pa.string(),
                    "tract_fragments": pa.int64(), "tract_allele_fragments": pa.int64()}
     table = pa.Table.from_pylist(findings) if findings else pa.table({"tier": pa.array([], pa.string())})
@@ -762,6 +858,6 @@ def run_screen(sample: str) -> dict[str, Any]:
     db.record_source(
         f"findings_{sample}", "analysis", version=f"screen v1 on ClinVar {clinvar_version}", source=None,
         n_rows=len(findings), details={"by_tier": by_tier, "min_gq": MIN_GQ, "min_dp": MIN_DP, "common_af": COMMON_AF,
-                                       "mild": mild_details},
+                                       "mild": mild_details, "recessive_guard": guard_details},
     )  # fmt: skip
     return {"sample": sample, "n_findings": len(findings), "by_tier": by_tier}

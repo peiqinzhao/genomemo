@@ -717,6 +717,18 @@ def _tract_genotype_text(f: dict[str, Any], gk: str) -> str:
     return gk
 
 
+# Why one copy is not read as carrier status only (`findings.moi_guard`; rule in the docstring of screen.py).
+GUARD_WHY = {
+    "haploinsufficient": ("ClinGen 的评估认为，这个基因只剩一份正常拷贝就可能不够",
+                          "ClinGen's assessment is that one working copy of this gene can be too little"),
+    "dominant_lof_records": ("这是一个让基因失去功能的变异，而 ClinVar 里这个基因另有同类的变异只记在显性遗传的病名下",
+                             ("this variant makes the gene lose its function, and ClinVar holds another variant of "
+                              "that kind in this gene under a dominant disease only")),
+    "dominant_other_records": ("ClinVar 里这个基因另有同类的变异（不让基因失去功能的那一类）只记在显性遗传的病名下",
+                               ("ClinVar holds another variant of the same kind in this gene (the kind that does not "
+                                "make the gene lose its function) under a dominant disease only")),
+}
+
 def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
     gene_id = f.get("gene") or keep("未注明基因")  # the item's id, the same in both languages
     gene = f.get("gene") or T("未注明基因", "Gene not given")
@@ -937,7 +949,12 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
         what += T(f" {gene} 在[[acmg_sf|ACMG 主动报告基因]]名单上，意味着有明确的预防或监测手段。",
                   f" {gene} is on the list of [[acmg_sf|ACMG secondary-findings genes]], which means there are clear "
                   "ways to prevent the disease or watch for it.")
-    if f.get("moi_source") == "gene" and tier in ("act", "look"):
+    if f.get("moi_guard") in GUARD_WHY and tier in ("act", "look"):
+        why_zh, why_en = GUARD_WHY[f["moi_guard"]]
+        caveats.append(T(f"ClinVar 的这条记录只写了隐性遗传的病。但{why_zh}，所以这里没有把它读成“只是携带者”。",
+                         f"This ClinVar record names a recessive disease only. But {why_en}, so it is not read here "
+                         "as carrier status only."))
+    elif f.get("moi_source") == "gene" and tier in ("act", "look"):
         caveats.append(T("这个基因的遗传方式是按基因的全部记录判断的，没能确认这个变异对应的具体疾病。",
                          "The mode of inheritance of this gene was judged from all of the gene's records; which specific "
                          "disease this variant belongs to could not be confirmed."))

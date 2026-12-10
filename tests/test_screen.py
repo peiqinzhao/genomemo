@@ -48,6 +48,114 @@ def test_mixed_inheritance_single_copy_is_not_act():
     assert tier(moi_set=["AD", "AR"]) == ("look", "dominant_or_recessive")
 
 
+TWO_MODE = {"moi_set": ["AD", "AR"], "moi_condition": ["AR"]}  # the record names a recessive condition only
+
+
+@pytest.mark.parametrize(("guard", "words"), [
+    ("haploinsufficient", "ClinGen scores this gene as haploinsufficient"),
+    ("dominant_lof_records", "this is a loss-of-function variant, and ClinVar holds another one"),
+    ("dominant_other_records", "another variant of this gene that is not a loss of function"),
+])
+def test_one_copy_is_not_carrier_status_only_where_one_copy_may_not_be_harmless(guard, words):
+    assert tier(**TWO_MODE) == ("carrier", "carrier")  # without a guard: as the record's conditions say
+    f = _classify(row(**TWO_MODE, moi_guard=guard), 1)
+    assert (f["tier"], f["pattern"], f["moi"], f["moi_source"], f["moi_guard"]) == (
+        "look", "dominant_or_recessive", "AD,AR", "gene", guard)
+    assert any(r.startswith("one copy found; the record names a recessive condition only, but") and words in r
+               and r.endswith("not read as carrier status only") for r in f["reasons"])
+
+
+def test_the_guard_only_lifts_a_carrier_reading():
+    guard = {**TWO_MODE, "moi_guard": "haploinsufficient"}
+    # both copies, and two variants of unknown phase or on different copies, keep their reading
+    for over, expect in [({"zygosity": "hom"}, ("act", "biallelic")),
+                         ({"phase": "in_trans"}, ("act", "two_variants_in_trans")),
+                         ({}, ("look", "two_variants_phase_unknown"))]:
+        f = _classify(row(**guard, **over), 1 if "zygosity" in over else 2)
+        assert (f["tier"], f["pattern"], f["moi_guard"], f["moi_source"]) == (*expect, None, "condition")
+    # two variants on one copy are one affected copy: lifted like a single one, and the reason says which
+    f = _classify(row(**guard, phase="in_cis"), 2)
+    assert (f["tier"], f["pattern"], f["moi_guard"]) == ("look", "dominant_or_recessive", "haploinsufficient")
+    assert any(r.startswith("two variants on the same copy, so one affected copy; the record names") for r in f["reasons"])
+    # a gene with recessive conditions only is never guarded, and a guard does not undo the other rules
+    assert tier(moi_guard="haploinsufficient", moi_condition=["AR"]) == ("carrier", "carrier")
+    assert _classify(row(**guard, gq=5), 1)["tier"] == "check"
+    assert _classify(row(**guard, stars=0), 1)["tier"] == "review"
+    # a recessive founder allele at a few per cent is not "too common" because of the guard
+    assert _classify(row(**guard, af_gnomad_eas=0.02), 1)["tier"] == "look"
+    assert tier(moi_set=["AD", "AR"], af_gnomad_eas=0.02) == ("review", "dominant_or_recessive")  # the gene-level reading
+
+
+def _guard_lake(records, dosage=None):
+    """A lake for `_recessive_guard`: ClinVar records of gene G (stars, consequence, ref, alt, MONDO ids), GenCC
+    with one recessive and one dominant disease of G, and ClinGen scores when `dosage` is given."""
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE clinvar (gene VARCHAR, is_plp BOOLEAN, stars INTEGER, consequence VARCHAR, ref VARCHAR,
+        alt VARCHAR, disease_ids VARCHAR)""")
+    for stars, consequence, ref, alt, ids in records:
+        con.execute("INSERT INTO clinvar VALUES ('G', true, ?, ?, ?, ?, ?)",
+                    [stars, consequence, ref, alt, "|".join(f"MONDO:MONDO:{i},MedGen:C{i}" for i in ids)])
+    con.execute("CREATE TABLE gene_disease (gene VARCHAR, moi VARCHAR, classification VARCHAR, disease_id VARCHAR)")
+    con.execute("INSERT INTO gene_disease VALUES ('G', 'AR', 'Definitive', 'MONDO:0000001'), ('G', 'AD', 'Strong', 'MONDO:0000002')")
+    if dosage is not None:
+        con.execute("CREATE TABLE gene_dosage (gene VARCHAR, hi_score INTEGER)")
+        con.execute("INSERT INTO gene_dosage VALUES ('G', ?)", [dosage])
+    return con
+
+
+def _guarded(records, dosage=None, **over):
+    from genomemo.screen import _recessive_guard
+
+    r = row(gene="G", **{**TWO_MODE, **over})
+    details = _recessive_guard(_guard_lake(records, dosage), [r])
+    return r.get("moi_guard"), details
+
+
+LOF_DOMINANT = (1, "frameshift_variant", "AG", "A", ["0000002"])  # a loss of function under the dominant disease only
+MISSENSE_DOMINANT = (2, "missense_variant", "A", "G", ["0000002"])
+
+
+def test_a_record_of_the_same_kind_under_a_dominant_condition_only_sets_the_carrier_reading_aside():
+    lof, missense = {"clinvar_lof": True}, {"clinvar_lof": False}
+    assert _guarded([LOF_DOMINANT], **lof)[0] == "dominant_lof_records"
+    assert _guarded([MISSENSE_DOMINANT], **missense)[0] == "dominant_other_records"
+    # the kind must be the same: a dominant missense says nothing about a loss of function, and the reverse
+    assert _guarded([MISSENSE_DOMINANT], **lof)[0] is None and _guarded([LOF_DOMINANT], **missense)[0] is None
+    # this project's own consequence counts where ClinVar gives none
+    assert _guarded([LOF_DOMINANT], clinvar_lof=False, impact="HIGH")[0] == "dominant_lof_records"
+    # a record without a star, one that names the recessive disease too, and one whose condition GenCC does not
+    # hold for the gene are no evidence
+    for record in [(0, "nonsense", "A", "T", ["0000002"]), (2, "nonsense", "A", "T", ["0000001", "0000002"]),
+                   (2, "nonsense", "A", "T", ["0000009"])]:
+        assert _guarded([record], **lof) == (None, {"dosage": False, "checked": 1, "guarded": 0, "by": {}})
+    # where ClinVar gives no consequence, a change of length that shifts the frame is a loss of function
+    assert _guarded([(1, "", "AG", "A", ["0000002"])], **lof)[0] == "dominant_lof_records"
+    assert _guarded([(1, "", "AGGT", "A", ["0000002"])], **lof)[0] is None
+
+
+def test_a_gene_clingen_scores_as_haploinsufficient_is_never_read_as_carrier_status_only():
+    assert _guarded([], dosage=3, clinvar_lof=False) == (
+        "haploinsufficient", {"dosage": True, "checked": 1, "guarded": 1, "by": {"haploinsufficient": 1}})
+    assert _guarded([], dosage=30, clinvar_lof=True)[0] is None  # "associated with a recessive phenotype" is no guard
+    # without the scores in the lake the rule is not applied, and the run says so
+    assert _guarded([], clinvar_lof=True) == (None, {"dosage": False, "checked": 1, "guarded": 0, "by": {}})
+
+
+def test_the_guard_looks_only_at_rows_it_could_change():
+    from genomemo.screen import _recessive_guard
+
+    con = _guard_lake([LOF_DOMINANT, MISSENSE_DOMINANT], dosage=3)
+    rows = [row(gene="G", moi_set=["AR"], moi_condition=["AR"]),             # a gene with recessive conditions only
+            row(gene="G", moi_set=["AD", "AR"], moi_condition=["AD", "AR"]),  # the record names both
+            row(gene="G", moi_set=["AD", "AR"], moi_condition=None),          # no condition matched: the gene's reading
+            row(gene="G", **TWO_MODE, is_plp=False, sig="conflicting"),
+            row(gene="G", **TWO_MODE, mild=object())]                         # a listed mild allele is read by its entry
+    assert _recessive_guard(con, rows)["checked"] == 0
+    assert not any("moi_guard" in r for r in rows)
+
+
 def test_common_allele_goes_to_review():
     assert tier(moi_set=["AD"], af_gnomad=0.05)[0] == "review"
 
@@ -442,7 +550,7 @@ def _screened(*carried, clinvar_only=(TG13_OWN,), phase=None, tract=None):
             if (r["pos"], r["ref"], r["alt"]) in phase:
                 hap, ps = phase[(r["pos"], r["ref"], r["alt"])]
                 con.execute("INSERT INTO phase VALUES ('S', ?, ?, ?, ?, ?, ?)", [r["chrom"], r["pos"], r["ref"], r["alt"], hap, ps])
-    findings, details = _findings(con, "S", rows)
+    findings, details, _ = _findings(con, "S", rows)
     return {f"{f['pos']} {f['ref']}>{f['alt']}": f for f in findings}, details
 
 

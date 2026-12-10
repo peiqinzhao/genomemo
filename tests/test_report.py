@@ -1049,6 +1049,26 @@ def test_blind_spots_name_missing_chromosomes_and_respect_sex(con):
     assert "chrY" in build_report(con, S, {"sex": "male"})["coverage"]["missing_chroms"]
 
 
+@pytest.mark.parametrize(("guard", "words"), [
+    ("haploinsufficient", "只剩一份正常拷贝就可能不够"),
+    ("dominant_lof_records", "让基因失去功能的变异"),
+    ("dominant_other_records", "不让基因失去功能的那一类"),
+])
+def test_a_recessive_record_that_is_not_read_as_carrier_status_only_says_why(con, guard, words):
+    """The screen sets a "carrier only" reading aside where one copy may not be harmless (`findings.moi_guard`): the
+    item says so in place of the general sentence about the gene's records."""
+    open_ = {"tier": "look", "pattern": "dominant_or_recessive", "moi": "AD,AR", "moi_source": "gene"}
+    _table(con, "findings", [finding(**open_, gene="GUARDED", moi_guard=guard),
+                             finding(**open_, gene="PLAIN", pos=200, moi_guard=None)])
+    items = {i["title"].split(" ")[0]: i for i in build_report(con, S)["health"]["items"]}
+    item = items["GUARDED"]
+    assert "只是[[carrier|携带者]]" in item["what"]  # the reading stays open, as for every such gene
+    assert any("只写了隐性遗传的病" in c and words in c and "没有把它读成“只是携带者”" in c for c in item["caveats"])
+    assert not any("按基因的全部记录判断" in c for c in item["caveats"])
+    # without the guard: the general sentence
+    assert any("按基因的全部记录判断" in c for c in items["PLAIN"]["caveats"])
+
+
 def test_every_term_in_the_report_is_in_the_glossary(con):
     _table(con, "findings", [finding(), finding(tier="look", pattern="dominant_or_recessive", moi="AR,SD", pos=9)])
     _table(con, "pgx_genes", [gene(phenotype="Poor Metabolizer", haplotype1="*2", haplotype2="*2", status="incomplete")])

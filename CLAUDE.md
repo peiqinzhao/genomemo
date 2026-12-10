@@ -258,6 +258,23 @@ Run `uv run genomemo tables` for the live list. Core tables:
   check | weak; `pattern`, `moi`, `moi_source`, `reasons[]` say why. Rules live in the docstring
   of `screen.py`; change them there, with a test in `tests/test_screen.py`. chrM is left out: its
   disease variants are in `mito_variants`.
+  - One copy in a gene with a dominant and a recessive disease (since 2026-12-10): the mode is GenCC's for the
+    conditions the ClinVar record names, and conditions GenCC does not hold for the gene are ignored, so a record can
+    read "recessive" while one copy is not harmless. One copy is therefore not read as carrier status only
+    (`moi_guard`; pattern dominant_or_recessive, tier look, with the reason; `moi_source` gene) when ClinGen scores
+    the gene as haploinsufficient (`gene_dosage.hi_score` 3: haploinsufficient), or ClinVar holds a P/LP record with
+    a star, of the same kind of allele in the gene (loss of function or not), under dominant conditions only
+    (dominant_lof_records, dominant_other_records). It only lifts a carrier reading; both copies and pairs keep
+    theirs; a listed mild allele is read by its entry. The run's `details.recessive_guard` counts the rows checked
+    and guarded, and says whether the scores were in the lake.
+    - Measured on all of ClinVar: of 15,097 records read as recessive this way in the 630 genes with both modes,
+      1,410 are loss-of-function alleles of a score-3 gene (ATM above all); the guard sends 8,221 back to "dominant
+      or recessive". Numbers, the check against the expert panels' stated modes and its price are in the docstring
+      of `screen.py`: quote them from there. No local sample has such a row: synthetic rows, and a made-up carrier
+      of public records on the real lake.
+    - Still open, the other way round: a recessive allele whose record also lists a dominant condition of the gene
+      (GJB2 c.235delC) reads "dominant or recessive", tier look. Reading the record's conditions more strictly was
+      measured and helps 97 of 57,229 such readings: not built.
   - Placement (since 2026-12-10): a call inside `genotype.PARALOG_REGIONS` or `genotype.MISREAD_REGIONS` can pass
     every quality rule and still not be the person's sequence. One that would land at act, look or carrier is tier
     check with a reason that names the stretch; in another tier it keeps the tier and carries the reason;

@@ -198,7 +198,10 @@ TABLE_NOTES = {
                 "copy of an alpha-globin variant opposite a deletion the reads show (table hba), not two copies. "
                 "phase in_trans|in_cis|unknown with phase_partner and phase_source (reads|vcf|same_repeat) for two P/LP hets "
                 "in one recessive gene; unknown is never compound heterozygous. phase_hint trans|cis: what the "
-                "reads suggest for a pair they often get wrong (an indel, or 500+ bases apart): a hint, still unknown.",
+                "reads suggest for a pair they often get wrong (an indel, or 500+ bases apart): a hint, still unknown. "
+                "moi_guard haploinsufficient|dominant_lof_records|dominant_other_records: the record names a "
+                "recessive condition only, but one copy may not be harmless in this gene, so it is not read as "
+                "carrier status only (pattern dominant_or_recessive).",
     "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called. call_from "
                  "vcf|reads|mito says where the call came from (reads: CYP2D6, HLA-A/B from another tool; mito: "
                  "MT-RNR1 read from the chrM calls; both inferred).",
@@ -1062,7 +1065,7 @@ def find_variants(sample: str | None = None, impact: list[str] | None = None, ge
 
 FINDING_KEYS = ["tier", "pattern", "gene", "chrom", "pos", "ref", "alt", "rsid", "variation_id", "zygosity", "gt",
                 "dp", "gq", "filter", "in_callable", "trusted_call", "sig", "stars", "review_status", "conditions",
-                "consequence", "impact", "aa_change", "moi", "moi_source", "reasons", "af_max", "af_gnomad",
+                "consequence", "impact", "aa_change", "moi", "moi_source", "moi_guard", "reasons", "af_max", "af_gnomad",
                 "af_gnomad_eas", "af_wbbc", "common", "low_penetrance", "in_acmg_sf", "acmg_rule_met",
                 "n_plp_in_gene", "phase", "phase_hint", "phase_partner", "phase_source", "mild_allele", "mild_case",
                 "mild_partner"]  # fmt: skip
