@@ -41,18 +41,32 @@ Rules (change them here, with a test in tests/test_ingest_gvcf.py)
                    non-reference alleles; otherwise nothing is written. (Measured: the true pair 100.0% and
                    99.99%; the same gVCF with a parent's VCF 82% and 74%.)
   sex              read from the depth of chrX and chrY against one autosome and compared with the
-                   registry: a clear contradiction stops the run, as in `reads/callable.py`.
+                   registry: a clear contradiction stops the run, as in `reads/callable.py`. A sample
+                   registered as male whose chrX has X_TWO_COPIES of the autosomal depth or more is refused
+                   too, whatever chrY shows: a woman's DRAGEN gVCF writes chrY blocks only where reads of
+                   similar sequences land (a public genome: 0.4 Mb at 0.15 of the autosomal depth), so the
+                   depths settle on no sex, and the one-copy rules would then take 48 of her 147 Mb of chrX
+                   away as "too deep" and halve the depth floor on the rest. A man with two X chromosomes
+                   (47,XXY) is refused by the same rule, and the message says so: his chrX fits neither set
+                   of rules.
   reference        contig lengths in the gVCF header must be those of this project's GRCh38 FASTA.
   other contigs    decoys, alternate haplotypes and HLA contigs are never read.
 
 What it does not do: this step reads no reads. A chromosome the gVCF has no record on (some pipelines
 leave out chrM) is left without regions; `genomemo ingest sample` then takes that chromosome from
 `genomemo reads callable` when that was run. The file must be bgzip-compressed; an index is built under
-data/tmp when none lies beside it.
+data/tmp when none lies beside it. An index written by htsjdk (the .tbi GATK ships beside its gVCF) holds no
+record counts: the chromosomes with records are then found by one region query each.
 
 Layouts: written against DRAGEN 4.2.7 (`<NON_REF>`, FORMAT GT:AD:DP:GQ:MIN_DP) and checked on it with
-real data. GATK HaplotypeCaller (`<NON_REF>`) and DeepVariant (`<*>`, no DP in the blocks) follow the
-same rules and are covered by synthetic tests only. A gVCF without FORMAT/GQ is refused.
+real data. Also run on public whole-genome files of three more layouts (numbers under "Other callers"):
+DeepVariant 1.10.0 and 0.8.0 (`<*>`; blocks GT:GQ:MIN_DP:PL, no DP; RefCall records, which stay holes;
+`./.` blocks), GATK HaplotypeCaller 3.5 (`<NON_REF>`; GQ bands one wide below 60, each block written with
+its band's lowest GQ; GT:DP:GQ:MIN_DP:PL; FILTER `.`) with the VCF GenotypeGVCFs 4.0 made from it, and the
+same caller's file after ReblockGVCF 4.2.2 (bands 0, 20, 30, 40 written as their lower bound, so GQ >= 20
+still means what it says; DP is the median of the merged blocks and there is no MIN_DP, so the floor reads a
+median there; low-quality variant records become GQ 0 blocks). All were taken as they are; only the index
+GATK writes needed the fallback above. A gVCF without FORMAT/GQ is refused.
 
 How good it is, measured once on the genome `reads/callable.py` was measured on (1000 Genomes HG00465, a
 man, 30x, DRAGEN 4.2.7, whose parents are public too) and by the same test: where a parent is homozygous
@@ -86,8 +100,61 @@ false "reference". Autosomes:
     98,843): the gVCF route is the stricter one, and what it drops are mostly blocks the caller itself was
     not sure of.
   * Same run: see the rule above. Two runs gave the same BED.
-Not measured: any caller but DRAGEN 4.2.7, any other depth, a woman's genome (chrX with two copies goes by
-the autosomal rules, which were measured), chrM beyond the totals (16.5 kb callable either way).
+Not measured by this test: any caller but DRAGEN 4.2.7, any other depth, a woman's genome (chrX with two
+copies goes by the autosomal rules, which were measured), chrM beyond the totals (16.5 kb callable either
+way).
+
+Other callers, measured by a different test (2026-12-09), which cannot be set beside the one above: the
+alleles of a GIAB v4.2.1 benchmark (chr1-22) that lie inside its benchmark regions and inside these regions
+and that the VCF does not carry, i.e. a false "reference" as `genotype_sites` reports it, per Mb of
+benchmark sequence covered. Five pairs of public files, two people (a woman with four of them; 30-35x of
+short reads), so the caller is not the only thing that differs; DeepVariant 0.8.0 and DRAGEN read the same
+sequencing data. For DeepVariant 0.8.0 and the reblocked file no VCF was published, and the VCF was made from
+the gVCF's own variant records:
+                                false "reference" (SNV, indel)   per Mb (SNV, indel)   benchmark covered
+  DRAGEN 4.2.7                           640     178                0.26   0.07              99.3%
+  DeepVariant 0.8.0                    4,369     743                1.75   0.30              99.5%
+  DeepVariant 1.10.0 (the man)         4,551     617                1.81   0.25              99.4%
+  GATK HaplotypeCaller 3.5             4,716     700                1.89   0.28              99.4%
+  the same, after ReblockGVCF          4,908     756                1.97   0.30              99.4%
+  * Nearly all of the difference lies in GIAB's hard-to-map stretches (table `hard_to_map`: 128-134 Mb of
+    the covered benchmark): SNVs per Mb there 4.6 for DRAGEN against 30-35 for the others, and outside them
+    0.016 against 0.04-0.21. 88-98% of the SNV errors of every caller lie in those stretches. The caller is
+    sure there because the reads it kept agree with the reference while the reads of the variant copy were
+    placed on the other copy; neither GQ nor depth shows it.
+  * GQ: in every file the false "reference" per Mb falls with the block's GQ (DeepVariant 1.10.0: 150, 71,
+    3.0 and 0.8 per Mb for GQ 20-29, 30-39, 40-49, 50 and up; DRAGEN 11, 11, 4.3, 0.08; GATK 91, 76, 32,
+    0.7; reblocked GATK 99, 77 and 1.2 for 40 and up). The blocks of GQ 20-39 inside the hard-to-map
+    stretches are 2.7-4.5 Mb of the benchmark and hold 32-39% of all false "reference" of the DeepVariant and
+    GATK files; genome-wide they are 7.7-10.9 Mb of the autosomal regions (DRAGEN 9.9 Mb), so GQ >= 40 there
+    would cost 0.3-0.4%. GQ >= 40 everywhere costs 20-31 Mb for 5-15% more. Every file has a band boundary at
+    40. Lower floors cost more than they give: GQ 0 or 10 adds 5-9 Mb at about 30 errors per Mb for DRAGEN,
+    2.6-4.9 Mb at 230-300 for DeepVariant and GATK's GQ 10, and GQ 0 adds 10.5-10.9 Mb at about 560 in both
+    GATK files (in the reblocked one that band also holds the variant records ReblockGVCF judged too weak).
+  * Depth: dropping the floor adds 5.0-7.5 Mb at 11-126 errors per Mb; dropping the ceiling adds 3.2-6.8 Mb
+    at 1-2 per Mb inside a benchmark (most too-deep stretches lie outside one, so this says little).
+    Reading DP (the block's median) instead of MIN_DP: DRAGEN +0.8 Mb and 9 errors, GATK +0.7 Mb and 99
+    (140 per Mb). That is what the floor lets in on a reblocked file, which has no MIN_DP: about 2% more
+    false "reference" than with a minimum, measured on the GATK file that has both.
+  * Variant records whose genotype is all reference (DeepVariant's RefCall, GATK's 0/0): taking those with
+    GQ >= 20 and enough depth as reference would add 2.6 Mb at about 50 errors per Mb (DeepVariant) and
+    0.7 Mb at 220 (GATK), so they stay holes.
+  * Carried calls: of the VCF's autosomal calls that pass FILTER, GQ and depth themselves, 99.89-100.00%
+    lie inside these regions.
+  * Same run: every true pair 100.0% and 99.99-100.00% (GenotypeGVCFs moved 9 of 4.8 million records and
+    changed 14 genotypes); a DeepVariant gVCF with the VCF of the man's son 82.8% and 71.2%, with an
+    unrelated woman's 66.6% and 65.3%: both refused. The same person's VCF from another GATK run passes
+    (99.7% and 99.96%): the check tells people apart, not runs of one person. Where two such runs disagree
+    the variant-record rule leaves the position out (12,909 of the gVCF's passing variant records have no
+    VCF record at their position here).
+  * Sex: a man's DeepVariant file (chrX written with two copies) reads 0.57 and 0.57, and is refused when
+    registered as a woman. The women read 0.92-0.97 on chrX and 0.03-0.16 on chrY; at 0.15-0.16 (DRAGEN,
+    DeepVariant 0.8.0) the depths settle on no sex, which the chrX rule above now catches.
+  * chrM: the GATK and DeepVariant 0.8.0 files hold none, so chrM is left to `genomemo reads callable`.
+  * Size and time (8-core laptop under load, 3 or 4 chromosomes at once): DeepVariant 1.10.0 2,816 Mb in
+    11.8 million intervals, 3.7 min; DeepVariant 0.8.0 2,804 Mb, 7.1 million, 2.7 min; DRAGEN 2,791 Mb, 10.1
+    million, 15 min; GATK 2,794 Mb, 5.7 million, 23 min for its 8.4 GB file; reblocked 2,796 Mb, 5.5 million,
+    2.0 min. Memory 0.2-0.5 GB.
 
 Cost for a 30x genome (193 million records) on an 8-core laptop, measured while other jobs ran: 4.5 and 12
 minutes in two runs, six chromosomes at once; this process took 0.35 GB of memory. The work files (about
@@ -119,6 +186,7 @@ CEILING = 2.0  # as in reads/callable.py
 SAME_RUN_MIN_SHARED = 0.95
 SAME_RUN_MIN_SAME_GENOTYPE = 0.98
 SAME_RUN_MIN_RECORDS = 200  # fewer passing variant records than this cannot be judged (a test file, one small contig)
+X_TWO_COPIES = 0.8  # chrX depth / autosomal depth from which chrX has two copies (reads/callable.infer_sex: female)
 RESULTS = DATA / "results" / "callable_gvcf"
 AUTOSOMES = [c for c in CHROMS if c not in ("chrX", "chrY", "chrM")]
 DEPTH_PROBE = ["chr20", "chr19", "chr21", "chr22", "chr1"]  # the autosome whose depth stands for all of them: first present
@@ -245,14 +313,57 @@ def indexed_name(gvcf: Path, work: Path) -> str:
 
 def contigs_with_records(name: str) -> dict[str, str]:
     """{project chromosome: name in the file} for the chromosomes that hold records, from the index.
-    `name` is what `indexed_name` returned."""
-    proc = subprocess.run(["bcftools", "index", "-s", name], capture_output=True, text=True, check=True)
+    `name` is what `indexed_name` returned.
+
+    An index written by htsjdk (GATK, Picard: the .tbi beside a GATK gVCF) holds no record counts, and
+    `bcftools index -s` refuses it; then each chromosome the header declares is asked for its first record."""
+    proc = subprocess.run(["bcftools", "index", "-s", name], capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        return _contigs_by_query(name, proc.stderr)
     out: dict[str, str] = {}
     for line in proc.stdout.splitlines():
         contig, _, n = (line.split("\t") + ["", ""])[:3]
         if chrom_name(contig) in CHROMS and n.isdigit() and int(n) > 0:
             out[chrom_name(contig)] = contig
     return out
+
+
+def _contigs_by_query(name: str, why: str) -> dict[str, str]:
+    """`contigs_with_records` for an index without record counts: one region query per declared chromosome."""
+    path = Path(name.split("##idx##")[0])
+    out: dict[str, str] = {}
+    for c, (contig, _) in header_contigs(vcf_header(path)).items():
+        proc = subprocess.Popen(["bcftools", "query", "-r", contig, "-f", "%POS\\n", name],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # fmt: skip
+        assert proc.stdout is not None and proc.stderr is not None
+        first = proc.stdout.readline()
+        if first.strip():
+            out[c] = contig
+            proc.kill()
+            proc.wait()
+            continue
+        err = proc.stderr.read()  # to its end before waiting: a full pipe would hold the program back
+        if proc.wait() != 0:
+            raise RuntimeError(f"The index of {path.name} could not be read ({why.strip()[-300:]}; "
+                               f"{err.strip()[-300:]})")  # fmt: skip
+    return out
+
+
+def caller_of(header: str) -> str | None:
+    """The program that wrote the file, from its header: `##source` (DRAGEN, GATK 4), else DeepVariant's version
+    line, else GATK 3's command line (neither of the last two writes a `##source`)."""
+    lines = header.splitlines()
+    for line in lines:
+        if line.startswith("##source="):
+            return line[len("##source=") :]
+    for line in lines:
+        if line.startswith("##DeepVariant_version="):
+            return "DeepVariant " + line.split("=", 1)[1]
+    for line in lines:
+        if line.startswith("##GATKCommandLine") and "<ID=HaplotypeCaller," in line:
+            version = line.split("Version=", 1)[1].split(",", 1)[0].strip('"') if "Version=" in line else "?"
+            return "GATK HaplotypeCaller " + version
+    return None
 
 
 def query_format(tags: set[str]) -> str:
@@ -677,6 +788,14 @@ def build_callable(sample: Sample, *, jobs: int | None = None, keep_work: bool =
         sex = resolve_sex(registered, inferred, depth["x_ratio"], depth["y_ratio"])
     except SexMismatch as e:
         raise SexMismatch(str(e).replace("the reads look", "the gVCF looks")) from None
+    if sex == "male" and depth["x_ratio"] is not None and depth["x_ratio"] >= X_TWO_COPIES:
+        raise SexMismatch(
+            f"The sample is registered as male, but chrX in the gVCF has {depth['x_ratio']} of the autosomal depth: two "
+            f"copies, not one (chrY {depth['y_ratio']}). Check that the files belong to this sample and correct `sex` in "
+            "samples.toml. Nothing was written: the one-copy rules would halve the depth floor on chrX and cut away "
+            "every block deeper than one copy's. (A man who does have two X chromosomes, 47,XXY, is refused as well: "
+            "the one-copy rules do not fit his chrX and this project has no other rule for it.)"
+        )
     t_depth = time.time()
 
     def classify(chrom: str) -> None:
@@ -741,7 +860,7 @@ def build_callable(sample: Sample, *, jobs: int | None = None, keep_work: bool =
         "sample": sample.id,
         "method": ORIGIN,
         "tool": version[0] if version else "bcftools",
-        "caller": next((line[len("##source="):] for line in header.splitlines() if line.startswith("##source=")), None),
+        "caller": caller_of(header),
         "rules": {"min_gq": MIN_GQ, "min_dp": MIN_DP, "min_dp_one_copy": MIN_DP_HAPLOID, "min_dp_mito": MIN_DP_MITO,
                   "ceiling": CEILING,
                   "same_run": {"min_shared": SAME_RUN_MIN_SHARED, "min_same_genotype": SAME_RUN_MIN_SAME_GENOTYPE}},

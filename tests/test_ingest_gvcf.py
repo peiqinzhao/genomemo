@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -441,6 +442,36 @@ def test_a_gvcf_without_an_index_is_indexed_outside_the_raw_folder(workspace):
 
 
 @needs_bcftools
+def test_an_index_without_record_counts_is_asked_chromosome_by_chromosome(workspace, monkeypatch):
+    # htsjdk (GATK, Picard) writes a .tbi without record counts, which `bcftools index -s` refuses.
+    tmp_path, _ = workspace
+    sample = a_sample(tmp_path)
+    real = shutil.which("bcftools")
+    fake = tmp_path / "bin" / "bcftools"
+    fake.parent.mkdir()
+    fake.write_text(f"""#!/bin/sh
+if [ "$1" = "index" ] && [ "$2" = "-s" ]; then
+  echo "index of $3 does not contain any count metadata. Please re-index with a newer version of bcftools or tabix." >&2
+  exit 1
+fi
+exec {real} "$@"
+""")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    assert g.contigs_with_records(str(sample.gvcf)) == {"chr20": "chr20", "chrX": "chrX", "chrY": "chrY", "chrM": "chrM"}
+    summary = g.build_callable(sample)
+    assert bed_rows(g.built_bed("S1")) == EXPECTED and summary["chromosomes"] == ["chr20", "chrX", "chrY", "chrM"]
+
+
+def test_the_caller_is_named_from_the_header():
+    assert g.caller_of("##source=DRAGEN_SNV\n##source=DRAGEN_TARGETED\n") == "DRAGEN_SNV"
+    assert g.caller_of("##DeepVariant_version=1.10.0\n") == "DeepVariant 1.10.0"
+    gatk3 = '##GATKCommandLine.HaplotypeCaller=<ID=HaplotypeCaller,Version=3.5-0-g36282e4,Date="x",Epoch=1>\n'
+    assert g.caller_of(gatk3) == "GATK HaplotypeCaller 3.5-0-g36282e4"
+    assert g.caller_of("##fileformat=VCFv4.2\n") is None
+
+
+@needs_bcftools
 def test_a_gvcf_of_someone_else_is_refused(workspace, monkeypatch):
     tmp_path, _ = workspace
     monkeypatch.setattr(g, "SAME_RUN_MIN_RECORDS", 3)
@@ -465,6 +496,20 @@ def test_the_registered_sex_must_agree_with_the_gvcf(workspace):
     with pytest.raises(reads_callable.SexMismatch, match="the gVCF looks male"):
         g.build_callable(a_sample(tmp_path, sex="female"))
     assert not g.built_bed("S1").exists()
+
+
+@needs_bcftools
+def test_a_man_whose_chrx_has_two_copies_is_refused(workspace):
+    # A woman's gVCF: chrX at the autosomal depth, and a little chrY where reads of similar sequences land
+    # (0.15 of the autosomal depth in a real DRAGEN file), so the depths alone settle on no sex.
+    tmp_path, _ = workspace
+    rows = [block("chr20", 1001, 7000), block("chrX", 3_000_001, 3_006_000), block("chrY", 3_000_001, 3_001_000, dp=5)]
+    with pytest.raises(reads_callable.SexMismatch, match="two copies"):
+        g.build_callable(a_sample(tmp_path, rows, VCF_ROWS, sex="male"))
+    assert not g.built_bed("S1").exists()
+    summary = g.build_callable(a_sample(tmp_path, rows, VCF_ROWS, sex="female"))
+    assert summary["sex"] == {"registered": "female", "from_gvcf": None, "used": "female"}
+    assert ("chrX", 3_000_000, 3_006_000) in bed_rows(g.built_bed("S1"))
 
 
 @needs_bcftools

@@ -184,10 +184,14 @@ program cannot tell "same as the reference" from "not measured", and every "not 
 GRCh38 is supported, and the CRAM must be aligned to this reference (the program checks the checksums).
 
 The gVCF is read by `genomemo ingest gvcf <sample>` (run by `pipeline`; measured on a 30x genome: 4.5 to 12 minutes,
-0.35 GB of memory). It must come from the same person and the same run as the VCF; the program checks and refuses a
-pair that does not match. A man has one copy of chrX and chrY, and from the gVCF alone the callable regions there are
-about a sixth smaller; with a CRAM registered as well, the reads give that part back. Measured on a DRAGEN gVCF only;
-rules and validation numbers are in [ROADMAP.md](ROADMAP.md).
+0.35 GB of memory). It must come from the same run as the VCF. The program checks that the two files belong to
+the same person and refuses a pair that does not match; another run of the same person it cannot tell apart, and
+then the positions where the two runs differ are not counted as callable. A man has one copy of chrX and chrY, and
+from the gVCF alone the callable regions there are about a sixth smaller; with a CRAM registered as well, the reads
+give that part back. Measured on public gVCFs from DRAGEN, DeepVariant and GATK, all of which are read as they are.
+Against GIAB's benchmark, of every 10,000 real variants the number read as "same as the reference" was about 2 for
+DRAGEN and 13 to 15 for DeepVariant and GATK, about nine in ten of them in stretches where short reads are hard to
+place. Rules and validation numbers are in [ROADMAP.md](ROADMAP.md).
 
 ### Splice prediction (optional)
 

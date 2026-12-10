@@ -185,14 +185,21 @@ Run `uv run genomemo tables` for the live list. Core tables:
     at the same floors, not above twice the expected depth), plus the passing variant records the VCF also holds;
     everything else a variant-shaped record spans is out. The gVCF must be the VCF's own run (95% of its passing
     records at a VCF position, 98% of those with the same genotype), or the step refuses and writes nothing; sex and
-    reference are checked too.
+    reference are checked too. That check tells two people apart, not two runs of one person: the same person's
+    VCF from another run passes, and the positions where the runs differ are left out. A sample registered as male
+    whose chrX has two copies' depth is refused (a woman's file does not always show its sex from chrY).
   - One copy (a man's chrX outside the PARs, chrY): a block's lowest depth throws out about a sixth of chrX, so the
     blocks that fail on that alone are settled base by base by the read-based regions when both exist (done by
     `ingest sample`; `sources` details `one_copy_bp_settled_by_reads`). Without the reads they stay not callable.
     Never done where there are two copies. The pipeline runs both steps for a man with a gVCF and a CRAM.
   - Rules, error rates measured on a trio and cost are in the docstrings of `reads/callable.py` and `ingest/gvcf.py`:
-    quote the numbers from there. The gVCF route was measured on one DRAGEN 4.2.7 genome; GATK and DeepVariant
-    layouts are covered by synthetic tests only. Its table has about 12 times as many intervals.
+    quote the numbers from there. Its table has about 12 times as many intervals.
+  - Callers: the trio test ran on one DRAGEN 4.2.7 genome. Against GIAB benchmarks, on public files of DRAGEN,
+    DeepVariant (1.10.0, 0.8.0) and GATK HaplotypeCaller 3.5 (plain and reblocked), all five were read as they are,
+    and a benchmark allele inside the regions that the VCF lacks (a false "reference") came at 0.26 SNVs per Mb for
+    DRAGEN against 1.75 to 1.97 for the others. 88 to 98% of those lie in `hard_to_map` stretches, where neither GQ
+    nor depth shows them: a reference reading there is weaker than elsewhere, most of all from a DeepVariant or GATK
+    gVCF. Two people, one benchmark each, autosomes only; no GATK 4 gVCF that was not reblocked.
 - `clinvar`: `chrom, pos, ref, alt, variation_id, allele_id, rsid, gene, genes[], sig
   (P|LP|P/LP|VUS|LB|B|B/LB|conflicting|drug_response|risk|protective|other|none), is_plp,
   conflicting_with_plp, low_penetrance, stars (0-4), clnsig, clnsigconf, review_status,

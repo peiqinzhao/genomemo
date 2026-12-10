@@ -171,6 +171,14 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
   检验用的数据只在本机读取、不进仓库：1000 Genomes 的 DRAGEN 重分析（331 人各取基因外显子处的读段片段）、
   纽约基因组中心的 BWA-MEM 比对（30 人）、1000 Genomes 高覆盖度数据的结构变异结果、HGSVC3 和 HPRC 的组装变异结果、
   gnomAD v4.1 的结构变异位点文件。模块里只写了汇总数字，没有任何一个样本的结果。HGSVC3 和 HPRC 数据的使用条款没有单独查。
+- **读 gVCF 的检验**（`genomemo ingest gvcf`）：检验用的数据只在本机读取、不进仓库，模块里只写了汇总数字。
+  - GIAB v4.2.1 的 HG001 和 HG003 标准答案（NIST），条款同上表的 GIAB 一行。
+  - DeepVariant 1.10.0 的示例输出（Google，`storage.googleapis.com/deepvariant/case-study-outputs/`）：数据桶里没有许可文件；程序本身是 BSD-3-Clause。
+  - DeepVariant 对 1000 Genomes 的检出（Google，`storage.googleapis.com/brain-genomics-public/research/cohort/1KGP/`）：它的 README 没有写许可，
+    请使用者引用 Yun et al., Bioinformatics 2020;36(24):5582-5589（doi:10.1093/bioinformatics/btaa1081），并附了 1000 Genomes 高覆盖度数据的致谢。
+  - GATK 的测试数据（Broad，`storage.googleapis.com/gatk-test-data/`）：README 只写了「供测试 GATK 及相关工具的公开数据」，没有写许可。
+  - 1000 Genomes 的 DRAGEN 重分析：见上面那一节。
+  这四处的说明都是 2026-12-09 读的原文。
 - **结构变异和拷贝数的导入**（`genomemo ingest sv`）：读的是测序公司自己给的 SV 和 CNV 文件，不调用任何外部工具。
   人群频率来自上表的 gnomAD v4.1 结构变异位点文件和 1000 Genomes 高覆盖度数据的结构变异结果（Byrska-Bishop et al., Cell 2022；
   这份结果把东亚人群记作 ASN），区域来自 ClinGen 的区域清单。这三个文件和已经在用的 gnomAD、1000 Genomes、ClinGen 文件出自同一发布，
