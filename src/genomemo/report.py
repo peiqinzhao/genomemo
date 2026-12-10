@@ -33,6 +33,14 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                fact; the others as a tendency or possibility.
   health       findings tiers act and look; carrier = tier carrier (a het P/LP in a recessive
                gene is carrier status, not a diagnosis). Lower tiers get one line with counts.
+               A finding whose mode of inheritance a ClinGen expert panel states for the variant
+               (`moi_source` expert_panel; screen.py, "inheritance") adds one sentence to `what` that
+               says so, with the panel and the disease quoted in English as the Evidence Repository
+               gives them, and, when the gene has diseases of other modes (`gene_moi`), that this is why
+               the item is read the way it is. Where such a recessive reading was set aside
+               (`moi_guard`: the gene's ClinGen score, or a loss of function in a gene whose losses of
+               function are mostly dominant), a caveat names both. The statement never changes the
+               confidence: that stays the lower of the genotype and the ClinVar stars.
   drugs        starts from `pgx_drugs.actionable` (a heuristic, not a judgement). Rows whose text
                says no change is needed ("no need to avoid", "no action is needed") are kept as
                "知道即可", never as something to act on. Rows are grouped by the gene(s) whose
@@ -729,6 +737,45 @@ GUARD_WHY = {
                                 "make the gene lose its function) under a dominant disease only")),
 }
 
+# How a mode that an expert panel states is said (`findings.moi_source` expert_panel), after "这种病是" / "which is".
+PANEL_MODE = {"AR": ("[[recessive|隐性遗传]]", "inherited [[recessive|recessively]]"),
+              "AD": ("[[dominant|显性遗传]]", "inherited [[dominant|dominantly]]"),
+              "XL": ("按 X 连锁方式遗传", "X-linked"),
+              "SD": ("[[semidominant|半显性]]遗传", "inherited [[semidominant|semidominantly]]")}  # fmt: skip
+
+
+def _panel_said(f: dict[str, Any]) -> str:
+    """"ClinGen's expert panel (P) classified this variant for D": the statement a finding's mode rests on, with
+    the panel and disease names quoted in English as ERepo gives them."""
+    panel, disease = f.get("panel") or "", f.get("panel_disease") or T("所述疾病", "the disease it names")
+    return T(f"ClinGen 的专家组（{panel}）是针对 {disease} 评定这个变异的",
+             f"ClinGen's expert panel ({panel}) classified this variant for {disease}")
+
+
+def _panel_sentence(f: dict[str, Any]) -> str:
+    """Where the mode of a finding comes from when an expert panel states it (docstring, "health"); "" otherwise.
+    `_gene_modes`: the gene's curated modes (`gene_moi`), added by `_findings_part`, to say that the gene has
+    others."""
+    mode = f.get("moi")
+    if f.get("moi_source") != "expert_panel" or not f.get("panel") or mode not in PANEL_MODE:
+        return ""
+    how_zh, how_en = PANEL_MODE[mode]
+    others = sorted(set(f.get("_gene_modes") or []) - {mode} - ({"SD"} if mode == "AD" else set())
+                    - ({"AD"} if mode == "SD" else set()))  # fmt: skip
+    said = _panel_said(f)
+    if not others:
+        return T(f"{said}，这种病是{how_zh}的。", f"{said}, which is {how_en}.")
+    modes = _and(_moi(m) for m in others)
+    if mode == "AR" and f.get("pattern") in ("carrier", "two_variants_in_cis"):
+        tail = T("所以一份只按[[carrier|携带者]]状态来读", "so one copy is read as [[carrier|carrier]] status")
+    elif mode == "AR":
+        tail = T("所以这里按隐性遗传病的规则来读", "so it is read here by the rules of a recessive disease")
+    else:
+        tail = T("所以这里按这种遗传方式来读", "so it is read here by that mode of inheritance")
+    return T(f"这个基因还有按其他方式遗传的病（{modes}），但 {said}，这种病是{how_zh}的，{tail}。",
+             f"This gene also has diseases inherited in other ways ({modes}), but {said}, which is {how_en}, {tail}.")
+
+
 def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
     gene_id = f.get("gene") or keep("未注明基因")  # the item's id, the same in both languages
     gene = f.get("gene") or T("未注明基因", "Gene not given")
@@ -949,7 +996,15 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
         what += T(f" {gene} 在[[acmg_sf|ACMG 主动报告基因]]名单上，意味着有明确的预防或监测手段。",
                   f" {gene} is on the list of [[acmg_sf|ACMG secondary-findings genes]], which means there are clear "
                   "ways to prevent the disease or watch for it.")
-    if f.get("moi_guard") in GUARD_WHY and tier in ("act", "look"):
+    what = _sentences(what, _panel_sentence(f))
+    if f.get("moi_guard") in GUARD_WHY and tier in ("act", "look") and f.get("panel"):
+        # the panel states a recessive disease for this variant, and the gene's own score, or the gene's other
+        # loss-of-function variants, set one copy aside
+        why_zh, why_en = GUARD_WHY[f["moi_guard"]]
+        said, (how_zh, how_en) = _panel_said(f), PANEL_MODE["AR"]
+        caveats.append(T(f"{said}，这种病是{how_zh}的。但{why_zh}，所以这里没有把它读成“只是携带者”。",
+                         f"{said}, which is {how_en}. But {why_en}, so it is not read here as carrier status only."))
+    elif f.get("moi_guard") in GUARD_WHY and tier in ("act", "look"):
         why_zh, why_en = GUARD_WHY[f["moi_guard"]]
         caveats.append(T(f"ClinVar 的这条记录只写了隐性遗传的病。但{why_zh}，所以这里没有把它读成“只是携带者”。",
                          f"This ClinVar record names a recessive disease only. But {why_en}, so it is not read here "
@@ -1137,6 +1192,13 @@ def _findings_part(con, sample: str, module: dict[str, Any]) -> dict[str, Any]:
     rows = _rows(con, "SELECT * FROM findings WHERE sample = ?", [sample]) if module["n_rows"] else []
     rows = _with_allele_numbers(con, rows)
     rows = [r for r in rows if r.get("tier")]
+    panel_genes = sorted({r["gene"] for r in rows if r.get("panel") and r.get("gene")})
+    if panel_genes and has_table(con, "gene_moi"):  # to say that a gene whose mode a panel states has others
+        modes = dict(con.execute("SELECT gene, moi_set FROM gene_moi WHERE gene IN (SELECT unnest($g))",
+                                 {"g": panel_genes}).fetchall())  # fmt: skip
+        for r in rows:
+            if r.get("panel"):
+                r["_gene_modes"] = list(modes.get(r.get("gene")) or [])
     if any(r.get("mild_allele") or r.get("mild_partner") for r in rows):
         from . import mild
 

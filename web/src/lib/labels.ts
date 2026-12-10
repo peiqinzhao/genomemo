@@ -566,6 +566,10 @@ export const MOI_SOURCE: Record<string, string> = {
     "已知轻型致病变异的清单（panels/mild_alleles.yaml）：这个变异按隐性读，不按这个基因的其他遗传方式",
     "The list of known mild pathogenic variants (panels/mild_alleles.yaml): this variant is read as recessive, not by the gene's other inheritance modes",
   ),
+  expert_panel: t(
+    "ClinGen 专家组：评定这个变异时所针对的疾病的遗传方式（ClinGen Evidence Repository）",
+    "A ClinGen expert panel: the mode of inheritance of the disease it classified this variant for (ClinGen Evidence Repository)",
+  ),
   condition: t("GenCC：与此变异所对应疾病匹配的基因-疾病记录", "GenCC: the gene-disease records that match the condition of this variant"),
   gene: t(
     "GenCC：该基因的全部策展记录（未能匹配到此变异的具体疾病）",
@@ -750,6 +754,35 @@ export function reasonText(r: string): string {
       `人群频率 ${fmtAf(m[1])} 对完全外显的显性疾病来说偏高`,
       `Population frequency ${fmtAf(m[1])} is high for a fully penetrant dominant condition`,
     );
+  if ((m = r.match(/^inheritance as the expert panel states it for this variant: (.+)$/)))
+    return t(
+      `遗传方式按 ClinGen 专家组对这个变异本身的说明：${m[1]}`,
+      `Inheritance as the ClinGen expert panel states it for this variant: ${m[1]}`,
+    );
+  if ((m = r.match(/^(one copy found|two variants on the same copy, so one affected copy); the expert panel states recessive inheritance for this variant \((.+)\), but (ClinGen scores this gene as haploinsufficient|this is a loss-of-function variant)/))) {
+    const head =
+      m[1] === "one copy found"
+        ? t("发现一份拷贝", "One copy found")
+        : t("两个变异在同一份拷贝上，相当于一份拷贝受影响", "Two variants on the same copy, so one affected copy");
+    const why = m[3].startsWith("ClinGen")
+      ? t(
+          "ClinGen 的评估认为这个基因只剩一份正常拷贝就可能不够",
+          "ClinGen scores this gene as haploinsufficient (one working copy can be too little)",
+        )
+      : t(
+          "这是一个让基因失去功能的变异，而 ClinVar 里这个基因另有同类变异只记在显性遗传的病名下",
+          "this is a loss-of-function variant, and ClinVar holds another one of this gene under a dominant condition only",
+        );
+    return t(
+      `${head}；ClinGen 专家组说明这个变异是按隐性遗传的病评定的（${m[2]}），但${why}：没有读成“只是携带者”`,
+      `${head}; the ClinGen expert panel states recessive inheritance for this variant (${m[2]}), but ${why}: not read as carrier status only`,
+    );
+  }
+  if ((m = r.match(/^an expert panel states recessive inheritance for this variant \((.+)\), but no recessive condition is curated for this gene/)))
+    return t(
+      `ClinGen 专家组把这个变异记在隐性遗传的病名下（${m[1]}），但这个基因没有已知的隐性遗传病：这条说明没有采用`,
+      `A ClinGen expert panel states recessive inheritance for this variant (${m[1]}), but no recessive condition is curated for this gene: the statement is not read`,
+    );
   if (r.includes("the record names a recessive condition only, but")) {
     const head = r.startsWith("two variants on the same copy")
       ? t("两个变异在同一份拷贝上，相当于一份拷贝受影响", "Two variants on the same copy, so one affected copy")
@@ -777,6 +810,11 @@ export function reasonText(r: string): string {
     return t(
       "发现一份拷贝；该基因既有显性也有隐性遗传的疾病，可能只是携带者——需确认此变异导致的是哪一种疾病",
       "One copy found; the gene has both dominant and recessive conditions, so this may be carrier status only: it needs to be confirmed which condition this variant causes",
+    );
+  if (r.startsWith("semidominant condition"))
+    return t(
+      "半显性遗传的病：带一份是较轻的形式，带两份是完整的形式",
+      "Semidominant condition: one copy gives a milder form, two copies the full form",
     );
   if (r.startsWith("semidominant gene"))
     return t(

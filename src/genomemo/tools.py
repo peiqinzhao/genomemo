@@ -193,6 +193,10 @@ TABLE_NOTES = {
     "acmg_sf": "ACMG secondary-findings genes v3.3 with the reporting rule.",
     "gene_disease": "GenCC gene-disease assertions.",
     "gene_moi": "Inheritance modes per gene from Definitive/Strong/Moderate GenCC assertions.",
+    "panel_moi": "ClinGen expert panels' P/LP variant classifications (Evidence Repository): variation_id (ClinVar), "
+                 "gene, disease, mondo_id, moi AR|AD|XL|SD|MT|other with moi_text in ERepo's words, assertion, "
+                 "panel, dates. moi is the mode of the disease the panel classified the variant for, not a "
+                 "statement that one copy is harmless or that the variant causes nothing else.",
     "findings": "Per sample, output of the ClinVar screen. tier act|look|carrier|info|review|check|"
                 "weak; pattern, moi, reasons[] say why. pattern over_alpha0_deletion / over_alpha_plus_deletion: one "
                 "copy of an alpha-globin variant opposite a deletion the reads show (table hba), not two copies. "
@@ -201,7 +205,9 @@ TABLE_NOTES = {
                 "reads suggest for a pair they often get wrong (an indel, or 500+ bases apart): a hint, still unknown. "
                 "moi_guard haploinsufficient|dominant_lof_records|dominant_other_records: the record names a "
                 "recessive condition only, but one copy may not be harmless in this gene, so it is not read as "
-                "carrier status only (pattern dominant_or_recessive).",
+                "carrier status only (pattern dominant_or_recessive). moi_source expert_panel: the mode a ClinGen "
+                "expert panel states for this variant (panel, panel_disease; table panel_moi), read before the "
+                "record's conditions.",
     "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called. call_from "
                  "vcf|reads|mito says where the call came from (reads: CYP2D6, HLA-A/B from another tool; mito: "
                  "MT-RNR1 read from the chrM calls; both inferred).",
@@ -1065,7 +1071,8 @@ def find_variants(sample: str | None = None, impact: list[str] | None = None, ge
 
 FINDING_KEYS = ["tier", "pattern", "gene", "chrom", "pos", "ref", "alt", "rsid", "variation_id", "zygosity", "gt",
                 "dp", "gq", "filter", "in_callable", "trusted_call", "sig", "stars", "review_status", "conditions",
-                "consequence", "impact", "aa_change", "moi", "moi_source", "moi_guard", "reasons", "af_max", "af_gnomad",
+                "consequence", "impact", "aa_change", "moi", "moi_source", "moi_guard", "panel", "panel_disease",
+                "reasons", "af_max", "af_gnomad",
                 "af_gnomad_eas", "af_wbbc", "common", "low_penetrance", "in_acmg_sf", "acmg_rule_met",
                 "n_plp_in_gene", "phase", "phase_hint", "phase_partner", "phase_source", "mild_allele", "mild_case",
                 "mild_partner"]  # fmt: skip

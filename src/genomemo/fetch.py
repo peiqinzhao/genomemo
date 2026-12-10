@@ -219,6 +219,18 @@ CATALOG: dict[str, Source] = {
             {"ClinGen_gene_curation_list_GRCh38.tsv": "https://ftp.clinicalgenome.org/ClinGen_gene_curation_list_GRCh38.tsv"},
         ),
         Source(
+            # Every variant classification of ClinGen's expert panels (Evidence Repository), one tab-separated file
+            # of about 34 MB, republished under one URL (the version is the download date). Each row states the
+            # disease and the mode of inheritance the panel classified the variant for: `genomemo ingest erepo`
+            # keeps the P/LP ones (`panel_moi`), and the clinical screen reads an allele's mode from them before
+            # it falls back to the conditions of its ClinVar record. ClinGen's terms of use: curated content is
+            # CC0 1.0, with a request to cite ClinGen and the date accessed.
+            "clingen_erepo", "dated", "ClinGen Evidence Repository: expert-panel variant classifications",
+            "ClinGen CC0",
+            {"erepo.tabbed.txt": "https://erepo.clinicalgenome.org/evrepo/api/classifications/all?format=tabbed"},
+            dated=True,
+        ),
+        Source(
             # The three sources of `genomemo ingest sv-reference`: what the structural-variant import compares a
             # sample's events with. ClinGen's recurrent deletion / duplication regions with their dosage scores.
             "clingen_regions", "2026-12", "ClinGen dosage sensitivity curations (regions, GRCh38)", "ClinGen CC0",

@@ -87,6 +87,11 @@ export interface Finding {
   moi?: string | null;
   moi_source?: string | null;
   moi_guard?: string | null;
+  /** The ClinGen expert panel(s) whose statement of this variant's mode was read (moi_source expert_panel, or a
+   *  recessive statement that was set aside, see moi_guard); several joined by "; ". */
+  panel?: string | null;
+  /** The disease(s) the panel classified the variant for, as the Evidence Repository names them. */
+  panel_disease?: string | null;
   acmg_conditions?: string | null;
   acmg_rule_met?: boolean | null;
   af_max?: number | null;

@@ -20,7 +20,7 @@
 | gnomAD 的 HGDP + 1000 Genomes 合并检出（Broad） | 祖源里可选的「更广的参考人群」：数据里有 4,091 人、80 个人群，用同一套流程检出；用作参考的是其中 3,374 人、78 个人群 | 同 gnomAD：主数据 CC0，请求署名，不得尝试重新识别参与者 | `genomemo fetch hgdp_1kgp`（样本表，6 MB）；`genomemo ancestry build-groups` 再按祖源位点远程读取约 270 MB 的基因型，不下载整份数据 |
 | AlphaMissense (Google DeepMind) | 错义变异的致病性预测 | CC BY 4.0（见下面的说明） | `genomemo fetch alphamissense` |
 | Ensembl 116、MANE | 基因和转录本模型 | 不限制使用；EMBL-EBI 期望署名 | `genomemo fetch ensembl`、`genelists` |
-| GenCC、ClinGen | 基因与疾病的关系、遗传方式、剂量敏感性（基因，以及反复出现的缺失和重复区域） | CC0；请求署名并注明访问日期 | `genomemo fetch genelists`、`clingen_dosage`、`clingen_regions` |
+| GenCC、ClinGen | 基因与疾病的关系、遗传方式、剂量敏感性（基因，以及反复出现的缺失和重复区域）、专家组对每个变异的分类和写明的遗传方式 | CC0；请求署名并注明访问日期 | `genomemo fetch genelists`、`clingen_dosage`、`clingen_regions`、`clingen_erepo` |
 | ACMG SF v3.3 | 次要发现基因清单 | 表格未标明许可；引用 ACMG 政策声明 | `genomemo fetch genelists` |
 | ACMG 携带者筛查清单（Gregg et al. 2021） | 携带者筛查的 113 个基因（97 个常染色体隐性、16 个 X 连锁） | 论文受版权保护；PubMed Central 的版本声明可用于文本挖掘和合理使用。只取基因名、OMIM 编号、疾病名称和论文表格里的携带率这些事实，引用原文 | 已整理成 `panels/carrier_screening.yaml`（从 PubMed Central 全文读取，只发送文章编号） |
 | PharmCAT 3.4.0 | 用药基因分型和指南匹配 | 软件 MPL-2.0；内含 CPIC（CC0）和 PharmGKB/ClinPGx（CC BY-SA 4.0）内容 | `genomemo fetch pharmcat`（从 GitHub 发布页下载，核对 SHA-256） |
@@ -123,6 +123,9 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
 - **AlphaMissense**：Cheng et al., Science 2023（doi:10.1126/science.adg7492）。这个项目只保留样本携带的和 ClinVar 收录的错义变异。
 - **ClinVar、dbSNP、GRCh38、MANE**：数据来自美国国家医学图书馆（NLM）的 NCBI。
 - **Ensembl**：数据来自 EMBL-EBI 的 Ensembl（release 116）。
+- **ClinGen Evidence Repository**（`genomemo fetch clingen_erepo`，35 MB，没有版本号，以下载日期为版本）：ClinGen 各专家组
+  对变异的分类，一行一条，带所针对的疾病和这种病的遗传方式。ClinGen 的使用条款（2026-12-10 读过）写明它发布的策展内容
+  是 CC0 1.0，并请使用者注明 ClinGen 和访问日期。本项目只保留致病和可能致病的分类（`panel_moi`），文件留在 `data/` 下，不进仓库。
 - **ClinGen、GenCC**：CC0，访问日期见 `sources` 表。GenCC 的下载不含 OMIM 数据。两者都声明内容
   "not intended for direct diagnostic use or medical decision-making without review by a genetics professional"。
 - **ACMG SF v3.3**：Genet Med 2025;27(8):101454（doi:10.1016/j.gim.2025.101454，PMID 40568962）。
@@ -160,9 +163,9 @@ https://www.internationalgenome.org/IGSR_disclaimer 写的是数据没有 embarg
     重分析（281 人这一段的读段和变异记录）、纽约基因组中心的 BWA-MEM 比对（50 人）、1000 Genomes 的外显子组测序比对
     （IGSR 的 GRCh38 版，17 人）。逐人的表只留在 `data/`，模块说明里只有汇总数字。
 - **「带一份不读成只是携带者」的规则**（2026-12-10；规则和数字在 `src/genomemo/screen.py` 的说明里）：规则本身只读已有的表（ClinVar、GenCC、ClinGen 的剂量评分）。
-  - 测量时另外读了两份公开文件，只在本机读取、不进仓库，规则运行时不需要它们：ClinGen Evidence Repository 的导出文件
-    （2026-12-10 下载，34 MB；专家组对每个变异写明的遗传方式，用来对照；它的使用条款没有查），和 ClinVar 的
-    `submission_summary.txt.gz`（2026-12-08 版，409 MB）。仓库里只有汇总数字。
+  - 测量时另外读了两份公开文件，只在本机读取、不进仓库：ClinGen Evidence Repository 的导出文件（2026-12-10 下载，
+    34 MB；专家组对每个变异写明的遗传方式，当时用来对照，现在是筛查读取的数据源，见上一条）和 ClinVar 的
+    `submission_summary.txt.gz`（2026-12-08 版，409 MB；规则运行时不需要它）。仓库里只有汇总数字。
   - ATM 截短变异与乳腺癌风险：Breast Cancer Association Consortium, N Engl J Med 2021;384(5):428-439（PMID 33471991），只读了摘要。
 - **携带者筛查里 F8 和 RPGR 两处盲区的数字**（2026-12-10 测量；卡片上的句子在 `src/genomemo/carrier_plain.py`）：
   - F8 倒位占多大比例：Lakich D et al., Nat Genet 1993;5(3):236-241（PMID 8275087）；Feng Y et al., Haemophilia

@@ -453,3 +453,12 @@ def test_the_sv_table_notes_say_import_only_and_keep_absence_and_no_match_from_b
     assert "no row never means no deletion" in note and "Never a clinical result" in note
     assert "Never 'no deletion'" in tools.TABLE_NOTES["cnv_ref_segments"]
     assert "confident first" in tools.TABLE_NOTES["sv_genes"]
+
+
+def test_a_finding_row_names_the_expert_panel_whose_mode_it_was_read_by():
+    row = {"tier": "carrier", "pattern": "carrier", "gene": "GENEA", "moi": "AR", "moi_source": "expert_panel",
+           "panel": "Synthetic VCEP", "panel_disease": "synthetic disease", "reasons": ["x"]}
+    out = tools._finding_row(row, [row])
+    assert (out["moi_source"], out["panel"], out["panel_disease"]) == ("expert_panel", "Synthetic VCEP", "synthetic disease")
+    assert "expert_panel" in tools.TABLE_NOTES["findings"] and "panel_disease" in tools.TABLE_NOTES["findings"]
+    assert "not a statement that one copy is harmless" in tools.TABLE_NOTES["panel_moi"]

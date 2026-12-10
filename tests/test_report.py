@@ -1069,6 +1069,58 @@ def test_a_recessive_record_that_is_not_read_as_carrier_status_only_says_why(con
     assert any("按基因的全部记录判断" in c for c in items["PLAIN"]["caveats"])
 
 
+PANEL = {"moi_source": "expert_panel", "panel": "Synthetic VCEP", "panel_disease": "synthetic deafness"}
+
+
+def test_a_mode_an_expert_panel_states_is_said_where_the_item_says_what_it_means(con):
+    """`findings.moi_source` expert_panel: one sentence names the panel and the disease (quoted in English) and,
+    where the gene has diseases of other modes, says that this is why the item reads as it does."""
+    _table(con, "gene_moi", [{"gene": "TWO", "moi_set": ["AD", "AR"]}, {"gene": "ONE", "moi_set": ["AR"]}])
+    _table(con, "findings", [finding(**PANEL, gene="TWO", moi="AR"), finding(**PANEL, gene="ONE", pos=200, moi="AR"),
+                             finding(gene="PLAIN", pos=300, panel=None, panel_disease=None),
+                             finding(**PANEL, gene="DOM", pos=400, moi="AD", tier="act", pattern="dominant")])
+    for lang in ("zh", "en"):
+        with i18n.use_lang(lang):
+            r = build_report(con, S)
+            items = {i["facts"]["gene"]: i for i in r["carrier"]["items"] + r["health"]["items"]}
+            two, one, plain, dom = items["TWO"], items["ONE"], items["PLAIN"], items["DOM"]
+            if lang == "zh":
+                assert two["what"].endswith("这个基因还有按其他方式遗传的病（显性遗传），但 ClinGen 的专家组（Synthetic VCEP）是针对 "
+                                            "synthetic deafness 评定这个变异的，这种病是[[recessive|隐性遗传]]的，所以一份只按"
+                                            "[[carrier|携带者]]状态来读。")
+                assert one["what"].endswith("ClinGen 的专家组（Synthetic VCEP）是针对 synthetic deafness 评定这个变异的，"
+                                            "这种病是[[recessive|隐性遗传]]的。")
+                assert "这种病是[[dominant|显性遗传]]的。" in dom["what"]
+            else:
+                assert two["what"].endswith("This gene also has diseases inherited in other ways (dominant), but "
+                                            "ClinGen's expert panel (Synthetic VCEP) classified this variant for synthetic "
+                                            "deafness, which is inherited [[recessive|recessively]], so one copy is read as "
+                                            "[[carrier|carrier]] status.")
+                assert one["what"].endswith("ClinGen's expert panel (Synthetic VCEP) classified this variant for "
+                                            "synthetic deafness, which is inherited [[recessive|recessively]].")
+                assert "which is inherited [[dominant|dominantly]]." in dom["what"]
+            assert "ClinGen" not in plain["what"] and "专家组" not in plain["what"]
+            # the statement changes no confidence: the same as an item whose mode came from the record
+            assert two["confidence"] == plain["confidence"]
+    # the screen's sentence about the gene's records stays for items whose mode was not stated
+    assert not any("按基因的全部记录判断" in c for c in items["TWO"]["caveats"])
+
+
+def test_a_panel_stated_recessive_reading_the_gene_s_score_set_aside_names_both(con):
+    open_ = {"tier": "look", "pattern": "dominant_or_recessive", "moi": "AD,AR", "moi_source": "gene",
+             "moi_guard": "haploinsufficient", "panel": "Synthetic VCEP", "panel_disease": "synthetic disease"}
+    _table(con, "findings", [finding(**open_, gene="GUARDED")])
+    for lang, words in (("zh", ("ClinGen 的专家组（Synthetic VCEP）是针对 synthetic disease 评定这个变异的", "只剩一份正常拷贝",
+                                "没有把它读成“只是携带者”")),
+                        ("en", ("ClinGen's expert panel (Synthetic VCEP) classified this variant for synthetic disease",
+                                "one working copy of this gene can be too little", "not read here as carrier status only"))):
+        with i18n.use_lang(lang):
+            item = build_report(con, S)["health"]["items"][0]
+            assert any(all(w in c for w in words) for c in item["caveats"]), item["caveats"]
+            assert not any("只写了隐性遗传的病" in c or "names a recessive disease only" in c for c in item["caveats"])
+            assert "Synthetic VCEP" not in item["what"]  # the reading is the gene's: no sentence that reads it as recessive
+
+
 def test_every_term_in_the_report_is_in_the_glossary(con):
     _table(con, "findings", [finding(), finding(tier="look", pattern="dominant_or_recessive", moi="AR,SD", pos=9)])
     _table(con, "pgx_genes", [gene(phenotype="Poor Metabolizer", haplotype1="*2", haplotype2="*2", status="incomplete")])
@@ -2559,3 +2611,18 @@ def test_the_5t_count_not_run_is_named_only_where_there_are_reads(con):
     assert f"genomemo reads cftr-tract {S}" in spot["text"] and "DRAGEN 4.2.7" in spot["text"]
     assert any("cftr-tract" in s["text"] for s in r["next_steps"])
     assert not any("5T" in b["title"] for b in build_report(con, S)["blind_spots"])
+
+
+def test_a_panel_stated_semidominant_item_says_where_the_mode_comes_from(con):
+    """A semidominant mode stated by a panel is read at the level of a dominant one (screen.py); the item words it
+    as semidominant and names the statement, in a gene that also has a recessive disease."""
+    _table(con, "gene_moi", [{"gene": "SEMI", "moi_set": ["AD", "AR", "SD"]}])
+    _table(con, "findings", [finding(**PANEL, gene="SEMI", moi="SD", tier="act", pattern="semidominant")])
+    for lang, words in (("zh", ("一份可能表现为较轻的形式", "这个基因还有按其他方式遗传的病（隐性遗传）",
+                                "这种病是[[semidominant|半显性]]遗传的，所以这里按这种遗传方式来读。")),
+                        ("en", ("one copy may show as a milder form", "inherited in other ways (recessive)",
+                                ("which is inherited [[semidominant|semidominantly]], so it is read here by that mode "
+                                 "of inheritance.")))):
+        with i18n.use_lang(lang):
+            item = build_report(con, S)["health"]["items"][0]
+            assert all(w in item["what"] for w in words), item["what"]

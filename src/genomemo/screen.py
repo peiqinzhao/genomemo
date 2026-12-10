@@ -41,8 +41,60 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                single-gene deletion, `over_alpha_plus_deletion`: two of four, tier carrier. A
                low-confidence deletion changes nothing and only adds a reason. Without the reads
                (no `hba` row) such a variant stays "biallelic": the VCF alone cannot tell.
-  inheritance  taken from GenCC for the variant's own condition when ClinVar's MONDO id matches
-               a curated gene-disease pair, otherwise from everything curated for the gene.
+  inheritance  read from the first of: a listed mild allele's entry (below, "mild alleles"); the mode ClinGen's
+               expert panels state for this very variant (table `panel_moi`); GenCC for the variant's own condition
+               when ClinVar's MONDO id matches a curated gene-disease pair; everything curated for the gene.
+               Expert panel (`moi_source` expert_panel; `ingest/erepo.py`): with each P/LP classification in the
+               ClinGen Evidence Repository the panel names the disease it classified the variant for and that
+               disease's mode of inheritance. It is read for a P/LP record only, from the statements whose gene is
+               the row's gene (ClinVar's `gene`: where two genes overlap, a panel can have classified the allele
+               under the other one, and its mode is that gene's), and only when they give exactly one mode and that
+               mode is AR, AD, XL or SD. Several modes (RYR1: the Congenital Myopathies panel states AR for a
+               myopathy where the Malignant Hyperthermia Susceptibility panel states AD), MT or other: not read, and
+               the next source decides. A stated AR in a gene that is curated with dominant-like modes only is not
+               read either, and the row says so: it would lower the reading against everything known of the gene
+               (one record today, a RUNX1 frameshift that the Myeloid Malignancy panel states AR for the disease it
+               states AD in its other 220 classifications). The other way round, a stated AD in a gene curated as
+               recessive, raises the reading and is read.
+               What the statement means: this allele was judged pathogenic for a disease inherited that way. That
+               settles what the record's conditions cannot (which of the gene's diseases the allele was judged
+               for), so it comes before them. It does not say that one copy is harmless: each panel classifies
+               against its own disease. A panel-stated AR allele is therefore held to rule (a) below (a gene ClinGen
+               scores as haploinsufficient), and to one half of rule (b) with a higher bar: a loss-of-function
+               allele is not read as carrier status only where at least PANEL_LOF_MIN (3) and at least a quarter
+               (PANEL_LOF_SHARE) of the gene's loss-of-function P/LP records with a star and a matched condition
+               name dominant conditions only. One broken copy does there what the other broken copies do, whatever
+               disease the panel looked at (LZTR1: the RASopathy panel states AR for 9 alleles, 8 of them losses of
+               function, in a gene where 107 of 204 such records name dominant conditions only). The rest of rule
+               (b) is not applied: what other alleles do is no argument against a statement about this one. Either
+               way the pattern is dominant_or_recessive, with a reason that names the statement and what stands
+               against it. The bar lies in a gap: among the 22 genes with both modes and a panel-stated AR allele
+               the share is 0.86 (SCN1B), 0.52 (LZTR1), 0.50 (VWF) and at most 0.08 in the other 19.
+               A panel-stated AD or XL allele follows the rules of its pattern, unchanged (dominant: tier act needs
+               two stars, no low-penetrance flag and a frequency at most DOMINANT_MAX_AF). A panel-stated SD allele
+               keeps the pattern semidominant and takes those same level rules: the panel classified this very
+               variant for a condition in which one copy has an effect, a milder form (GCK, LDLR, FOXN1). A gene
+               that is semidominant by its curation alone says nothing of the allele and stays at tier look.
+               Such rows carry `panel`, `panel_disease` and a reason that quotes the statement; the run's details
+               count them (`expert_panel`); without the table every mode is read as before, and the details say so.
+               Measured (2026-12-10; ERepo export of that date, ClinVar 2026-11-29; one made-up heterozygous carrier
+               of each ClinVar P/LP record with a statement, sound call, only P/LP variant of its gene; counted by
+               two scripts written apart, tables in data/results/panel_moi_build): 5,623 such records, 108 on chrM
+               left out; of 5,515, the mode was read for 5,494 (AR 2,456, AD 1,988, XL 574, SD 476) and not for 21
+               (11 another gene's statement, 4 several modes, 3 MT or other, 2 listed mild alleles, 1 recessive
+               against the gene). 1,464 patterns change: 647 records in 26 genes to carrier (RPE65 137, ITGB3 78,
+               CAPN3 76, ABCA4 49 first; GJB2 20, among them c.235delC), 417 in 26 genes to dominant (ATM 91, FBN1
+               82, SERPINC1 37, RYR1 36 first), 399 to semidominant (LDLR 203, GCK 171, FOXN1 23, 2 more) and 1 to
+               dominant_or_recessive. Levels: 628 look to carrier, 327 look to act (GCK 99, ATM 89 first), 6 act to
+               carrier (DNAH5 3, ABCA4, CYP1B1 and VWF 1 each: records whose own conditions read dominant, of
+               alleles a panel states AR) and 1 act to look (an LZTR1 loss of function whose record names dominant
+               conditions only: the loss-of-function bar). That bar sets 9 panel-stated AR alleles aside (LZTR1 8,
+               SCN1B 1); the score sets none aside, because no allele that is read as panel-stated AR lies in a
+               gene with score 3. In the 630 genes with both modes, 631 records are stated AR (499 read
+               dominant_or_recessive before, 130 carrier, 2 dominant; now 622 carrier, 9 dominant_or_recessive) and
+               1,082 AD, SD or XL (now 810 dominant, 272 semidominant). Not measured: whether one copy of a
+               panel-stated AR allele that is no loss of function can matter in a gene where other alleles are
+               dominant; the statement is taken at its word there.
                A record's conditions name what its submitters looked at, not everything the allele does:
                conditions that GenCC does not hold for the gene are ignored, so "recessive" read this way
                can be wrong. In a gene that also has a dominant condition, one copy is therefore not read
@@ -67,9 +119,10 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                the guard sets that one aside, and with it 168 of the 298 that were right, which is
                its price. Not measured: genes where one broken copy causes a dominant condition that
                ClinGen has not scored and ClinVar barely records (ClinGen scores 172 of the 630 genes,
-               57 of them at 3). The other direction stays open: an allele that is recessive but
-               whose record lists a dominant condition of the gene too (GJB2 c.235delC) still reads
-               "dominant or recessive".
+               57 of them at 3). The other direction is closed only where an expert panel states the
+               mode: an allele that is recessive but whose record lists a dominant condition of the gene
+               too reads carrier when a panel states AR (GJB2 c.235delC: the Hearing Loss panel), and
+               "dominant or recessive" where no panel classified it.
   zygosity     het in a recessive-only gene = carrier. hom / hemi, or two different P/LP hets in
                the same gene, = possible biallelic. Phase is unknown without reads or parents,
                so two hets are reported as "two variants, phase not determined".
@@ -201,6 +254,22 @@ GUARD_WHY = {
     "dominant_other_records": "ClinVar holds another variant of this gene that is not a loss of function, as this "
                               "one, under a dominant condition only",
 }
+# The modes of an expert panel's statement (`panel_moi`, `ingest/erepo.py`) that the screen reads; MT and other never.
+PANEL_MODES = {"AR", "AD", "XL", "SD"}
+# A panel-stated recessive allele that is a loss of function is still not read as carrier status only where the
+# gene's loss-of-function P/LP records are, to this share and in at least this number, under a dominant condition
+# only: one broken copy does there what the other broken copies do, whatever disease the panel looked at.
+PANEL_LOF_SHARE = 0.25
+PANEL_LOF_MIN = 3
+# Per ClinVar variation id: each statement of ClinGen's expert panels (gene, mode, panel, disease, ERepo's words).
+PANEL_JOIN = """LEFT JOIN (
+          SELECT variation_id,
+                 list(DISTINCT {'gene': gene, 'moi': coalesce(moi, 'other'), 'panel': panel, 'disease': disease,
+                                'moi_text': moi_text}) AS panel_calls
+          FROM panel_moi WHERE variation_id IS NOT NULL GROUP BY variation_id
+        ) pm ON pm.variation_id = v.variation_id"""
+NO_PANEL_COLUMNS = ("NULL::STRUCT(gene VARCHAR, moi VARCHAR, panel VARCHAR, disease VARCHAR, moi_text VARCHAR)[] "
+                    "AS panel_calls")
 
 
 CALL_COLUMNS = "c.vtype, c.zygosity, c.gt, c.phased, c.ps, c.dp, c.gq, c.vaf, c.filter, c.in_callable"
@@ -219,6 +288,9 @@ def _candidates(con, sample: str, keys: list[tuple[str, int, str, str]] | None =
         # An East Asian frequency from very few chromosomes is noise, not evidence.
         af_cols = (f"g.af AS af_gnomad, CASE WHEN g.an_eas >= {MIN_AN_EAS} THEN g.af_eas END AS af_gnomad_eas, "
                    "g.af_wbbc AS af_wbbc")
+    panel_join, panel_cols = "", NO_PANEL_COLUMNS  # no table: no statement, and the run's details say so
+    if has_table(con, "panel_moi"):
+        panel_join, panel_cols = PANEL_JOIN, "pm.panel_calls"
     if keys is None:
         source, call_cols, where, order = "calls c", CALL_COLUMNS, "c.sample = $sample AND", \
             "ORDER BY chrom_rank(c.chrom), c.pos"
@@ -236,9 +308,11 @@ def _candidates(con, sample: str, keys: list[tuple[str, int, str, str]] | None =
                v.af_max_legacy, {af_cols},
                q.consequence, q.impact, q.aa_change, q.dna_change, q.transcript_id,
                m.moi_set, coalesce(m.in_acmg_sf, false) AS in_acmg_sf, m.acmg_rules, m.acmg_conditions,
-               {MOI_CONDITION_SQL.format(a="v")} AS moi_condition, {LOF_SQL.format(a="v")} AS clinvar_lof
+               {MOI_CONDITION_SQL.format(a="v")} AS moi_condition, {LOF_SQL.format(a="v")} AS clinvar_lof,
+               {panel_cols}
         FROM {source}
         JOIN clinvar v USING (chrom, pos, ref, alt)
+        {panel_join}
         LEFT JOIN (
           -- One allele can have several consequences on the same transcript (a frameshift that also
           -- touches a splice region): keep the most severe, or the finding would be listed twice.
@@ -258,16 +332,62 @@ def _candidates(con, sample: str, keys: list[tuple[str, int, str, str]] | None =
     )
 
 
+def _same_gene(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """The panels' statements of this row's variant that name the row's gene (ClinVar's `gene`, which the screen
+    reads by): a statement under an overlapping gene speaks of that gene's disease."""
+    return [c for c in row.get("panel_calls") or [] if row.get("gene") and c.get("gene") == row["gene"]]
+
+
+def stated_mode(row: dict[str, Any]) -> str | None:
+    """The mode of inheritance ClinGen's expert panels state for this row's variant (`panel_moi`), when the screen
+    reads it (rule: module docstring, "inheritance"): a P/LP row that is no listed mild allele, whose statements
+    under the row's gene give exactly one distinct mode, and that mode AR, AD, XL or SD. Otherwise None."""
+    if not row.get("is_plp") or row.get("mild") is not None:
+        return None
+    modes = {c.get("moi") for c in _same_gene(row)}
+    if len(modes) != 1 or not modes <= PANEL_MODES or _recessive_against_the_gene(row):
+        return None
+    return next(iter(modes))
+
+
+def _recessive_against_the_gene(row: dict[str, Any]) -> bool:
+    """The panels state recessive inheritance and nothing else for this row's variant, in a gene that is curated
+    with dominant-like modes only. The statement would lower the reading against everything known of the gene, so it
+    is not read (the other way round, a dominant statement in a recessive gene, is read: it raises the reading)."""
+    curated = set(row.get("moi_set") or [])
+    return ({c.get("moi") for c in _same_gene(row)} == {"AR"} and bool(curated) and not curated & RECESSIVE
+            and bool(row.get("is_plp")) and row.get("mild") is None)
+
+
+def _panel_calls(row: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """The statements a read mode rests on: (panel, disease, ERepo's words for the mode), sorted."""
+    return sorted({(c.get("panel") or "panel not named", c.get("disease") or "disease not named",
+                    c.get("moi_text") or "mode not given") for c in _same_gene(row)})  # fmt: skip
+
+
+def _panel_statement(row: dict[str, Any]) -> str:
+    """The statements as a reason names them: "<panel>, <disease>, <mode>", several joined by "; "."""
+    return "; ".join(", ".join(c) for c in _panel_calls(row))
+
+
 def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     reasons: list[str] = []
     moi_source = "condition" if row["moi_condition"] else "gene"
     moi = set(row["moi_condition"] or row["moi_set"] or [])
     mild = row.get("mild")  # the entry of panels/mild_alleles.yaml this row stands for (`_mild_alleles`), or None
+    stated = stated_mode(row)  # the mode an expert panel states for this very variant, when it is read
     if mild is not None:
         moi_source, moi = "mild_allele_list", {mild.inheritance}
+    elif stated is not None:
+        moi_source, moi = "expert_panel", {stated}
     guard = None  # why one copy is not read as carrier status only (`_recessive_guard`), in a gene with both modes
-    if mild is None and moi_source == "condition" and set(row["moi_set"] or []) & DOMINANT_LIKE:
-        guard = row.get("moi_guard")
+    if mild is None and set(row["moi_set"] or []) & DOMINANT_LIKE:
+        if moi_source == "condition":
+            guard = row.get("moi_guard")
+        elif moi_source == "expert_panel" and row.get("moi_guard") in ("haploinsufficient", "dominant_lof_records"):
+            # the panel speaks for this allele, so what other alleles do is no argument, with two exceptions: the
+            # gene's own score, and a loss of function where the gene's losses of function are mostly dominant
+            guard = row["moi_guard"]
     af = _af(row)
     # `copies`: how many copies of this position the sample has (1 on a man's chrX and chrY).
     copies = row.get("copies", 2)
@@ -388,9 +508,13 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     elif pattern == "two_variants_phase_unknown":
         tier = "look"
         reasons.append("two P/LP variants in a recessive gene; whether they sit on different copies is not determined")
-    elif pattern == "dominant":
+    elif pattern == "dominant" or (pattern == "semidominant" and stated is not None):
+        # semidominant by a panel's statement for this very variant: one copy has an effect, as in a dominant
+        # condition (a gene-level "semidominant" says nothing of this allele and stays at look, below)
         too_frequent = af is not None and af > DOMINANT_MAX_AF
         tier = "act" if row["stars"] >= 2 and not row["low_penetrance"] and not too_frequent else "look"
+        if pattern == "semidominant":
+            reasons.append("semidominant condition: one copy gives a milder form, two copies the full condition")
         if row["low_penetrance"]:
             reasons.append("ClinVar marks this allele as low penetrance")
         if row["stars"] < 2:
@@ -400,8 +524,12 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     elif pattern == "dominant_or_recessive" and guarded:
         tier = "look"
         head = "one copy found" if guarded == "carrier" else "two variants on the same copy, so one affected copy"
-        reasons.append(f"{head}; the record names a recessive condition only, but {GUARD_WHY[guard]}: not read as "
-                       "carrier status only")
+        if stated is not None:
+            reasons.append(f"{head}; the expert panel states recessive inheritance for this variant "
+                           f"({_panel_statement(row)}), but {GUARD_WHY[guard]}: not read as carrier status only")
+        else:
+            reasons.append(f"{head}; the record names a recessive condition only, but {GUARD_WHY[guard]}: not read as "
+                           "carrier status only")
     elif pattern == "dominant_or_recessive":
         tier = "look"
         reasons.append("one copy found; the gene has both dominant and recessive conditions, so this may be "
@@ -427,6 +555,11 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
     if row.get("mild_part_of"):
         reasons.append(f"one copy of this record is part of the listed mild allele {row['mild_part_of'][0]}, which "
                        f"is read at {row['mild_part_of'][1]}")
+    if stated is not None and not guarded:
+        reasons.insert(0, f"inheritance as the expert panel states it for this variant: {_panel_statement(row)}")
+    elif _recessive_against_the_gene(row):
+        reasons.append(f"an expert panel states recessive inheritance for this variant ({_panel_statement(row)}), but "
+                       "no recessive condition is curated for this gene: the statement is not read")
 
     doubt = _doubt(row)
     if doubt and tier in ("act", "look", "carrier"):
@@ -459,6 +592,9 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
         "moi": ",".join(sorted(moi)) or None,
         "moi_source": moi_source if moi else None,
         "moi_guard": guard if guarded else None,
+        # the expert panels whose statement of this variant's mode was read (also where the gene's score set it aside)
+        "panel": "; ".join(dict.fromkeys(c[0] for c in _panel_calls(row))) if stated is not None else None,
+        "panel_disease": "; ".join(dict.fromkeys(c[1] for c in _panel_calls(row))) if stated is not None else None,
         "acmg_conditions": row["acmg_conditions"],
         "acmg_rule_met": acmg_met,
         "af_max": af,
@@ -782,10 +918,21 @@ def _alpha_globin(con, sample: str, rows: list[dict[str, Any]]) -> None:
 def _recessive_guard(con, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Mark the rows whose record names a recessive condition only, in a gene where one copy may not be harmless
     (rule: module docstring, "inheritance"): `moi_guard` haploinsufficient | dominant_lof_records |
-    dominant_other_records. `_classify` then does not read one copy as carrier status only. Returns the run's
-    details; `dosage` false means the ClinGen scores are not in the lake and rule (a) was not applied."""
-    need = [r for r in rows if r["is_plp"] and r.get("mild") is None and r.get("moi_condition")
-            and set(r["moi_condition"]) <= RECESSIVE and set(r.get("moi_set") or []) & DOMINANT_LIKE]  # fmt: skip
+    dominant_other_records. `_classify` then does not read one copy as carrier status only. A row whose recessive
+    mode an expert panel states for the variant itself (`stated_mode`) is held to rule (a), and of rule (b) only to
+    its loss-of-function half with a higher bar (PANEL_LOF_SHARE, PANEL_LOF_MIN): what other alleles do is no
+    argument against a statement about this one, unless this one is a broken copy like them. Returns the run's
+    details; `dosage` false
+    means the ClinGen scores are not in the lake and rule (a) was not applied (the panel-stated rows are counted in
+    the details' `expert_panel` block, `_panel_details`)."""
+    def recessive(r: dict[str, Any]) -> bool:
+        stated = stated_mode(r)
+        if stated is not None:
+            return stated == "AR"
+        return bool(r.get("moi_condition")) and set(r["moi_condition"]) <= RECESSIVE
+
+    need = [r for r in rows if r["is_plp"] and r.get("mild") is None and recessive(r)
+            and set(r.get("moi_set") or []) & DOMINANT_LIKE]  # fmt: skip
     details: dict[str, Any] = {"dosage": has_table(con, "gene_dosage"), "checked": len(need), "guarded": 0, "by": {}}
     if not need:
         return details
@@ -795,20 +942,25 @@ def _recessive_guard(con, rows: list[dict[str, Any]]) -> dict[str, Any]:
         scored = {g for (g,) in con.execute(
             "SELECT DISTINCT gene FROM gene_dosage WHERE hi_score = 3 AND gene IN (SELECT unnest($genes))",
             {"genes": genes}).fetchall()}  # fmt: skip
-    seen: set[tuple[str, bool]] = set()
+    # per gene and kind of allele: its P/LP records with a star and a matched condition, and how many of them name
+    # dominant conditions only
+    seen: dict[tuple[str, bool], tuple[int, int]] = {}
     if has_table(con, "clinvar") and has_table(con, "gene_disease"):
-        seen = {(g, bool(lof)) for g, lof in con.execute(f"""
-            SELECT DISTINCT gene, lof FROM (
+        seen = {(g, bool(lof)): (n_dominant, n) for g, lof, n_dominant, n in con.execute(f"""
+            SELECT gene, lof, count(*) FILTER (WHERE NOT list_has_any(m, $recessive)), count(*) FROM (
               SELECT e.gene, {LOF_SQL.format(a="e")} AS lof, {MOI_CONDITION_SQL.format(a="e")} AS m
               FROM clinvar e WHERE e.is_plp AND e.stars >= 1 AND e.gene IN (SELECT unnest($genes)))
-            WHERE len(m) > 0 AND NOT list_has_any(m, $recessive)""",
+            WHERE len(m) > 0 GROUP BY 1, 2""",
             {"genes": genes, "recessive": sorted(RECESSIVE)}).fetchall()}  # fmt: skip
     for r in need:
         lof = bool(r.get("clinvar_lof")) or r.get("impact") == "HIGH"
+        n_dominant, n = seen.get((r["gene"], lof), (0, 0))
         if r["gene"] in scored:
             r["moi_guard"] = "haploinsufficient"
-        elif (r["gene"], lof) in seen:
+        elif stated_mode(r) is None and n_dominant:  # rule (b)
             r["moi_guard"] = "dominant_lof_records" if lof else "dominant_other_records"
+        elif stated_mode(r) is not None and lof and n_dominant >= max(PANEL_LOF_MIN, PANEL_LOF_SHARE * n):
+            r["moi_guard"] = "dominant_lof_records"  # rule (b) for a panel-stated loss of function: the higher bar
         else:
             continue
         details["guarded"] += 1
@@ -832,6 +984,33 @@ def _findings(con, sample: str, rows: list[dict[str, Any]]) -> tuple[list[dict[s
     return findings, mild_details, guard_details
 
 
+def _panel_details(con, rows: list[dict[str, Any]], findings: list[dict[str, Any]]) -> dict[str, Any]:
+    """The run's `expert_panel` block: whether `panel_moi` was there, how many candidate rows its statements matched,
+    how many were read (by mode, and how many the guard then set aside), and why the others were not."""
+    if not has_table(con, "panel_moi"):
+        return {"table": False, "note": "no table panel_moi: every mode was read from the record's conditions or the "
+                                        "gene (genomemo fetch clingen_erepo, then genomemo ingest erepo)"}
+    version = con.execute("SELECT max(version) FROM sources WHERE name = 'clingen_erepo'").fetchone() \
+        if has_table(con, "sources") else None  # fmt: skip
+    matched = [r for r in rows if r.get("panel_calls")]
+    used = [r for r in matched if stated_mode(r) is not None]
+    not_used: dict[str, int] = {}
+    for r in matched:
+        if stated_mode(r) is not None:
+            continue
+        modes = {c.get("moi") for c in _same_gene(r)}
+        why = ("mild_allele" if r.get("mild") is not None else "not_plp" if not r.get("is_plp")
+               else "other_gene" if not modes else "several_modes" if len(modes) > 1
+               else "recessive_against_the_gene" if _recessive_against_the_gene(r) else "mode_not_read")  # fmt: skip
+        not_used[why] = not_used.get(why, 0) + 1
+    by_mode: dict[str, int] = {}
+    for r in used:
+        by_mode[stated_mode(r)] = by_mode.get(stated_mode(r), 0) + 1
+    return {"table": True, "version": version[0] if version else None, "rows_matched": len(matched),
+            "rows_read": len(used), "by_mode": dict(sorted(by_mode.items())), "not_read": dict(sorted(not_used.items())),
+            "set_aside": sum(1 for f in findings if f.get("panel") and f.get("moi_guard"))}  # fmt: skip
+
+
 def run_screen(sample: str) -> dict[str, Any]:
     con = db.connect()
     rows = _candidates(con, sample)
@@ -839,11 +1018,12 @@ def run_screen(sample: str) -> dict[str, Any]:
     for r in rows:
         r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
     findings, mild_details, guard_details = _findings(con, sample, rows)
+    panel_details = _panel_details(con, rows, findings)
     out_dir = staging.stage(LAKE / "findings" / f"sample={sample}")
     schema_hint = {"af_gnomad": pa.float64(), "af_gnomad_eas": pa.float64(), "af_wbbc": pa.float64(),
                    "af_max": pa.float64(), "phase": pa.string(), "phase_partner": pa.string(),
                    "phase_source": pa.string(), "phase_hint": pa.string(), "moi_guard": pa.string(),
-                   "mild_allele": pa.string(),
+                   "panel": pa.string(), "panel_disease": pa.string(), "mild_allele": pa.string(),
                    "mild_case": pa.string(), "mild_partner": pa.string(), "mild_evidence": pa.string(),
                    "tract_fragments": pa.int64(), "tract_allele_fragments": pa.int64()}
     table = pa.Table.from_pylist(findings) if findings else pa.table({"tier": pa.array([], pa.string())})
@@ -858,6 +1038,7 @@ def run_screen(sample: str) -> dict[str, Any]:
     db.record_source(
         f"findings_{sample}", "analysis", version=f"screen v1 on ClinVar {clinvar_version}", source=None,
         n_rows=len(findings), details={"by_tier": by_tier, "min_gq": MIN_GQ, "min_dp": MIN_DP, "common_af": COMMON_AF,
-                                       "mild": mild_details, "recessive_guard": guard_details},
+                                       "mild": mild_details, "recessive_guard": guard_details,
+                                       "expert_panel": panel_details},
     )  # fmt: skip
     return {"sample": sample, "n_findings": len(findings), "by_tier": by_tier}

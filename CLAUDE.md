@@ -70,7 +70,7 @@ Chinese; answer in Chinese, keep gene names, rsIDs and technical terms in Englis
 src/genomemo/     config.py db.py staging.py genotype.py rsid.py queries.py screen.py candidates.py fetch.py
                      api.py cli.py report.py tools.py mcp_server.py chat.py vcftools.py mito.py phasing.py sv_leads.py
                      carrier.py carrier_plain.py utr5.py mild.py
-                     ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, freq, alphamissense, splice)
+                     ingest/ (sample, clinvar, genes, csq_all, genelists, constraint, erepo, freq, alphamissense, splice)
                      pgx/  traits/  ancestry/  prs/  reads/ (analyses that go back to the CRAM)
 panels/              curated, sample-independent, in git: traits.yaml, plain_language.yaml, prs.yaml, repeats.yaml,
                      carrier_screening.yaml, mild_alleles.yaml
@@ -140,6 +140,8 @@ uv run genomemo reads phase <id>             which heterozygous variants share a
 uv run genomemo ingest sample <id>           then: ingest csq, ingest freq, ingest alphamissense (they cover
                                              "alleles carried by any sample", so re-run after a new sample)
 uv run genomemo ingest clinvar|genes|genelists|constraint|regions
+uv run genomemo ingest erepo                 ClinGen expert panels' P/LP classifications, each with the mode of inheritance it was
+                                             made for -> panel_moi (after `genomemo fetch clingen_erepo`; `setup` does both; before `screen`)
 uv run genomemo ingest sv-reference          once: ClinGen regions and SV frequencies -> clingen_regions, sv_popfreq
                                              (after `genomemo fetch` of clingen_regions, gnomad_sv and 1kg_sv, one at a time)
 uv run genomemo ingest sv <id>               the provider's SV and CNV VCFs (`sv_vcf`, `cnv_vcf` in samples.toml)
@@ -252,6 +254,12 @@ Run `uv run genomemo tables` for the live list. Core tables:
   and WBBC Han Chinese `af_wbbc` (+ north/central/south/lingnan). Holds only alleles in `calls`
   or `clinvar`. NULL = not observed in that source; small `an_eas` = noisy.
 - `alphamissense`: score and class for carried / ClinVar missense SNVs. Supporting evidence only.
+- `panel_moi` (`genomemo ingest erepo`; ClinGen Evidence Repository, CC0): one row per Pathogenic or Likely Pathogenic
+  classification of a ClinGen expert panel that names a ClinVar variation id: `variation_id, gene, disease, mondo_id,
+  moi (AR|AD|XL|SD|MT|other), moi_text, assertion, panel, approval_date, published_date, uuid`. `moi` is the mode of the
+  disease the panel classified the variant for: not a statement that one copy is harmless, nor that the variant
+  causes nothing else. Only the clinical screen reads it (`findings`, below). The export has no version: the
+  `sources` row `clingen_erepo` carries the download date and what was kept and dropped.
 - `acmg_sf` (v3.3, 84 genes, with the reporting rule), `gene_disease` (GenCC), `gene_moi`
   (inheritance modes per gene from Definitive/Strong/Moderate assertions).
 - `findings` (per sample): output of `genomemo screen`. `tier` is act | look | carrier | info | review |
@@ -272,9 +280,26 @@ Run `uv run genomemo tables` for the live list. Core tables:
       or recessive". Numbers, the check against the expert panels' stated modes and its price are in the docstring
       of `screen.py`: quote them from there. No local sample has such a row: synthetic rows, and a made-up carrier
       of public records on the real lake.
-    - Still open, the other way round: a recessive allele whose record also lists a dominant condition of the gene
-      (GJB2 c.235delC) reads "dominant or recessive", tier look. Reading the record's conditions more strictly was
-      measured and helps 97 of 57,229 such readings: not built.
+    - The other way round, a recessive allele whose record also lists a dominant condition of the gene, is settled
+      only where an expert panel classified the allele (next rule); elsewhere it reads "dominant or recessive", tier
+      look. Reading the record's conditions more strictly was measured and helps 97 of 57,229 such readings: not built.
+  - The mode an expert panel states (since 2026-12-10; table `panel_moi`): read after the mild list and before the
+    record's conditions and the gene (`moi_source` expert_panel; rows carry `panel`, `panel_disease` and a reason that
+    quotes the statement). Only for a P/LP record, from statements under the row's own gene, and only when they give
+    exactly one of AR, AD, XL, SD. It is the mode of the disease the panel classified the variant for, never "one
+    copy is harmless":
+    - a stated AR is still pattern dominant_or_recessive (tier look, `moi_guard`) in a gene ClinGen scores as
+      haploinsufficient, and for a loss-of-function allele in a gene whose loss-of-function P/LP records mostly
+      name dominant conditions (at least 3 and at least a quarter of them: LZTR1 and SCN1B today). The rest of
+      the guard is not applied to it: what other alleles do is no argument against a statement about this one.
+    - a stated AR in a gene curated with dominant-like modes only is not read, and the row says so.
+    - a stated SD keeps pattern semidominant and takes the level rules of a dominant one (act needs two stars, no
+      low-penetrance flag and a rare allele); a gene that is semidominant by its curation alone stays at look.
+    - GJB2 c.235delC now reads carrier. Measured on every ClinVar record with a statement (5,515): 647 readings go
+      to carrier, 417 to dominant, 399 to semidominant; 6 go from act to carrier and 1 from act to look. Numbers by
+      gene and by level are in the docstring of `screen.py`: quote them from there. The run's
+      `details.expert_panel` says whether the table was there and counts the rows; without the table every mode
+      is read as before. No local sample has such a row: synthetic rows, and a made-up carrier of public records.
   - Placement (since 2026-12-10): a call inside `genotype.PARALOG_REGIONS` or `genotype.MISREAD_REGIONS` can pass
     every quality rule and still not be the person's sequence. One that would land at act, look or carrier is tier
     check with a reason that names the stretch; in another tier it keeps the tier and carries the reason;

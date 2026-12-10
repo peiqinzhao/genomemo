@@ -768,3 +768,246 @@ def test_a_count_with_no_listed_allele_adds_nothing():
     assert findings == {} and details["tract"] == "called" and details["reads_rows"] == 0
     findings, _ = _screened(clinvar_only=OWN_5T, tract=_tract("TG10-T5", "TG11-T7"))  # a short T tract the list lacks
     assert findings == {}
+
+
+# --- the mode an expert panel states for the variant itself (table panel_moi, ingest/erepo.py)
+
+def said(moi, gene="GENE1", text=None, panel="Synthetic VCEP", disease="synthetic disease"):
+    """One statement of `panel_moi`, as `_candidates` attaches it to a row (`panel_calls`)."""
+    words = {"AR": "Autosomal recessive inheritance", "AD": "Autosomal dominant inheritance",
+             "XL": "X-linked inheritance", "SD": "Semidominant inheritance", "MT": "Mitochondrial inheritance",
+             "other": "Undetermined mode of inheritance"}  # fmt: skip
+    return {"gene": gene, "moi": moi, "panel": panel, "disease": disease, "moi_text": text or words[moi]}
+
+
+BOTH = {"moi_set": ["AD", "AR"]}  # a gene with a dominant and a recessive disease
+
+
+def test_a_panel_stated_mode_comes_before_the_record_s_conditions_and_the_gene():
+    for conditions in (["AD", "AR"], ["AD"], None):  # the record names both, a dominant one only, or none matched
+        f = _classify(row(**BOTH, moi_condition=conditions, panel_calls=[said("AR")]), 1)
+        assert (f["tier"], f["pattern"], f["moi"], f["moi_source"]) == ("carrier", "carrier", "AR", "expert_panel")
+        assert (f["panel"], f["panel_disease"]) == ("Synthetic VCEP", "synthetic disease")
+        assert f["reasons"][0] == ("inheritance as the expert panel states it for this variant: Synthetic VCEP, "
+                                   "synthetic disease, Autosomal recessive inheritance")
+    # without the statement: as before
+    assert tier(**BOTH, moi_condition=["AD", "AR"]) == ("look", "dominant_or_recessive")
+    assert _classify(row(**BOTH, moi_condition=["AD"]), 1)["pattern"] == "dominant"
+    # the other way round: a record that names a recessive condition only, which the panel classified as dominant
+    f = _classify(row(**BOTH, moi_condition=["AR"], panel_calls=[said("AD")]), 1)
+    assert (f["tier"], f["pattern"], f["moi"], f["moi_source"]) == ("act", "dominant", "AD", "expert_panel")
+    # X-linked follows its pattern as before
+    assert tier(moi_set=["XL"], zygosity="hemi", gt="1", copies=1, panel_calls=[said("XL")]) == ("act", "dominant")
+    assert tier(**BOTH, zygosity="hom", panel_calls=[said("AR")]) == ("act", "biallelic")
+
+
+def test_a_listed_mild_allele_is_read_by_its_entry_whatever_the_panel_says():
+    f = _one({**V37I, "panel_calls": [said("AD", gene="GJB2")]})
+    assert (f["tier"], f["pattern"], f["moi"], f["moi_source"]) == ("carrier", "carrier", "AR", "mild_allele_list")
+    assert (f["panel"], f["panel_disease"]) == (None, None) and not any("expert panel" in r for r in f["reasons"])
+    # the gene's other P/LP allele beside it takes the panel's statement for itself
+    findings, _ = _screened(V37I, {**GJB2_SEVERE, "panel_calls": [said("AR", gene="GJB2")]})
+    other = findings["20189346 AG>A"]
+    assert (other["tier"], other["pattern"], other["moi_source"]) == ("look", "two_variants_phase_unknown", "expert_panel")
+
+
+@pytest.mark.parametrize("calls", [
+    [said("AR"), said("AD", panel="Another VCEP", disease="another disease")],  # two panels, two modes
+    [said("MT")], [said("other")],                                              # a mode the screen does not read
+    [said("AR", gene="OVERLAPPING")],                                           # a statement under another gene
+    [],
+])  # fmt: skip
+def test_a_statement_is_read_only_when_it_gives_one_mode_the_screen_reads_for_the_row_s_gene(calls):
+    from genomemo.screen import stated_mode
+
+    r = row(**BOTH, moi_condition=["AD", "AR"], panel_calls=calls)
+    assert stated_mode(r) is None
+    f = _classify(r, 1)
+    assert (f["pattern"], f["moi_source"], f["panel"]) == ("dominant_or_recessive", "condition", None)
+    assert not any("expert panel" in x for x in f["reasons"])
+
+
+def test_two_statements_of_one_mode_are_read_and_both_named():
+    calls = [said("AD", panel="B VCEP", disease="disease b"), said("AD", panel="A VCEP", disease="disease a")]
+    f = _classify(row(**BOTH, panel_calls=calls), 1)
+    assert (f["pattern"], f["panel"], f["panel_disease"]) == ("dominant", "A VCEP; B VCEP", "disease a; disease b")
+    assert f["reasons"][0].endswith("A VCEP, disease a, Autosomal dominant inheritance; B VCEP, disease b, "
+                                    "Autosomal dominant inheritance")
+
+
+def test_a_statement_is_not_read_for_a_record_clinvar_does_not_hold_as_pathogenic():
+    f = _classify(row(**BOTH, is_plp=False, sig="conflicting", conflicting_with_plp=True, clnsigconf="P(1)|VUS(1)",
+                      panel_calls=[said("AR")]), 1)  # fmt: skip
+    assert (f["tier"], f["pattern"], f["panel"]) == ("review", "conflicting", None)
+
+
+def test_a_dominant_statement_keeps_the_star_frequency_and_penetrance_rules():
+    stated = {**BOTH, "moi_condition": ["AR"], "panel_calls": [said("AD")]}
+    assert tier(**stated) == ("act", "dominant")
+    assert tier(**stated, stars=1) == ("look", "dominant")
+    assert tier(**stated, low_penetrance=True) == ("look", "dominant")
+    assert tier(**stated, af_gnomad_eas=5e-4) == ("look", "dominant")
+    assert tier(**stated, af_gnomad=0.02)[0] == "review"
+    assert tier(**stated, stars=0)[0] == "review"
+    assert tier(**stated, gq=5)[0] == "check"
+
+
+def test_a_panel_stated_semidominant_allele_follows_the_dominant_level_rules():
+    # the panel classified this very variant for a condition in which one copy has an effect
+    stated = {**BOTH, "panel_calls": [said("SD")]}
+    f = _classify(row(**stated), 1)
+    assert (f["tier"], f["pattern"], f["moi"], f["moi_source"]) == ("act", "semidominant", "SD", "expert_panel")
+    assert f["reasons"] == [
+        ("inheritance as the expert panel states it for this variant: Synthetic VCEP, synthetic disease, "
+         "Semidominant inheritance"),
+        "semidominant condition: one copy gives a milder form, two copies the full condition"]
+    assert tier(**stated, stars=1) == ("look", "semidominant")
+    assert tier(**stated, low_penetrance=True) == ("look", "semidominant")
+    assert tier(**stated, af_gnomad_eas=5e-4) == ("look", "semidominant")
+    assert tier(**stated, zygosity="hom") == ("act", "biallelic")
+    # a gene that is semidominant by its curation says nothing of this allele: as before
+    f = _classify(row(moi_set=["SD"]), 1)
+    assert (f["tier"], f["pattern"]) == ("look", "semidominant")
+    assert f["reasons"] == ["semidominant gene: one copy may give a milder form, two copies the full condition"]
+
+
+def test_a_recessive_statement_against_everything_curated_for_the_gene_is_not_read():
+    from genomemo.screen import stated_mode
+
+    # a gene curated with dominant conditions only: the statement would lower the reading, and it is set aside
+    r = row(moi_set=["AD"], moi_condition=["AD"], panel_calls=[said("AR")])
+    assert stated_mode(r) is None
+    f = _classify(r, 1)
+    assert (f["tier"], f["pattern"], f["moi"], f["moi_source"], f["panel"]) == ("act", "dominant", "AD", "condition", None)
+    assert f["reasons"] == [
+        ("an expert panel states recessive inheritance for this variant (Synthetic VCEP, synthetic disease, Autosomal "
+         "recessive inheritance), but no recessive condition is curated for this gene: the statement is not read")]
+    # nothing curated for the gene: the statement is all there is, and it is read
+    f = _classify(row(moi_set=None, moi_condition=None, panel_calls=[said("AR")]), 1)
+    assert (f["tier"], f["pattern"], f["moi_source"]) == ("carrier", "carrier", "expert_panel")
+    # the other way round, a dominant statement in a gene curated as recessive, raises the reading and is read
+    f = _classify(row(moi_set=["AR"], moi_condition=["AR"], panel_calls=[said("AD")]), 1)
+    assert (f["tier"], f["pattern"], f["moi_source"]) == ("act", "dominant", "expert_panel")
+
+
+LOF_RECESSIVE = (1, "frameshift_variant", "AG", "A", ["0000001"])  # a loss of function under the recessive disease
+
+
+def test_a_panel_stated_loss_of_function_is_set_aside_where_the_gene_s_losses_of_function_are_mostly_dominant():
+    from genomemo.screen import _recessive_guard
+
+    stated = {"panel_calls": [said("AR", gene="G")], "clinvar_lof": True}
+    # 3 of the gene's 4 loss-of-function records name the dominant disease only: one broken copy does what they do
+    records = [LOF_DOMINANT] * 3 + [LOF_RECESSIVE]
+    guard, details = _guarded(records, **stated)
+    assert guard == "dominant_lof_records" and details["by"] == {"dominant_lof_records": 1}
+    r = row(gene="G", **{**TWO_MODE, **stated})
+    _recessive_guard(_guard_lake(records), [r])
+    f = _classify(r, 1)
+    assert (f["tier"], f["pattern"], f["moi"], f["moi_source"], f["moi_guard"]) == (
+        "look", "dominant_or_recessive", "AD,AR", "gene", "dominant_lof_records")
+    assert f["reasons"] == [("one copy found; the expert panel states recessive inheritance for this variant (Synthetic "
+                             "VCEP, synthetic disease, Autosomal recessive inheritance), but this is a loss-of-function "
+                             "variant, and ClinVar holds another one of this gene under a dominant condition only: not "
+                             "read as carrier status only")]
+    # fewer than three such records, or fewer than a quarter of the gene's: the panel's statement stands
+    assert _guarded([LOF_DOMINANT] * 2, **stated)[0] is None
+    assert _guarded([LOF_DOMINANT] * 3 + [LOF_RECESSIVE] * 10, **stated)[0] is None
+    assert _guarded([LOF_DOMINANT] * 3 + [LOF_RECESSIVE] * 9, **stated)[0] == "dominant_lof_records"
+    # never for an allele that is no loss of function: what other alleles do is no argument against the statement
+    assert _guarded([MISSENSE_DOMINANT] * 5, **{**stated, "clinvar_lof": False})[0] is None
+    # without a statement, one such record is enough, as before
+    assert _guarded([LOF_DOMINANT] + [LOF_RECESSIVE] * 10, clinvar_lof=True)[0] == "dominant_lof_records"
+
+
+def test_a_panel_stated_recessive_allele_is_not_held_to_one_other_record_of_the_gene():
+    stated = {"panel_calls": [said("AR", gene="G")]}
+    # rule (b), records of the same kind under a dominant condition only: not applied, the panel speaks for this one
+    assert _guarded([LOF_DOMINANT], clinvar_lof=True, **stated) == (
+        None, {"dosage": False, "checked": 1, "guarded": 0, "by": {}})
+    assert _guarded([MISSENSE_DOMINANT], clinvar_lof=False, **stated)[0] is None
+    r = row(gene="G", **{**TWO_MODE, **stated, "clinvar_lof": True})
+    from genomemo.screen import _recessive_guard
+
+    _recessive_guard(_guard_lake([LOF_DOMINANT]), [r])
+    f = _classify(r, 1)
+    assert (f["tier"], f["pattern"], f["moi_source"], f["moi_guard"]) == ("carrier", "carrier", "expert_panel", None)
+    # rule (a), a gene ClinGen scores as haploinsufficient: one copy is still not read as carrier status only
+    guard, details = _guarded([], dosage=3, clinvar_lof=False, **stated)
+    assert guard == "haploinsufficient" and details["guarded"] == 1
+    r = row(gene="G", **{**TWO_MODE, **stated})
+    _recessive_guard(_guard_lake([], dosage=3), [r])
+    f = _classify(r, 1)
+    assert (f["tier"], f["pattern"], f["moi"], f["moi_source"], f["moi_guard"]) == (
+        "look", "dominant_or_recessive", "AD,AR", "gene", "haploinsufficient")
+    assert f["panel"] == "Synthetic VCEP"  # whose statement was set aside, and why: both in one reason
+    assert f["reasons"] == [("one copy found; the expert panel states recessive inheritance for this variant (Synthetic "
+                             "VCEP, synthetic disease, Autosomal recessive inheritance), but ClinGen scores this gene as "
+                             "haploinsufficient (one working copy can be too little): not read as carrier status only")]
+    # the half of rule (b) that is about alleles of another kind is never acted on for a panel-stated row
+    assert tier(**TWO_MODE, panel_calls=[said("AR")], moi_guard="dominant_other_records") == ("carrier", "carrier")
+    # both copies keep their reading
+    assert _classify(row(**{**TWO_MODE, **stated, "gene": "G", "zygosity": "hom"}, moi_guard="haploinsufficient"),
+                     1)["pattern"] == "biallelic"
+
+
+def _panel_lake(with_table=True):
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("CREATE MACRO chrom_rank(c) AS 1")
+    con.execute("""CREATE TABLE calls AS SELECT * FROM (VALUES
+        ('S1', 'chr1', 100, 'A', 'G', 'snv', 'het', '0/1', false, NULL::BIGINT, 30, 99, 0.5, 'PASS', true),
+        ('S1', 'chr1', 200, 'C', 'T', 'snv', 'het', '0/1', false, NULL::BIGINT, 30, 99, 0.5, 'PASS', true))
+        t(sample, chrom, pos, ref, alt, vtype, zygosity, gt, phased, ps, dp, gq, vaf, filter, in_callable)""")
+    con.execute("""CREATE TABLE clinvar AS SELECT * FROM (VALUES ('chr1', 100, 'A', 'G', 1, 'GENEA', ['GENEA']),
+        ('chr1', 200, 'C', 'T', 2, 'GENEB', ['GENEB'])) t(chrom, pos, ref, alt, variation_id, gene, genes),
+        (SELECT 'rs1' AS rsid, 'P' AS sig, true AS is_plp,
+                false AS conflicting_with_plp, false AS low_penetrance, 3 AS stars, 'Pathogenic' AS clnsig,
+                NULL::VARCHAR AS clnsigconf, 'x' AS review_status, 'A condition' AS conditions,
+                'missense_variant' AS consequence, NULL::DOUBLE AS af_max_legacy, 'MONDO:MONDO:0000001' AS disease_ids)""")
+    con.execute("""CREATE TABLE csq (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, gene VARCHAR,
+        transcript_id VARCHAR, consequence VARCHAR, impact VARCHAR, aa_change VARCHAR, dna_change VARCHAR)""")
+    con.execute("""CREATE TABLE gene_moi AS SELECT gene, ['AD', 'AR'] AS moi_set, false AS in_acmg_sf,
+        NULL::VARCHAR[] AS acmg_rules, NULL::VARCHAR AS acmg_conditions FROM (VALUES ('GENEA'), ('GENEB')) t(gene)""")
+    con.execute("""CREATE TABLE gene_disease AS SELECT * FROM (VALUES ('GENEA', 'AR', 'Definitive', 'MONDO:0000001'),
+        ('GENEA', 'AD', 'Definitive', 'MONDO:0000002'), ('GENEB', 'AR', 'Definitive', 'MONDO:0000001'),
+        ('GENEB', 'AD', 'Definitive', 'MONDO:0000002')) t(gene, moi, classification, disease_id)""")
+    if with_table:
+        con.execute("""CREATE TABLE panel_moi AS SELECT * FROM (VALUES
+            (2, 'GENEB', 'disease b', 'AD', 'Autosomal dominant inheritance', 'B VCEP'),
+            (2, 'GENEB', 'disease b', 'AD', 'Autosomal dominant inheritance', 'B VCEP'),
+            (3, 'GENEA', 'disease c', 'AR', 'Autosomal recessive inheritance', 'C VCEP'))
+            t(variation_id, gene, disease, moi, moi_text, panel)""")
+    return con
+
+
+def test_the_screen_attaches_each_variant_s_statements_and_says_when_the_table_is_missing():
+    from genomemo.screen import _candidates, _findings, _panel_details
+
+    rows = _candidates(_panel_lake(), "S1")
+    assert [r["panel_calls"] for r in rows] == [None, [{"gene": "GENEB", "moi": "AD", "panel": "B VCEP",
+                                                        "disease": "disease b",
+                                                        "moi_text": "Autosomal dominant inheritance"}]]
+    con = _panel_lake()
+    rows = _candidates(con, "S1")
+    for r in rows:
+        r["copies"] = 2
+    findings, _, _ = _findings(con, "S1", rows)
+    by_pos = {f["pos"]: f for f in findings}
+    assert (by_pos[100]["moi_source"], by_pos[100]["pattern"]) == ("condition", "carrier")  # the record's condition
+    assert (by_pos[200]["moi_source"], by_pos[200]["pattern"], by_pos[200]["tier"]) == ("expert_panel", "dominant", "act")
+    details = _panel_details(con, rows, findings)
+    assert details == {"table": True, "version": None, "rows_matched": 1, "rows_read": 1, "by_mode": {"AD": 1},
+                       "not_read": {}, "set_aside": 0}  # fmt: skip
+    # no table: no statement, every mode as before, and the details say the table was missing
+    con = _panel_lake(with_table=False)
+    rows = _candidates(con, "S1")
+    assert [r["panel_calls"] for r in rows] == [None, None]
+    for r in rows:
+        r["copies"] = 2
+    findings, _, _ = _findings(con, "S1", rows)
+    assert {f["pos"]: (f["moi_source"], f["pattern"], f["panel"]) for f in findings} == {
+        100: ("condition", "carrier", None), 200: ("condition", "carrier", None)}
+    details = _panel_details(con, rows, findings)
+    assert details["table"] is False and "genomemo ingest erepo" in details["note"]

@@ -213,6 +213,19 @@ def ingest_constraint_cmd() -> None:
     print(json.dumps(ingest_constraint(), indent=2, default=str))
 
 
+@ingest_app.command("erepo")
+def ingest_erepo_cmd() -> None:
+    """ClinGen expert panels' P/LP classifications with the mode of inheritance each was made for -> `panel_moi`
+    (after `genomemo fetch clingen_erepo`; the screen reads it)."""
+    from .ingest.erepo import ExportError, ingest_erepo
+
+    try:
+        print(json.dumps(ingest_erepo(), indent=2, default=str))
+    except (FileNotFoundError, ExportError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+
+
 @ingest_app.command("freq")
 def ingest_freq_cmd() -> None:
     """Population frequencies (gnomAD v4.1, WBBC) for alleles in calls and ClinVar -> `freq`."""
@@ -644,12 +657,13 @@ def _run_steps(steps: list[tuple[str, list[str]]]) -> None:
 
 # What a fresh clone needs before the first sample: (catalog name, rough download size).
 SETUP_SOURCES = [("reference", "0.9 GB"), ("clinvar", "0.2 GB"), ("ensembl", "0.1 GB"), ("genelists", "30 MB"),
-                 ("clingen_dosage", "1 MB"), ("gnomad_constraint", "0.1 GB"), ("giab_strat", "36 MB"), ("gnomad_mt", "5 MB"),
-                 ("pharmcat", "0.1 GB"), ("alphamissense", "0.6 GB"), ("wbbc", "2.1 GB"), ("gnomad", "19 GB")]  # fmt: skip
+                 ("clingen_dosage", "1 MB"), ("clingen_erepo", "35 MB"), ("gnomad_constraint", "0.1 GB"),
+                 ("giab_strat", "36 MB"), ("gnomad_mt", "5 MB"), ("pharmcat", "0.1 GB"), ("alphamissense", "0.6 GB"), ("wbbc", "2.1 GB"), ("gnomad", "19 GB")]  # fmt: skip
 # The tables every sample shares: (label, command arguments, datasets that show the step was done: all of them).
 SETUP_TABLES = [("ClinVar", ["ingest", "clinvar"], ["clinvar"]), ("genes", ["ingest", "genes"], ["genes"]),
                 ("gene lists", ["ingest", "genelists"], ["gene_disease"]),
                 ("gene constraint", ["ingest", "constraint"], ["gene_constraint"]),
+                ("expert panels' inheritance per variant", ["ingest", "erepo"], ["panel_moi"]),
                 ("hard-to-map regions and repeat stretches", ["ingest", "regions"], ["hard_to_map", "tandem_repeats"])]  # fmt: skip
 
 
