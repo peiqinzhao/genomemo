@@ -1224,6 +1224,31 @@ def test_leads_are_always_hints_and_at_most_three(con):
     assert "按计算机预测补充" in r["blind_spots"][-1]["text"]
 
 
+def test_a_finding_that_leaves_the_protein_unchanged_says_what_the_splice_prediction_shows(con):
+    """A synonymous or intronic pathogenic record: the item says that its consequence does not show why it is
+    pathogenic, what the local splice prediction shows, and that this is a prediction; the level stays."""
+    dom = {"moi": "AD", "stars": 2, "tier": "act", "pattern": "dominant"}
+    _table(con, "findings", [
+        finding(**dom, gene="SA", pos=300, splice_score=0.73, splice_change="donor_loss",
+                reasons=["x", "protein unchanged, splice prediction 0.73 (donor_loss)"]),
+        finding(**dom, gene="SB", pos=400, splice_score=0.03, splice_change="acceptor_gain",
+                reasons=["x", "protein unchanged, no predicted splice effect (0.03)"]),
+        finding(**dom, gene="SC", pos=500, splice_score=None, splice_change=None,
+                reasons=["x", "protein unchanged, no splice prediction"]),
+        finding(**dom, gene="SD", pos=600, splice_score=0.55, splice_change="donor_gain", reasons=["x"])])
+    _sources(con, [f"findings_{S}"])
+    items = {i["facts"]["gene"]: i for i in build_report(con, S)["health"]["items"]}
+    hit, low, none, other = (items[g]["what"] for g in ("SA", "SB", "SC", "SD"))
+    for text in (hit, low, none):
+        assert "本身不改变蛋白质的氨基酸" in text and "提交者依据什么做出判定，这份数据里没有" in text
+    assert "可能削弱原有的剪接位点" in hit and "打分 0.73" in hit and "一种可能的解释" in hit and "只是预测" in hit
+    assert "没有显示它影响剪接" in low and "打分 0.03" in low and "分数低不等于剪接正常" in low
+    assert "没有对它做" in none and "打分" not in none
+    assert "氨基酸" not in other and "剪接" not in other          # a row with a score but nothing to explain
+    assert {items[g]["tier"] for g in ("SA", "SB", "SC", "SD")} == {"act"}
+    assert len({items[g]["confidence"] for g in ("SA", "SB", "SC", "SD")}) == 1
+
+
 def test_an_x_linked_finding_is_not_worded_as_dominant(con):
     """One copy in a woman: the item leaves open whether she is affected, and says what it means for children. A
     man's only copy and a variant on every copy fit the conditions for the disease. None says "dominant"."""

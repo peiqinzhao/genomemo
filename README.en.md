@@ -210,6 +210,9 @@ installed, `genomemo ingest splice` (run automatically by `pipeline`) scores, on
 carry near an exon boundary of a disease gene; one that scores 0.2 or more is listed under the Rare-variant leads, no
 higher than the "A lead worth a look" level. No variant is sent anywhere. A first genome takes about 5 minutes, and the
 installation takes 1.3 GB.
+Among the clinical findings, a pathogenic record that itself leaves the protein's amino acids as they are (a synonymous
+variant, for example) also shows what this prediction says, as one possible explanation of why it is pathogenic; it is
+a note only and does not change the level of the finding.
 
 ```
 uv venv --python 3.11 data/tools/spliceai/venv

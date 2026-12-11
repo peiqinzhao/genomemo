@@ -40,6 +40,82 @@ def test_dominant_needs_two_stars_for_act():
     assert tier(moi_set=["AD"], stars=1) == ("look", "dominant")
 
 
+def _splice_con(rows):
+    """An in-memory lake with the given `splice_pred` rows: (chrom, pos, ref, alt, gene, transcript, score, kind,
+    region, in_cds, status)."""
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE splice_pred (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR, gene VARCHAR,
+                   transcript_id VARCHAR, ds_max DOUBLE, ds_max_kind VARCHAR, region VARCHAR, in_cds BOOLEAN,
+                   status VARCHAR, tool VARCHAR, tool_version VARCHAR)""")
+    for r in rows:
+        con.execute("INSERT INTO splice_pred VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SpliceAI', '1.3.1')", r)
+    return con
+
+
+def test_a_pathogenic_record_that_leaves_the_protein_unchanged_says_what_the_splice_prediction_shows():
+    """A synonymous or intronic P/LP record shows nothing that makes it pathogenic: the row takes the local splice
+    prediction and one reason. The level, the pattern and every other reason stay as they were."""
+    from genomemo.screen import _splice_notes, protein_unchanged
+
+    quiet = {"impact": "LOW", "consequence": "synonymous", "clinvar_consequence": "synonymous_variant", "moi_set": ["AD"]}
+    rows = [row(**quiet, pos=10),                                   # scored high
+            row(**quiet, pos=20),                                   # scored low
+            row(**quiet, pos=30),                                   # no prediction
+            row(pos=40, moi_set=["AD"]),                            # a missense: scored, nothing said
+            row(**quiet, pos=50, sig="VUS", is_plp=False),          # not read as pathogenic: nothing said
+            row(**quiet, pos=60),                                   # scored, but outside what is read (a UTR exon)
+            row(**quiet, pos=70, gene="GENE2", transcript_id="T2")]  # an allele in two genes: its own gene's score
+    before = [_classify(r, 1) for r in rows]
+    found = [_classify(r, 1) for r in rows]
+    con = _splice_con([("chr1", 10, "A", "G", "GENE1", "T", 0.73, "donor_loss", "exon", True, "scored"),
+                       ("chr1", 20, "A", "G", "GENE1", "T", 0.03, "acceptor_gain", "exon", True, "scored"),
+                       ("chr1", 30, "A", "G", "GENE1", "T", None, None, "exon", True, "not_scored"),
+                       ("chr1", 40, "A", "G", "GENE1", "T", 0.55, "donor_gain", "donor_region", False, "scored"),
+                       ("chr1", 50, "A", "G", "GENE1", "T", 0.90, "donor_loss", "exon", True, "scored"),
+                       ("chr1", 60, "A", "G", "GENE1", "T", 0.80, "donor_loss", "exon", False, "scored"),
+                       ("chr1", 70, "A", "G", "GENE1", "T", 0.05, "donor_loss", "exon", True, "scored"),
+                       ("chr1", 70, "A", "G", "GENE2", "T2", 0.41, "acceptor_loss", "acceptor_region", False, "scored")])
+    details = _splice_notes(con, found)
+    by = {f["pos"]: f for f in found}
+    assert by[10]["reasons"][-1] == "protein unchanged, splice prediction 0.73 (donor_loss)"
+    assert (by[10]["splice_score"], by[10]["splice_change"], by[10]["splice_region"], by[10]["splice_tool"]) == \
+        (0.73, "donor_loss", "exon", "SpliceAI 1.3.1")
+    assert by[20]["reasons"][-1] == "protein unchanged, no predicted splice effect (0.03)"
+    assert by[30]["reasons"][-1] == "protein unchanged, no splice prediction" and by[30]["splice_score"] is None
+    assert by[40]["splice_score"] == 0.55 and not any(r.startswith("protein unchanged") for r in by[40]["reasons"])
+    assert by[50]["splice_score"] == 0.90 and not any(r.startswith("protein unchanged") for r in by[50]["reasons"])
+    assert by[60]["splice_score"] is None and by[60]["reasons"][-1] == "protein unchanged, no splice prediction"
+    assert by[70]["splice_score"] == 0.41 and by[70]["reasons"][-1] == "protein unchanged, splice prediction 0.41 (acceptor_loss)"
+    assert details == {"table": True, "min_score": 0.2, "rows_scored": 5, "protein_unchanged": 5, "predicted": 2,
+                       "no_predicted_effect": 1, "not_assessed": 2}
+    for b, f in zip(before, found, strict=True):
+        assert (b["tier"], b["pattern"]) == (f["tier"], f["pattern"])
+        assert f["reasons"][: len(b["reasons"])] == b["reasons"]
+    # what counts as "leaves the protein as it is": both descriptions must agree, and no description is not a yes
+    assert protein_unchanged({"impact": "MODIFIER", "consequence": "intron", "clinvar_consequence": "intron_variant"})
+    assert protein_unchanged({"impact": None, "consequence": "intron_variant", "clinvar_consequence": "intron_variant"})
+    assert not protein_unchanged({"impact": "LOW", "consequence": "synonymous", "clinvar_consequence": "missense_variant"})
+    assert not protein_unchanged({"impact": "HIGH", "consequence": "synonymous&splice_donor", "clinvar_consequence": None})
+    assert not protein_unchanged({"impact": None, "consequence": "splice_donor_variant", "clinvar_consequence": "splice_donor_variant"})
+    assert not protein_unchanged({"impact": None, "consequence": None, "clinvar_consequence": ""})
+
+
+def test_without_splice_predictions_the_row_says_none_was_made_and_a_mild_allele_is_left_alone():
+    import duckdb
+
+    from genomemo.screen import _splice_notes
+
+    quiet = {"impact": "MODIFIER", "consequence": "intron", "clinvar_consequence": "intron_variant"}
+    found = [_classify(row(**quiet), 1), {**_classify(row(**quiet, pos=2), 1), "mild_allele": "an_entry"}]
+    details = _splice_notes(duckdb.connect(), found)
+    assert details["table"] is False and details["not_assessed"] == 1 and details["protein_unchanged"] == 1
+    assert found[0]["reasons"][-1] == "protein unchanged, no splice prediction"
+    assert not any(r.startswith("protein unchanged") for r in found[1]["reasons"])
+    assert all(f["splice_score"] is None and "splice_tool" in f for f in found)
+
+
 X = {"chrom": "chrX", "pos": 30_000_000, "moi_set": ["XL"]}
 
 

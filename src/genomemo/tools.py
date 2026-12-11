@@ -212,7 +212,12 @@ TABLE_NOTES = {
                 "record's conditions. pattern x_linked_het (one of a woman's two copies) | hemizygous (a man's one "
                 "copy) | x_linked_hom (every copy): an X-linked condition, never worded as dominant. For "
                 "x_linked_het the data cannot say whether a woman with one copy is affected or a carrier only: say "
-                "that it differs between conditions, and that each child has a 1 in 2 chance of receiving that X.",
+                "that it differs between conditions, and that each child has a 1 in 2 chance of receiving that X. "
+                "splice_score / splice_change / splice_region: SpliceAI run on this machine for the allele (NULL = "
+                "not assessed, never 'no effect'). A reason 'protein unchanged, ...' marks a P/LP record whose "
+                "consequence leaves the protein as it is: a score from 0.2 up is one possible explanation, a "
+                "prediction only, and never the basis of ClinVar's classification; a low score is not normal "
+                "splicing.",
     "pgx_genes": "Per sample, PharmCAT gene calls. status called|incomplete|ambiguous|not_called. call_from "
                  "vcf|reads|mito says where the call came from (reads: CYP2D6, HLA-A/B from another tool; mito: "
                  "MT-RNR1 read from the chrM calls; both inferred).",

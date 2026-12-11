@@ -152,8 +152,8 @@ uv run genomemo ingest sv <id>               the provider's SV and CNV VCFs (`sv
                                              -> sv, cnv_ref_segments, sv_genes, sv_regions; import only, no interpretation
 uv run genomemo ingest csq-all               every transcript's coding consequence -> csq_all (for candidates)
 uv run genomemo ingest splice                SpliceAI, run on this machine, on the rare alleles carried near an exon boundary of a
-                                             disease gene -> splice_pred (after `ingest freq`, before `candidates run`; skipped
-                                             with a message when SpliceAI is not installed)
+                                             disease gene -> splice_pred (after `ingest freq`, before `screen` and
+                                             `candidates run`; skipped with a message when SpliceAI is not installed)
 uv run genomemo screen [-s <id>]             ClinVar clinical screen -> findings
 uv run genomemo candidates run <id>          rare damaging variants ClinVar does not classify -> candidates
 uv run genomemo carrier run <id>             carrier status gene by gene for the ACMG carrier-screening list -> carrier_screen
@@ -270,6 +270,19 @@ Run `uv run genomemo tables` for the live list. Core tables:
   check | weak; `pattern`, `moi`, `moi_source`, `reasons[]` say why. Rules live in the docstring
   of `screen.py`; change them there, with a test in `tests/test_screen.py`. chrM is left out: its
   disease variants are in `mito_variants`.
+  - Splice note (since 2026-12-10): a pathogenic record can show a consequence that leaves the protein as it is
+    (synonymous, intronic away from the two bases at the exon end, a UTR: 5,213 of ClinVar's 338,590 P/LP records
+    with a star), and then nothing on the page says what makes it pathogenic. Every row takes the splice prediction
+    made on this machine for its allele (`splice_score`, `splice_change`, `splice_region`, `splice_tool`; NULL = not
+    assessed, never "no effect"; `clinvar_consequence` is ClinVar's own term), and a P/LP row of that kind gets one
+    reason ("protein unchanged, ..."): a predicted effect from 0.2 up, no predicted effect below, or no prediction.
+    - It explains, it does not weigh: no level, pattern or confidence changes. Word a predicted effect as one
+      possible explanation and a prediction only, never as the basis of ClinVar's classification (which this
+      project does not hold) and never as independent support (submitters use the same predictor); a low score is
+      not "splicing is normal". A listed mild allele and an item about two variants do not get the sentence.
+    - Run `ingest splice` before `screen` (the pipeline does); `details.splice` of the run counts the cases and
+      says whether the table was there. On the five local samples the note went to 2 of 703 rows and nothing else
+      changed. Rules are in the docstring of `screen.py` ("splice note"), wording in `report._splice_note`.
   - X-linked readings (since 2026-12-10): a record whose mode is X-linked and nothing else is not "dominant". The
     pattern says how many copies of the X carry the variant: `x_linked_het` (one of two copies: a woman),
     `hemizygous` (a man's one copy, however the caller wrote the genotype), `x_linked_hom` (every copy). GenCC
@@ -772,6 +785,7 @@ Run `uv run genomemo tables` for the live list. Core tables:
   - `status` scored | not_scored (`not_scored_reason`). No row and not_scored are "not assessed"; a score below 0.2 is
     "no predicted effect", never "splicing is normal": against laboratory splicing assays it found 74% of the real
     changes in scope in one collection and 38% in another, and 41% of those inside an exon away from the boundary.
+  - The clinical screen reads it as a note only (`findings`, "Splice note"): it never moves a ClinVar row.
   - The leads read it as `kind` splice: `ds_max` of 0.2 or more (the ClinGen SVI cut-off), capped at tier look, an
     insertion or deletion one level lower (`splice_indel`, precautionary). An allele that is already a loss-of-function
     or missense row keeps that kind. `candidates` rows carry `splice_score`, `splice_change`, `splice_region`; the

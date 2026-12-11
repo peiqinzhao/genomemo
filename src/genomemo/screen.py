@@ -191,6 +191,23 @@ Rules (kept deliberately conservative and visible; each row records why it lande
                above 1%, or above 5% for a recessive pattern (founder alleles are real at a few
                percent); a dominant-gene P/LP above 1e-4 is demoted, not dismissed.
   ACMG SF      the gene's v3.3 reporting rule must be met by the genotype.
+  splice note  a pathogenic record can show a consequence that leaves the protein as it is (synonymous, intronic
+               away from the two bases at the exon end, a UTR), and then nothing on the page says what makes it
+               pathogenic. Of ClinVar's 338,590 P/LP records with a star outside chrM, 5,213 are of this kind by the
+               record's own term (4,096 intronic, 694 synonymous, 423 UTR or non-coding). Every row therefore takes
+               the splice prediction made on this machine for its allele (`splice_pred`, in scope and scored, on the
+               row's transcript or gene: `splice_score`, `splice_change`, `splice_region`, `splice_tool`; NULL =
+               not assessed, never "no effect"), and a P/LP row of this kind (`protein_unchanged`: the canonical
+               transcript's consequence and ClinVar's own term both without a protein change) gets one reason:
+               "protein unchanged, splice prediction S (kind)" from 0.2 up, "protein unchanged, no predicted splice
+               effect (S)" below, "protein unchanged, no splice prediction" when none was made (the tool is not
+               installed, the allele is above 1%, the gene is no GenCC disease gene, or the position is outside what
+               is scored). A listed mild allele is left to its entry. No level, pattern or confidence changes: the
+               prediction is one possible explanation, never the basis of the record, and submitters themselves
+               use it as evidence, so it is no independent support either (candidates.py, "splice": on ClinVar's
+               two-star records of these classes it flags 74% to 96% of the pathogenic ones, an upper bound).
+               `details.splice` of the run counts the rows scored and the three cases; `table` false means the
+               predictions were not there. Run `ingest splice` before the screen (the pipeline does).
   x-linked     a record whose mode is X-linked and nothing else is not "dominant": what one copy means follows how
                many copies of the X chromosome there are. The pattern says which case it is: `x_linked_het` (one of
                two copies: a woman), `hemizygous` (the sample's one copy: a man, however the caller wrote the
@@ -701,6 +718,7 @@ def _classify(row: dict[str, Any], n_plp_in_gene: int) -> dict[str, Any]:
             "conditions", "low_penetrance", "impact", "aa_change", "dna_change", "transcript_id", "in_acmg_sf",
         )},
         "consequence": row["consequence"] or row["clinvar_consequence"],
+        "clinvar_consequence": row["clinvar_consequence"],
         "moi": ",".join(sorted(moi)) or None,
         "moi_source": moi_source if moi else None,
         "moi_guard": guard if guarded else None,
@@ -1096,6 +1114,80 @@ def _findings(con, sample: str, rows: list[dict[str, Any]]) -> tuple[list[dict[s
     return findings, mild_details, guard_details
 
 
+SPLICE_NOTE_MIN = 0.2  # = candidates.SPLICE_MIN: the raw SpliceAI delta score from which an effect is predicted
+PLP_SIGS = ("P", "LP", "P/LP")
+# a consequence term with one of these in it changes the protein, in bcftools csq's words or in ClinVar's
+PROTEIN_CHANGING = ("frameshift", "stop_gained", "stop_lost", "start_lost", "nonsense", "initiat", "splice_donor",
+                    "splice_acceptor", "missense", "inframe", "coding_sequence", "protein_altering")  # fmt: skip
+
+
+def protein_unchanged(f: dict[str, Any]) -> bool:
+    """The consequence shown for this row leaves the protein's amino acids as they are (synonymous, intronic away
+    from the two bases at the exon end, a UTR): so the page shows a pathogenic record without showing what makes it
+    one. Both descriptions must agree: the canonical transcript's (`impact`, `consequence`) and ClinVar's own
+    (`clinvar_consequence`), which can be on another transcript. No description at all is not "unchanged"."""
+    if f.get("impact") in ("HIGH", "MODERATE"):
+        return False
+    terms = [str(t).lower() for t in (f.get("consequence"), f.get("clinvar_consequence")) if t and str(t).strip()]
+    return bool(terms) and not any(w in t for t in terms for w in PROTEIN_CHANGING)
+
+
+def _splice_notes(con, findings: list[dict[str, Any]]) -> dict[str, Any]:
+    """Rule "splice note" of the docstring: every row takes the local splice prediction of its allele (`splice_score`,
+    `splice_change`, `splice_region`, `splice_tool`; NULL = not assessed), and a P/LP row whose consequence leaves the
+    protein as it is gets one reason saying what the prediction shows. No level and no pattern changes. Returns the
+    run's `splice` block."""
+    for f in findings:
+        f.update(splice_score=None, splice_change=None, splice_region=None, splice_tool=None)
+    details: dict[str, Any] = {"table": False, "min_score": SPLICE_NOTE_MIN, "rows_scored": 0, "protein_unchanged": 0,
+                               "predicted": 0, "no_predicted_effect": 0, "not_assessed": 0}  # fmt: skip
+    scores: dict[tuple, list[dict[str, Any]]] = {}
+    if has_table(con, "splice_pred") and "in_cds" in {r[0] for r in con.execute('DESCRIBE "splice_pred"').fetchall()}:
+        from .ingest.splice import scope_sql
+
+        details["table"] = True
+        con.execute("CREATE OR REPLACE TEMP TABLE _splice_keys (chrom VARCHAR, pos INTEGER, ref VARCHAR, alt VARCHAR)")
+        keys = sorted({(f["chrom"], f["pos"], f["ref"], f["alt"]) for f in findings})
+        if keys:
+            con.executemany("INSERT INTO _splice_keys VALUES (?, ?, ?, ?)", keys)
+        cols = ("chrom", "pos", "ref", "alt", "gene", "transcript_id", "score", "change", "region", "tool")
+        for row in con.execute(
+            f"""
+            SELECT s.chrom, s.pos, s.ref, s.alt, s.gene, s.transcript_id, s.ds_max::DOUBLE, s.ds_max_kind, s.region,
+                   s.tool || ' ' || s.tool_version
+            FROM splice_pred s SEMI JOIN _splice_keys k USING (chrom, pos, ref, alt)
+            WHERE s.status = 'scored' AND s.ds_max IS NOT NULL AND {scope_sql("s")}
+            ORDER BY s.gene, s.transcript_id
+            """
+        ).fetchall():
+            d = dict(zip(cols, row, strict=True))
+            scores.setdefault((d["chrom"], d["pos"], d["ref"], d["alt"]), []).append(d)
+    for f in findings:
+        mine = scores.get((f["chrom"], f["pos"], f["ref"], f["alt"]), [])
+        # the prediction made on this row's own transcript, else on its gene: an allele inside two genes has two
+        hit = next((d for d in mine if f.get("transcript_id") and d["transcript_id"] == f["transcript_id"]), None) \
+            or next((d for d in mine if f.get("gene") and d["gene"] == f["gene"]), None)  # fmt: skip
+        if hit is not None:
+            f.update(splice_score=hit["score"], splice_change=hit["change"], splice_region=hit["region"],
+                     splice_tool=hit["tool"])  # fmt: skip
+            details["rows_scored"] += 1
+        # said only where the row is read as pathogenic and nothing shown explains it; a listed mild allele is
+        # worded by its own entry, which says what the allele does
+        if f.get("sig") not in PLP_SIGS or f.get("mild_allele") or not protein_unchanged(f):
+            continue
+        details["protein_unchanged"] += 1
+        if hit is None:
+            details["not_assessed"] += 1
+            f["reasons"].append("protein unchanged, no splice prediction")
+        elif hit["score"] >= SPLICE_NOTE_MIN:
+            details["predicted"] += 1
+            f["reasons"].append(f"protein unchanged, splice prediction {hit['score']:.2f} ({hit['change'] or 'change'})")
+        else:
+            details["no_predicted_effect"] += 1
+            f["reasons"].append(f"protein unchanged, no predicted splice effect ({hit['score']:.2f})")
+    return details
+
+
 def _panel_details(con, rows: list[dict[str, Any]], findings: list[dict[str, Any]]) -> dict[str, Any]:
     """The run's `expert_panel` block: whether `panel_moi` was there, how many candidate rows its statements matched,
     how many were read (by mode, and how many the guard then set aside), and why the others were not."""
@@ -1131,13 +1223,16 @@ def run_screen(sample: str) -> dict[str, Any]:
         r["copies"] = expected_copies(sex, r["chrom"], r["pos"])
     findings, mild_details, guard_details = _findings(con, sample, rows)
     panel_details = _panel_details(con, rows, findings)
+    splice_details = _splice_notes(con, findings)
     out_dir = staging.stage(LAKE / "findings" / f"sample={sample}")
     schema_hint = {"af_gnomad": pa.float64(), "af_gnomad_eas": pa.float64(), "af_wbbc": pa.float64(),
                    "af_max": pa.float64(), "phase": pa.string(), "phase_partner": pa.string(),
                    "phase_source": pa.string(), "phase_hint": pa.string(), "moi_guard": pa.string(),
                    "panel": pa.string(), "panel_disease": pa.string(), "mild_allele": pa.string(),
                    "mild_case": pa.string(), "mild_partner": pa.string(), "mild_evidence": pa.string(),
-                   "tract_fragments": pa.int64(), "tract_allele_fragments": pa.int64()}
+                   "tract_fragments": pa.int64(), "tract_allele_fragments": pa.int64(),
+                   "clinvar_consequence": pa.string(), "splice_score": pa.float64(), "splice_change": pa.string(),
+                   "splice_region": pa.string(), "splice_tool": pa.string()}
     table = pa.Table.from_pylist(findings) if findings else pa.table({"tier": pa.array([], pa.string())})
     for name, typ in schema_hint.items():
         if name in table.column_names and table.schema.field(name).type == pa.null():
@@ -1151,6 +1246,6 @@ def run_screen(sample: str) -> dict[str, Any]:
         f"findings_{sample}", "analysis", version=f"screen v1 on ClinVar {clinvar_version}", source=None,
         n_rows=len(findings), details={"by_tier": by_tier, "min_gq": MIN_GQ, "min_dp": MIN_DP, "common_af": COMMON_AF,
                                        "mild": mild_details, "recessive_guard": guard_details,
-                                       "expert_panel": panel_details},
+                                       "expert_panel": panel_details, "splice": splice_details},
     )  # fmt: skip
     return {"sample": sample, "n_findings": len(findings), "by_tier": by_tier}

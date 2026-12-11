@@ -776,6 +776,21 @@ export function reasonText(r: string): string {
       `人群频率 ${fmtAf(m[1])} 对完全外显的 X 连锁疾病来说偏高`,
       `Population frequency ${fmtAf(m[1])} is high for a fully penetrant X-linked condition`,
     );
+  if ((m = r.match(/^protein unchanged, splice prediction (\S+) \((\w+)\)/)))
+    return t(
+      `这个变异本身不改变蛋白质的氨基酸；在本机运行的剪接预测（SpliceAI）打分 ${m[1]}（0.2 以上算有预测影响），是它致病的一种可能解释，只是预测`,
+      `The variant itself leaves the protein's amino acids as they are; the splice prediction run on this machine (SpliceAI) scores it ${m[1]} (an effect is predicted from 0.2 up): one possible explanation of why it is pathogenic, a prediction only`,
+    );
+  if ((m = r.match(/^protein unchanged, no predicted splice effect \((\S+)\)/)))
+    return t(
+      `这个变异本身不改变蛋白质的氨基酸；在本机运行的剪接预测（SpliceAI）没有显示影响（打分 ${m[1]}，0.2 以上才算），分数低不等于剪接正常`,
+      `The variant itself leaves the protein's amino acids as they are; the splice prediction run on this machine (SpliceAI) shows no effect (score ${m[1]}; an effect is predicted only from 0.2 up), and a low score does not mean that splicing is normal`,
+    );
+  if (r.startsWith("protein unchanged, no splice prediction"))
+    return t(
+      "这个变异本身不改变蛋白质的氨基酸；这份数据没有对它做剪接预测",
+      "The variant itself leaves the protein's amino acids as they are; no splice prediction was made for it in these data",
+    );
   if (r.startsWith("X-linked condition, one of two copies"))
     return t(
       "X 连锁遗传的疾病，两份拷贝中的一份带有变异：带一份的女性受不受影响因病而异，很多病只是携带者",

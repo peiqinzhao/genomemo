@@ -41,6 +41,13 @@ Rules (the project's core, see CLAUDE.md "How to write the answer")
                (`moi_guard`: the gene's ClinGen score, or a loss of function in a gene whose losses of
                function are mostly dominant), a caveat names both. The statement never changes the
                confidence: that stays the lower of the genotype and the ClinVar stars.
+               A pathogenic record whose consequence leaves the protein as it is (synonymous, intronic,
+               a UTR; screen.py, "splice note") adds what the splice prediction made on this machine
+               shows (`_splice_note`): a predicted effect as one possible explanation and a prediction
+               only, a low score as "not the same as normal splicing", or that no prediction was made;
+               and that the submitters' own evidence is not in these data. Never a reason to trust or
+               doubt the record more: the level and the confidence stay as they are. Not added to an
+               item about two variants, nor to a listed mild allele (the list's entry says what it does).
   drugs        starts from `pgx_drugs.actionable` (a heuristic, not a judgement). Rows whose text
                says no change is needed ("no need to avoid", "no action is needed") are kept as
                "知道即可", never as something to act on. Rows are grouped by the gene(s) whose
@@ -797,6 +804,38 @@ def _not_enough_yet(f: dict[str, Any], stars: int, reasons: list[str], kind: str
     return T(f"目前的证据还不足以下结论：{why_text}。", f" The evidence so far is not enough for a conclusion: {why_text}.")
 
 
+def _splice_note(f: dict[str, Any]) -> str:
+    """The sentences for a pathogenic record whose consequence leaves the protein as it is (screen.py, rule "splice
+    note"): what the splice prediction made on this machine shows, or that none was made. "" for any other row."""
+    reason = next((r for r in f.get("reasons") or [] if r.startswith("protein unchanged")), None)
+    if reason is None:
+        return ""
+    score = f.get("splice_score")
+    scored = isinstance(score, (int, float))
+    first = T("这个变异本身不改变蛋白质的氨基酸，所以单看它的后果，看不出它为什么会被判为致病。",
+              "This variant itself leaves the protein's amino acids as they are, so its consequence alone does not show "
+              "why it is classified as pathogenic.")
+    basis = T("ClinVar 的提交者依据什么做出判定，这份数据里没有。",
+              "What ClinVar's submitters based the classification on is not in these data.")
+    if scored and reason.startswith("protein unchanged, splice prediction"):
+        change = T(*SPLICE_CHANGE.get(f.get("splice_change") or "", ("可能改变剪接", "it may change splicing")))
+        mid = T(f"在本机运行的[[splicing|剪接]]预测（[[spliceai|SpliceAI]]）认为它{change}（打分 {score:.2f}，满分 1；"
+                "0.2 以上算有预测影响），这是一种可能的解释。这只是预测，不是实验结果。",
+                f"The [[splicing|splicing]] prediction run on this machine ([[spliceai|SpliceAI]]) says that {change} "
+                f"(score {score:.2f} out of 1; an effect is predicted from 0.2 up), which is one possible explanation. "
+                "It is a prediction only, not a laboratory result.")
+    elif scored and reason.startswith("protein unchanged, no predicted splice effect"):
+        mid = T(f"在本机运行的[[splicing|剪接]]预测（[[spliceai|SpliceAI]]）没有显示它影响剪接（打分 {score:.2f}，"
+                "0.2 以上才算有预测影响），但分数低不等于剪接正常。",
+                f"The [[splicing|splicing]] prediction run on this machine ([[spliceai|SpliceAI]]) shows no effect on "
+                f"splicing (score {score:.2f}; an effect is predicted only from 0.2 up), but a low score does not mean "
+                "that splicing is normal.")
+    else:
+        mid = T("这份数据没有对它做[[splicing|剪接]]预测。",
+                "No [[splicing|splicing]] prediction was made for it in these data.")
+    return _sentences(first, mid, basis)
+
+
 def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
     gene_id = f.get("gene") or keep("未注明基因")  # the item's id, the same in both languages
     gene = f.get("gene") or T("未注明基因", "Gene not given")
@@ -1043,6 +1082,8 @@ def _finding_item(f: dict[str, Any], n_in_gene: int) -> dict[str, Any]:
                   f" {gene} is on the list of [[acmg_sf|ACMG secondary-findings genes]], which means there are clear "
                   "ways to prevent the disease or watch for it.")
     what = _sentences(what, _panel_sentence(f))
+    if pattern not in ("two_variants_phase_unknown", "two_variants_in_trans", "two_variants_in_cis"):
+        what = _sentences(what, _splice_note(f))  # an item about one variant; a pair's item speaks of two
     if f.get("moi_guard") in GUARD_WHY and tier in ("act", "look") and f.get("panel"):
         # the panel states a recessive disease for this variant, and the gene's own score, or the gene's other
         # loss-of-function variants, set one copy aside
